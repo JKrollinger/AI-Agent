@@ -85,6 +85,11 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* กันเบร�
 .screen-box header button{padding:4px 9px}
 .screen-body{padding:12px 16px 16px;overflow:auto;display:grid;gap:12px;font-size:13px}
 .screen-body h4{margin:0 0 4px;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+.screen-body .imgs{display:flex;flex-wrap:wrap;gap:10px}
+.screen-body .imgs figure{margin:0;width:140px}
+.screen-body .imgs img{width:140px;height:140px;object-fit:cover;display:block;border-radius:8px;border:1px solid var(--line);background:#0b1020}
+.screen-body .imgs figcaption{font-size:10.5px;color:var(--muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.screen-body .imgs figcaption a{color:inherit;text-decoration:none}
 .t-title b,.t-meta b,.t-err b,.qa b{font-weight:600}
 .t-meta{color:var(--muted);margin-top:2px}
 .t-err{color:#c0392b}
@@ -139,6 +144,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* กันเบร�
       <section><h4>งาน</h4><div id="s-task"></div></section>
       <section><h4>ข้อความที่สตรีมออกมา (สด)</h4><div class="termwrap" id="s-termwrap"><pre class="term" id="s-term"></pre></div></section>
       <section><h4>การใช้เครื่องมือตามลำดับ</h4><ol class="tools" id="s-tools"></ol></section>
+      <section id="s-imagesbox" hidden><h4>ภาพที่เพิ่งสร้าง</h4><div class="imgs" id="s-images"></div></section>
       <section><h4>ผลตรวจ QA</h4><div id="s-review"></div></section>
       <section><h4>งานย้อนหลังของคนนี้</h4><ul class="hist" id="s-hist"></ul></section>
     </div>

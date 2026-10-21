@@ -26,9 +26,26 @@ const TOOL_UI = {
   bash_code_execution: { icon: "⚙️", label: "รันโค้ด" },
   text_editor_code_execution: { icon: "📝", label: "แก้ไฟล์" },
   claude_code: { icon: "🛠️", label: "Claude Code" },
+  generate_image: { icon: "🎨", label: "สร้างภาพ" }, // client tool ของเรา (server/adapters/image.js) → ไฟล์ใน files/ ของโจทย์
 };
 const toolUi = (name) => (name ? TOOL_UI[name] || { icon: "🔧", label: name } : null);
 const toolChip = (name) => { const t = toolUi(name); return t ? `${t.icon} ${esc(t.label)}` : ""; };
+
+// ไฟล์ผลงานที่เครื่องมือสร้าง (ภาพจาก generate_image): thumbnail + เปิด/ดาวน์โหลดผ่าน GET /api/jobs/:id/files/<path> (ผ่านล็อกอินเหมือน API อื่น)
+const fmtKb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round((n || 0) / 1024)} KB`);
+function fileThumbs(files, { size = 120 } = {}) {
+  const list = (files || []).filter((f) => f && f.url);
+  if (!list.length) return "";
+  return `<div class="files">${list.map((f) => {
+    const img = f.kind === "image" || /^image\//.test(f.mime || "");
+    const title = `${f.path}${f.prompt ? ` — ${f.prompt}` : ""}`;
+    return `<figure class="thumb" style="--thumb:${size}px">
+      <a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(title)}">${img ? `<img src="${esc(f.url)}" alt="${esc(f.name || f.path)}" loading="lazy" width="${size}" height="${size}">` : `<div class="thumb-doc">📄</div>`}</a>
+      <figcaption><span class="fn" title="${esc(f.path)}">${esc(f.name || f.path)}</span><span class="r-sub">${f.width && f.height ? `${f.width}×${f.height} · ` : ""}${fmtKb(f.bytes)}${f.placeholder ? " · sim" : f.provider ? ` · ${esc(f.provider)}` : ""}${f.costUsd ? ` · ${fmtUsd(f.costUsd)}` : ""}</span>
+        <a class="dl" href="${esc(f.url)}?download=1" title="ดาวน์โหลด ${esc(f.name || "")}" download>⬇ ดาวน์โหลด</a></figcaption>
+    </figure>`;
+  }).join("")}</div>`;
+}
 
 // patch ของงาน "แก้ไฟล์จริง" (Developer ผ่าน Claude Code headless) — รอผู้ควบคุมกด apply/ปฏิเสธ
 const PATCH_TH = { pending: "รออนุมัติ", applied: "apply แล้ว", rejected: "ปฏิเสธแล้ว", superseded: "ตกไป (ทำรอบใหม่)", error: "ผิดพลาด" };
@@ -189,7 +206,10 @@ function handle(ev) {
       break;
     case "task.progress": {
       const t = S.tasks.get(d.taskId);
-      if (t) { t.progress = d.progress; t.phase = d.phase; if ("tool" in d) t.activeTool = d.tool; if (d.toolCalls != null) t.toolCalls = d.toolCalls; }
+      if (t) {
+        t.progress = d.progress; t.phase = d.phase; if ("tool" in d) t.activeTool = d.tool; if (d.toolCalls != null) t.toolCalls = d.toolCalls;
+        if (d.toolFile) { t.deliverables = [...(t.deliverables || []).filter((f) => f.path !== d.toolFile.path), d.toolFile]; mark("tasks", "drawer", "results"); } // ภาพที่เพิ่งสร้าง (task.updated/job.updated ตามมาด้วย)
+      }
       const a = S.agents.get(d.agentId);
       if (a) { a.phase = d.phase; if ("tool" in d) a.activeTool = d.tool; if (d.agentToolCalls != null && a.metrics) a.metrics.toolCalls = d.agentToolCalls; }
       S.live.set(d.agentId, d.text || "");
@@ -320,6 +340,7 @@ function taskCard(t, compact = false) {
     t.review ? `QA ${t.review.score}/100${t.review.approved ? " ✓" : ""}` : "",
     t.toolCalls ? `🔧 เครื่องมือ ${t.toolCalls} ครั้ง` : "",
     t.patch ? `🩹 patch ${(t.patch.files || []).length} ไฟล์` : "",
+    (t.deliverables || []).length ? `🎨 ภาพ ${t.deliverables.length} ไฟล์` : "",
   ].filter(Boolean);
   return `<div class="task" data-task="${t.id}" style="border-left-color:${ri.color}">
     <div class="row"><span class="title" title="${esc(t.title)}">${esc(t.title)}</span>${t.patch?.status === "pending" ? patchChip(t) : ""}<span class="chip ${t.status}">${STATUS_TH[t.status] || t.status}</span></div>
@@ -461,6 +482,7 @@ function renderResults() {
           <button class="btn small ghost" data-copy="${j.id}" style="margin-left:8px">คัดลอกผลลัพธ์</button></div>
         ${j.outputDir ? `<div class="outdir">📁 ${esc(j.outputDir)} <button class="btn small ghost" data-copytext="${esc(j.outputDir)}">คัดลอกพาธ</button></div>` : ""}
         ${onlineSection(j)}
+        ${(j.deliverables || []).length ? `<div class="outdir">🎨 ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม · ⬇ ดาวน์โหลด)</span></div>${fileThumbs(j.deliverables)}` : ""}
         ${S.expandedResults.has(j.id) ? `<pre>${esc(j.result || "(ไม่มีผลลัพธ์)")}</pre>` : ""}
       </div>`).join("")
     : `<div class="empty">ยังไม่มีผลงานที่เสร็จ</div>`;
@@ -563,6 +585,7 @@ function renderDrawer() {
             ${active ? `<button class="btn small danger" data-cancel="${t.id}">ยกเลิกงาน</button>` : `<button class="btn small" data-retry="${t.id}">🔄 ทำใหม่</button>`}
           </div></div>
         ${patchSection(t)}
+        ${(t.deliverables || []).length ? `<div class="section"><h3>🎨 ไฟล์ที่สร้าง (${t.deliverables.length})</h3>${fileThumbs(t.deliverables)}</div>` : ""}
         ${t.review ? `<div class="section"><h3>ผลตรวจ QA</h3><div class="review-box"><div class="score" style="color:${t.review.approved ? "var(--ok)" : "var(--warn)"}">${t.review.score}/100 ${t.review.approved ? "ผ่าน" : t.review.acceptedWithNotes ? "รับพร้อมหมายเหตุ" : "ส่งกลับแก้"}</div>
           <div style="margin-top:4px">${esc(t.review.summary || "")}</div>${t.review.feedback ? `<pre class="stream" style="margin-top:8px">${esc(t.review.feedback)}</pre>` : ""}</div></div>` : ""}
         <div class="section"><h3>${t.status === "running" ? "ผลงานที่กำลังเขียน (สด)" : "ผลงาน"}</h3><pre class="stream ${t.status === "running" ? "live" : ""}" id="streamBox">${esc(t.status === "running" ? live || "กำลังเริ่ม…" : t.output || "—")}</pre></div>
@@ -630,11 +653,11 @@ function toast(msg, kind = "") {
 // ---------------------------------------------------------------------------
 function recordToolStep(ts, d) { // start → input (คำค้น/URL/คำสั่ง) → result (สรุปผล) ต่อการใช้เครื่องมือ 1 ครั้ง
   const log = S.toolLog.get(d.taskId) || [];
-  if (d.toolStep === "start") log.push({ t: ts, tool: d.tool, input: "", result: "", ok: null });
+  if (d.toolStep === "start") log.push({ t: ts, tool: d.tool, input: "", result: "", ok: null, file: null });
   else {
     const e = [...log].reverse().find((x) => x.tool === d.tool && (d.toolStep === "input" ? !x.input : !x.result));
-    if (e) { if (d.toolStep === "input") e.input = d.toolInput || ""; else { e.result = d.toolResult || ""; e.ok = d.toolOk !== false; } }
-    else log.push({ t: ts, tool: d.tool, input: d.toolInput || "", result: d.toolResult || "", ok: d.toolOk ?? null });
+    if (e) { if (d.toolStep === "input") e.input = d.toolInput || ""; else { e.result = d.toolResult || ""; e.ok = d.toolOk !== false; if (d.toolFile) e.file = d.toolFile; } }
+    else log.push({ t: ts, tool: d.tool, input: d.toolInput || "", result: d.toolResult || "", ok: d.toolOk ?? null, file: d.toolFile || null });
   }
   if (log.length > 60) log.splice(0, log.length - 60);
   S.toolLog.set(d.taskId, log);
@@ -681,6 +704,7 @@ function renderScreen(force = false) {
         <div class="section scr-task"><h3>งาน</h3><div id="scrTask"></div></div>
         <div class="section"><h3 id="scrTermTitle">ข้อความที่สตรีมออกมา (สด)</h3><div class="scr-term"><pre id="scrTerm"></pre></div></div>
         <div class="section"><h3>การใช้เครื่องมือตามลำดับ</h3><ol class="tool-log" id="scrTools"></ol></div>
+        <div class="section scr-files hidden" id="scrFilesBox"><h3>🎨 ภาพที่เพิ่งสร้าง</h3><div id="scrFiles"></div></div>
         <div class="section"><h3>ผลตรวจ QA</h3><div id="scrReview"></div></div>
         <div class="section"><h3>งานย้อนหลังของคนนี้</h3><ul class="scr-hist" id="scrHist"></ul></div>
       </div></div>`;
@@ -702,8 +726,12 @@ function renderScreen(force = false) {
   const pre = $("#scrTerm"); if (pre.textContent !== body) pre.textContent = body; pre.classList.toggle("live", !!working);
   if (stick) { const w = $("#screen .scr-term"); w.scrollTop = w.scrollHeight; }
   $("#scrTools").innerHTML = tools.length
-    ? tools.map((x) => `<li><div>${fmtTime(x.t)} ${toolChip(x.tool)}${x.ok === false ? " · ไม่สำเร็จ" : ""}</div>${x.input ? `<code>${esc(x.input)}</code>` : ""}${x.result ? `<div class="res">→ ${esc(x.result)}</div>` : ""}</li>`).join("")
+    ? tools.map((x) => `<li><div>${fmtTime(x.t)} ${toolChip(x.tool)}${x.ok === false ? " · ไม่สำเร็จ" : ""}</div>${x.input ? `<code>${esc(x.input)}</code>` : ""}${x.result ? `<div class="res">→ ${esc(x.result)}</div>` : ""}${x.file?.url ? `<a href="${esc(x.file.url)}" target="_blank" rel="noopener"><img class="mini" src="${esc(x.file.url)}" alt="${esc(x.file.name || "")}" loading="lazy"></a>` : ""}</li>`).join("")
     : `<li style="color:var(--muted)">${t ? "ยังไม่ได้ใช้เครื่องมือในงานนี้" : "—"}</li>`;
+  const files = t?.deliverables || []; // ภาพที่เพิ่งสร้างในงานนี้ (จาก task.progress toolFile / task.updated)
+  $("#scrFilesBox").classList.toggle("hidden", !files.length);
+  const filesHtml = files.length ? fileThumbs(files, { size: 150 }) : "";
+  if ($("#scrFiles").dataset.key !== files.map((f) => f.path).join("|")) { $("#scrFiles").dataset.key = files.map((f) => f.path).join("|"); $("#scrFiles").innerHTML = filesHtml; }
   $("#scrReview").innerHTML = t?.review
     ? `<div class="review-box"><div class="score" style="color:${t.review.approved ? "var(--ok)" : "var(--warn)"}">${t.review.score}/100 ${t.review.approved ? "ผ่าน" : t.review.acceptedWithNotes ? "รับพร้อมหมายเหตุ" : "ส่งกลับแก้"}</div>
         <div style="margin-top:4px">${esc(t.review.summary || "")}</div>${t.review.feedback ? `<pre class="stream" style="margin-top:8px">${esc(t.review.feedback)}</pre>` : ""}</div>`

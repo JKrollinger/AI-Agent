@@ -2,11 +2,13 @@
 // มี 2 โหมด:
 //   live : เรียก Claude ผ่าน Anthropic SDK (streaming) — ต้องมี ANTHROPIC_API_KEY
 //   sim  : จำลองการทำงานเป็นเฟส ๆ พร้อมข้อความค่อย ๆ พิมพ์ออกมา เพื่อให้เห็นภาพการทำงานบน dashboard ได้ทันที
-import { ROLES, CAPTAIN_MODEL, TOOL_META, estimateCost, toolsFor, toolHintFor } from "./agents.js";
-import { state, workers, captain } from "./state.js";
+import { ROLES, CAPTAIN_MODEL, TOOL_META, estimateCost, toolsFor, toolHintFor, imageToolAllowed, imageToolHint } from "./agents.js";
+import { state, workers, captain, getJob } from "./state.js";
 import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
 import { findClaudeCli, runHeadlessEdit, simulateChanges, writePatch, composeEditOutput, CLI_TOOL_NAME } from "./apply.js";
+import { generateImage, imageConfig, IMAGE_TOOL_DEF, IMAGE_TOOL_NAME } from "./adapters/image.js";
+import { saveDeliverable } from "./deliverables.js";
 import * as llm from "./llm.js";
 
 export const isLive = () => state.mode === "live";
@@ -360,15 +362,23 @@ export function simPlanTasks(goal, rules = {}, roster = rosterFor()) {
   return tasks;
 }
 
+/** โจทย์/งานที่ต้องการ "ภาพจริง" (โปสเตอร์ แบนเนอร์ ภาพประกอบ ฯลฯ) — ใช้ตัดสินใจเพิ่มงานสร้างภาพในแผนจำลอง และจำลองการใช้ generate_image */
+export const IMAGE_INTENT_RE = /โปสเตอร์|poster|แบนเนอร์|banner|ภาพโฆษณา|ภาพประกอบ|ภาพปก|ภาพสินค้า|รูปโปรโมท|รูปโฆษณา|สร้างภาพ|สร้างรูป|ทำรูป|ออกแบบภาพ|ออกแบบรูป|thumbnail|ธัมบ์เนล|infographic|อินโฟกราฟิก|key visual|artwork|illustration|โลโก้|logo/i;
+
 function simGenericTasks(goal, s) {
   const wantsCode = /โค้ด|code|แอป|app|เว็บ|web|ระบบ|api|สคริปต์|script|โปรแกรม|bot|บอท|dashboard|แดชบอร์ด|automation|อัตโนมัติ/i.test(goal);
   const wantsAI = /\bai\b|เอไอ|ปัญญาประดิษฐ์|llm|chatbot|แชตบอท|แชทบอท|automation|อัตโนมัติ|model|โมเดล|agent|เอเจนต์/i.test(goal);
+  const wantsImage = IMAGE_INTENT_RE.test(goal);
   const tasks = [
     { ...SIM_ROLE_TASK.researcher(goal, s), role: "researcher", dependsOn: [] },
     { title: `วิเคราะห์ตลาดและคู่แข่ง`, role: "marketer", dependsOn: [], description: `สำรวจกลุ่มเป้าหมาย คู่แข่ง จุดขาย และแนวทางสื่อสารที่เกี่ยวกับ "${goal}"` },
     { title: `วิเคราะห์การเงินและกลยุทธ์`, role: "finance", dependsOn: [0, 1], description: `นำข้อมูลวิจัยและการตลาดมาวิเคราะห์ต้นทุน ผลตอบแทน ความเสี่ยง และเปรียบเทียบทางเลือก` },
   ];
   let last = 2;
+  if (wantsImage) { // งานสร้างภาพจริง (marketer ใช้เครื่องมือ generate_image ในงานนี้ — ชื่องานต้องเข้า IMAGE_INTENT_RE)
+    tasks.push({ title: `สร้างภาพโปสเตอร์/แบนเนอร์: ${s}`, role: "marketer", dependsOn: [1], description: `ออกแบบและสร้างภาพจริงสำหรับ "${goal}" ด้วยเครื่องมือสร้างภาพ: ข้อความหลัก ราคา/โปรโมชัน CTA ขนาดตามแพลตฟอร์ม พร้อมคำอธิบายการใช้งานแต่ละภาพ และข้อควรระวังเรื่องลิขสิทธิ์/เครื่องหมายการค้า` });
+    last = tasks.length - 1;
+  }
   if (wantsAI) {
     tasks.push({ title: `ออกแบบโซลูชัน AI`, role: "engineer", dependsOn: [last], description: `ออกแบบแนวทาง AI/LLM, prompt, การประเมินผล และต้นทุนโทเคนสำหรับโจทย์นี้` });
     last = tasks.length - 1;
@@ -490,8 +500,34 @@ const SIM_PHASES_BY_JOB = {
 
 // การจำลองการใช้เครื่องมือ (โหมด sim) เพื่อให้ dashboard แสดงไอคอนได้โดยไม่ต้องมี API key
 // after = index ของเฟสใน SIM_PHASES ที่ทำเสร็จก่อนจะใช้เครื่องมือ, chance = โอกาสที่จะเกิดในงานนั้น
-function simToolPhases(role, context, agent) {
-  if (agent?.toolsEnabled === false || !toolsFor(role).length) return []; // เคารพ TOOLS_ENABLED=0, การปิดต่อคน และตำแหน่งที่ไม่มีเครื่องมือ
+// run (ไม่บังคับ) = ทำงานจริงแทนการจำลองผล เช่น generate_image สร้าง PNG placeholder ลง files/ จริง ๆ → { text, ok, file }
+/** prompt ภาพที่กัปตันจำลองเขียนให้ (อังกฤษ เหมือนที่โมเดลจริงจะเขียน) */
+function simImagePrompt(goal, task) {
+  const t = `${task.title} ${goal}`;
+  const kind = /โลโก้|logo/i.test(t) ? "logo concept" : /แบนเนอร์|banner/i.test(t) && !/โปสเตอร์|poster/i.test(t) ? "web banner" : "promotional poster"; // "โปสเตอร์/แบนเนอร์" → โปสเตอร์
+  return `${kind} for: ${String(goal).slice(0, 160)} — bold headline, product hero area (seller's own product photo), price tag, clear call-to-action button, clean modern layout, vibrant colors, no third-party logos or characters`;
+}
+function simToolPhases(role, context, agent, task = null) {
+  if (agent?.toolsEnabled === false) return []; // เคารพ TOOLS_ENABLED=0 และการปิดต่อคน
+  const allow = Array.isArray(agent?.toolAllow) ? agent.toolAllow : null; // allowlist เฉพาะโปรเจกต์ (roles/agents .tools)
+  const allowed = (name) => !allow || allow.includes(name === "bash_code_execution" ? "code_execution" : name);
+  const out = [];
+  if (toolsFor(role).length) out.push(...(serverToolPhases(role, context)[role] || []).filter((t) => allowed(t.tool) && Math.random() < t.chance));
+  // เครื่องมือสร้างภาพ: เฉพาะตำแหน่งที่เปิดไว้ (IMAGE_TOOL_ROLES / project.json) และงานที่ต้องการภาพจริง (ชื่องานเข้า IMAGE_INTENT_RE) — สร้าง 1 ภาพเสมอ (ไม่สุ่ม) ให้ e2e ตรวจได้
+  if (task && imageToolAllowed(role, context.project?.pack || null, allow) && IMAGE_INTENT_RE.test(String(task.title || ""))) {
+    out.push({
+      after: 1, tool: IMAGE_TOOL_NAME, chance: 1,
+      summary: () => simImagePrompt(context.goal, task),
+      run: async (prompt, { signal, imageTool }) => {
+        const banner = /แบนเนอร์|banner/i.test(task.title) && !/โปสเตอร์|poster/i.test(task.title); // "โปสเตอร์/แบนเนอร์" → โปสเตอร์แนวตั้งเป็นหลัก
+        const r = await imageTool.def.run({ prompt, size: banner ? "wide" : "portrait", style: "digital-art", filename: banner ? "banner-main" : "poster-main" }, { signal });
+        return { text: r.summary || shorten(String(r.content || ""), 80), ok: !r.is_error, file: r.data?.file || null };
+      },
+    });
+  }
+  return out;
+}
+function serverToolPhases(role, context) {
   const topic = shorten(String(context.goal || ""), 28);
   const sites = ["th.wikipedia.org", "www.bot.or.th", "www.nstda.or.th", "hbr.org", "github.com", "docs.python.org"];
   const all = {
@@ -532,7 +568,50 @@ function simToolPhases(role, context, agent) {
       { after: 2, tool: "bash_code_execution", chance: 0.5, summary: () => "node smoke-test.js", result: () => "รันโค้ดสำเร็จ" },
     ],
   };
-  return (all[role] || []).filter((t) => Math.random() < t.chance);
+  return all;
+}
+
+/**
+ * เครื่องมือสร้างภาพของงานชิ้นนี้ (client tool generate_image): จำกัดจำนวนต่องาน, เรียก adapters/image.js (จริงหรือ placeholder),
+ * บันทึกไฟล์ลง files/ + manifest.json (deliverables.js), ส่ง audit ลง task.history/log และไฟล์ขึ้น dashboard ผ่าน onProgress({ note, toolFile })
+ * → { def: นิยาม+run สำหรับ llm.streamText clientTools, usage(): { requests, imageUsd } | null, files: [], count, max }
+ */
+export function createImageTool({ agent, task, context, onProgress, sim = false, cfg = imageConfig() }) {
+  const job = getJob(task.jobId) || { id: task.jobId, project: context?.project?.pack?.id || null };
+  const files = [];
+  let count = 0, imageUsd = 0;
+  const run = async (input = {}, { signal } = {}) => {
+    const prompt = String(input?.prompt || "").trim();
+    const size = String(input?.size || "square");
+    const style = String(input?.style || "");
+    const label = shorten(prompt, 60);
+    if (!prompt) return { content: "ต้องระบุ prompt ของภาพ", is_error: true, summary: "ไม่มี prompt" };
+    if (count >= cfg.maxPerTask) {
+      onProgress?.({ note: `ปฏิเสธการสร้างภาพ "${label}": เกินจำนวน ${cfg.maxPerTask} ภาพต่องาน (IMAGE_MAX_PER_TASK)`, level: "warn" });
+      return { content: `สร้างภาพไม่ได้: เกินจำนวนภาพต่องาน (${cfg.maxPerTask}) — ใช้ภาพที่สร้างไว้แล้ว`, is_error: true, summary: `เกินจำนวน ${cfg.maxPerTask} ภาพต่องาน` };
+    }
+    count += 1;
+    const attempts = [];
+    try {
+      const r = await generateImage({ prompt, size, style, cfg, sim, signal, onAttempt: (a) => attempts.push(a) });
+      const entry = saveDeliverable({ job, task, agent, buffer: r.buffer, ext: r.ext, name: input?.filename, kind: "image", mime: r.mime, width: r.width, height: r.height, prompt, size, style, provider: r.provider, model: r.model, costUsd: r.costUsd, ms: r.ms, placeholder: r.placeholder, meta: r.meta });
+      imageUsd += r.costUsd;
+      files.push(entry);
+      const kb = (entry.bytes / 1024).toFixed(0);
+      const summary = `บันทึก ${entry.path} (${entry.width}×${entry.height}, ${kb} KB)`;
+      onProgress?.({ note: `สร้างภาพ "${label}" → ${entry.path} (${entry.width}×${entry.height}, ${kb} KB, ${r.provider}${r.model ? `/${r.model}` : ""}, $${r.costUsd.toFixed(4)}, ${(r.ms / 1000).toFixed(1)} วิ${r.attempts > 1 ? `, ลอง ${r.attempts} ครั้ง` : ""})`, toolFile: entry });
+      return {
+        content: `บันทึกภาพแล้ว: ${entry.path} (${entry.width}×${entry.height}, ${kb} KB${r.placeholder ? ", placeholder — ยังไม่ได้เรียกบริการสร้างภาพจริง" : `, ${r.provider}/${r.model}`}) อ้างถึงในผลงานด้วย ![คำอธิบาย](${entry.path}) · ใช้ไปแล้ว ${count}/${cfg.maxPerTask} ภาพ`,
+        summary, data: { file: entry },
+      };
+    } catch (err) {
+      if (err?.name === "AbortError" || signal?.aborted) throw err;
+      const msg = String(err?.message || err).slice(0, 200);
+      onProgress?.({ note: `สร้างภาพ "${label}" ไม่สำเร็จ: ${msg}${attempts.length > 1 ? ` (ลอง ${attempts.length} ครั้ง)` : ""}`, level: "warn" });
+      return { content: `สร้างภาพไม่สำเร็จ: ${msg} — ถ้าเป็นปัญหาชั่วคราวให้ปรับ prompt/ขนาดแล้วลองใหม่ ไม่งั้นอธิบายเลย์เอาต์ภาพเป็นข้อความแทน`, is_error: true, summary: `ไม่สำเร็จ: ${msg}` };
+    }
+  };
+  return { def: { ...IMAGE_TOOL_DEF, run }, usage: () => (count ? { requests: count, imageUsd } : null), files, get count() { return count; }, max: cfg.maxPerTask };
 }
 
 const REVIEW_SCHEMA = {
@@ -587,17 +666,20 @@ export function buildSystem(agent, task, context = {}) {
   const role = workRole(agent, task);
   const roleDef = ROLES[role] || ROLES.researcher;
   const project = context.project || null;
-  const tools = agent.toolsEnabled === false ? [] : toolsFor(role); // ปิดเครื่องมือต่อคน/ต่อโปรเจกต์ได้
+  const allow = Array.isArray(agent.toolAllow) ? agent.toolAllow : null; // allowlist เฉพาะโปรเจกต์ (roles/agents .tools) — ไม่ตั้ง = ตามตำแหน่ง
+  const tools = agent.toolsEnabled === false ? [] : toolsFor(role).filter((t) => !allow || allow.includes(t.name)); // ปิดเครื่องมือต่อคน/ต่อโปรเจกต์ได้
   const toolHint = tools.length ? toolHintFor(role) : "";
+  const imageTool = agent.toolsEnabled !== false && imageToolAllowed(role, project?.pack || null, allow); // client tool สร้างภาพ (adapters/image.js)
+  const imageHint = imageTool ? imageToolHint() : "";
   const who = agent.nick && agent.nick !== agent.name ? `${agent.name} (${agent.nick})` : agent.name;
   const dutyLine = agent.duties ? `\n\nคุณคือ ${who} หน้าที่ประจำของคุณในทีม: ${agent.duties}\nทำงานชิ้นนี้ตามขอบเขตหน้าที่ของคุณ และถ้างานเกินหน้าที่ให้ทำเท่าที่ทำได้พร้อมระบุส่วนที่ควรส่งต่อให้คนอื่น` : "";
   let skill = skillFor(role);
   const ps = project ? projectSkillFor(project.pack, role) : null;
   if (ps) skill = ps.replace || agent.skillMode === "replace" ? ps.text : `${skill}\n\n[ทักษะเพิ่มเฉพาะโปรเจกต์]\n${ps.text}`;
   const skillBlock = skill ? `\n\n[คู่มือทักษะประจำตำแหน่ง]\n${skill}` : "";
-  const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${agentInstructionsBlock(agent, project, role)}`;
+  const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${imageHint ? `\n\n${imageHint}` : ""}${agentInstructionsBlock(agent, project, role)}`;
   const parts = projectSystemParts(project, base);
-  return { blocks: llm.systemBlocks(parts, { ttl: cacheTtl(project) }), tools, chars: parts.reduce((n, p) => n + (typeof p === "string" ? p.length : p.text.length), 0) };
+  return { blocks: llm.systemBlocks(parts, { ttl: cacheTtl(project) }), tools, imageTool, chars: parts.reduce((n, p) => n + (typeof p === "string" ? p.length : p.text.length), 0) };
 }
 
 async function liveRun({ agent, task, context, signal, onProgress }) {
@@ -608,9 +690,10 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
   const passScore = context.project?.qa?.passScore ?? 70;
   const sys = buildSystem(agent, task, context);
   const tools = sys.tools;
+  const imageTool = sys.imageTool && !isReview ? createImageTool({ agent, task, context, onProgress }) : null; // client tool สร้างภาพ (ไม่ให้ QA)
   let lastPhase = "กำลังคิด";
   let toolCalls = 0;
-  const { text, usage, model } = await llm.streamText({
+  const { text, usage: llmUsage, model } = await llm.streamText({
     model: agent.model,
     system: sys.blocks,
     prompt: withProjectData(context.project, isReview ? reviewPrompt(task, context) : taskPrompt(task, context), context.files),
@@ -618,6 +701,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     maxTokens: agent.maxTokens || 16000,
     outputSchema: isReview ? REVIEW_SCHEMA : undefined,
     tools,
+    clientTools: imageTool ? [imageTool.def] : [],
     signal,
     onThinking: (summary) => {
       lastPhase = "กำลังคิด";
@@ -629,7 +713,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     },
     // เหตุการณ์ของ server tools ระหว่าง stream: start (เริ่มเรียก) → input (รู้คำค้น/URL/คำสั่งแล้ว) → result (ได้ผลกลับมา)
     // toolStep/toolInput/toolResult ไปกับ task.progress ให้หน้าจอ (dashboard + office3d) แสดงคำค้น/URL/คำสั่งและผลลัพธ์ของแต่ละครั้งได้
-    onTool: ({ name, phase, summary, ok }) => {
+    onTool: ({ name, phase, summary, ok, data }) => {
       if (phase === "continue") return onProgress?.({ phase: `กำลังทำงานต่อ (${summary})` });
       const meta = TOOL_META[name] || { label: name, phase: `กำลังใช้ ${name}` };
       if (phase === "start") {
@@ -637,12 +721,13 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
         onProgress?.({ phase: meta.phase, tool: name, toolStarted: true, toolStep: "start", progress: 0.12 });
       } else if (phase === "input") {
         onProgress?.({ phase: summary ? `${meta.phase}: ${summary}` : meta.phase, tool: name, toolStep: "input", toolInput: summary || "" });
-      } else if (phase === "result") {
-        onProgress?.({ phase: summary || `${meta.label} เสร็จ`, tool: name, toolStep: "result", toolResult: summary || "", toolOk: ok !== false });
+      } else if (phase === "result") { // client tool ส่ง data.file (ไฟล์ที่สร้าง) มาด้วย → หน้าจอการทำงานแสดงภาพทันที
+        onProgress?.({ phase: summary || `${meta.label} เสร็จ`, tool: name, toolStep: "result", toolResult: summary || "", toolOk: ok !== false, ...(data?.file ? { toolFile: data.file } : {}) });
       }
     },
   });
-  const result = { output: text, usage, model, toolCalls };
+  const usage = llm.mergeUsage(llmUsage, imageTool?.usage() ? { image_generation: imageTool.usage() } : null); // ค่าภาพรวมเข้าต้นทุนงาน (estimateCost)
+  const result = { output: text, usage, model, toolCalls, files: imageTool?.files || [] };
   if (isReview) {
     let review;
     try {
@@ -822,7 +907,9 @@ function simEditToolPhases(grant) {
 async function simRun({ agent, task, context, signal, onProgress, grant = null }) {
   const role = workRole(agent, task);
   const phases = (role === agent.role && SIM_PHASES_BY_JOB[agent.jobId]) || SIM_PHASES[role] || SIM_PHASES.researcher;
-  const toolPhases = grant ? simEditToolPhases(grant) : simToolPhases(role, context, agent);
+  const toolPhases = grant ? simEditToolPhases(grant) : simToolPhases(role, context, agent, task);
+  // เครื่องมือสร้างภาพในโหมด sim ทำงานจริง (PNG placeholder ลง files/ + manifest) เพื่อให้ flow ผลงานจับต้องได้ทดสอบได้ครบโดยไม่เสียเงิน
+  const imageTool = toolPhases.some((t) => t.tool === IMAGE_TOOL_NAME) ? createImageTool({ agent, task, context, onProgress, sim: true }) : null;
   // ประกอบ system prompt จริงแม้ในโหมดจำลอง เพื่อให้เห็นขนาดบริบท/ต้นทุนเมื่อมีโปรเจกต์ (และจับบั๊กของการประกอบ prompt ได้โดยไม่เสียเงิน)
   const sys = buildSystem(agent, task, context);
   const ctxChars = sys.chars + (context.project?.placement === "system" ? 0 : context.project?.data?.length || 0) + (context.files || []).reduce((n, f) => n + (f.text?.length || 0), 0);
@@ -855,19 +942,30 @@ async function simRun({ agent, task, context, signal, onProgress, grant = null }
       await sleep(rand(250, 450) / speed(), signal);
       onProgress?.({ phase: `${meta.phase}: ${summary}`, tool: tp.tool, toolStep: "input", toolInput: summary, progress, text });
       await sleep(rand(900, 1700) / speed(), signal);
-      const resultText = tp.result(summary);
-      onProgress?.({ phase: resultText, tool: tp.tool, toolStep: "result", toolResult: resultText, toolOk: true, progress, text });
+      if (tp.run) { // เครื่องมือที่ทำงานจริงแม้ในโหมด sim (generate_image → ไฟล์ placeholder)
+        const r = await tp.run(summary, { signal, imageTool });
+        onProgress?.({ phase: r.text, tool: tp.tool, toolStep: "result", toolResult: r.text, toolOk: r.ok !== false, progress, text, ...(r.file ? { toolFile: r.file } : {}) });
+      } else {
+        const resultText = tp.result(summary);
+        onProgress?.({ phase: resultText, tool: tp.tool, toolStep: "result", toolResult: resultText, toolOk: true, progress, text });
+      }
       await sleep(rand(350, 600) / speed(), signal);
     }
   }
+  // ภาพที่สร้างในงานนี้ → ต่อท้ายผลงาน (พาธสัมพัทธ์กับโฟลเดอร์ผลงาน เหมือนที่โมเดลจริงจะอ้างถึง)
+  const madeFiles = imageTool?.files || [];
+  const finalOutput = madeFiles.length
+    ? `${finalText}\n\n## ภาพที่สร้าง\n${madeFiles.map((f) => `![${f.name}](${f.path})\n- \`${f.path}\` ${f.width}×${f.height} — ใช้เป็น${/banner/.test(f.name) ? "แบนเนอร์เว็บ/โซเชียล" : "โปสเตอร์หลักสำหรับโพสต์ขาย"} (prompt: ${shorten(f.prompt, 120)})`).join("\n")}\n\n> ภาพนี้เป็น placeholder จากโหมดจำลอง — เมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE จะได้ภาพจริง · ห้ามใช้โลโก้/ตัวละครที่มีลิขสิทธิ์ (เช่น Pokémon) ให้ใช้ภาพสินค้าของผู้ขายเอง`
+    : finalText;
   const cacheRead = context.project ? Math.round(((context.project.data?.length || 0) / 3) * 0.8) : 0; // สมมติว่า 80% ของบล็อกข้อมูลโปรเจกต์อ่านจากแคช
   const usage = {
     input_tokens: Math.max(0, Math.round(rand(1200, 4200) + (context.inputs?.length || 0) * 800 + ctxChars / 3) - cacheRead),
     output_tokens: Math.round(finalText.length / 3.2),
     ...(cacheRead ? { cache_read_input_tokens: cacheRead } : {}),
     ...(toolCalls ? { server_tool_use: toolUsage } : {}),
+    ...(imageTool?.usage() ? { image_generation: imageTool.usage() } : {}), // ภาพ placeholder ราคา 0 แต่บันทึกจำนวนครั้งไว้ (ตารางต้นทุน/audit)
   };
-  if (!grant) return { output: finalText, usage, model: agent.model, review, toolCalls };
+  if (!grant) return { output: finalOutput, usage, model: agent.model, review, toolCalls, files: madeFiles };
   // งานแก้ไฟล์จริง (sim): สร้าง patch ปลอมที่ apply ได้จริง เพื่อทดสอบด่านอนุมัติโดยไม่เรียก claude
   if (signal?.aborted) throw abortErr();
   const changes = simulateChanges({ pack: context.project.pack, grant, task, agent });

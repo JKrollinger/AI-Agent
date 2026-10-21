@@ -17,6 +17,7 @@
     web_search: { icon: "🔎", label: "ค้นเว็บ" }, web_fetch: { icon: "🌐", label: "อ่านหน้าเว็บ" },
     code_execution: { icon: "⚙️", label: "รันโค้ด" }, bash_code_execution: { icon: "⚙️", label: "รันโค้ด" },
     text_editor_code_execution: { icon: "📝", label: "แก้ไฟล์" }, claude_code: { icon: "🛠️", label: "Claude Code" },
+    generate_image: { icon: "🎨", label: "สร้างภาพ" }, // client tool: ไฟล์ภาพใน files/ ของโจทย์ (task.progress พก toolFile)
   }, CFG.toolUi || {});
   const toolUi = (n) => (n ? TOOL_UI[n] || { icon: "🔧", label: n } : null);
 
@@ -51,7 +52,7 @@
     if (!e && create) {
       const t = store.tasks.get(taskId) || {};
       e = { taskId, title: t.title || "", attempts: t.attempts || 1, phase: t.phase || "", progress: t.progress || 0, status: "running",
-        text: "", tools: [], review: null, output: "", error: "", startedAt: Date.now(), finishedAt: null, from: null };
+        text: "", tools: [], files: [...(t.deliverables || [])], review: null, output: "", error: "", startedAt: Date.now(), finishedAt: null, from: null };
       l.unshift(e); if (l.length > KEEP) l.length = KEEP;
     }
     return e || null;
@@ -184,19 +185,20 @@
         const e = entryOf(d.agentId, d.taskId, true);
         e.phase = d.phase; e.progress = d.progress; if (typeof d.text === "string") e.text = d.text.slice(-TEXT_MAX); e.tool = d.tool || null; if (d.toolCalls != null) e.toolCalls = d.toolCalls;
         if (d.toolStep) { // start → input (query / URL / command) → result
-          if (d.toolStep === "start") e.tools.push({ t: ev.ts, tool: d.tool, input: "", result: "", ok: null });
+          if (d.toolStep === "start") e.tools.push({ t: ev.ts, tool: d.tool, input: "", result: "", ok: null, file: null });
           else { const last = [...e.tools].reverse().find((x) => x.tool === d.tool && (d.toolStep === "input" ? !x.input : !x.result));
-            if (last) { if (d.toolStep === "input") last.input = d.toolInput || ""; else { last.result = d.toolResult || ""; last.ok = d.toolOk !== false; } }
-            else e.tools.push({ t: ev.ts, tool: d.tool, input: d.toolInput || "", result: d.toolResult || "", ok: d.toolOk ?? null }); }
+            if (last) { if (d.toolStep === "input") last.input = d.toolInput || ""; else { last.result = d.toolResult || ""; last.ok = d.toolOk !== false; if (d.toolFile) last.file = d.toolFile; } }
+            else e.tools.push({ t: ev.ts, tool: d.tool, input: d.toolInput || "", result: d.toolResult || "", ok: d.toolOk ?? null, file: d.toolFile || null }); }
           if (e.tools.length > TOOLS_MAX) e.tools.splice(0, e.tools.length - TOOLS_MAX);
         }
+        if (d.toolFile) e.files = [...(e.files || []).filter((f) => f.path !== d.toolFile.path), d.toolFile]; // ภาพที่เพิ่งสร้าง → หน้าจอการทำงาน
         O.setAgent(d.agentId, { progress: d.progress, phase: d.phase, tool: "tool" in d ? d.tool : undefined, toolCalls: d.toolCalls });
         touch(d.agentId);
         return; // too frequent for the trace
       }
       case "task.completed": { // the worker walks into the captain's room to hand the work in (says "ส่งผลงาน ✓" there); agent.updated then makes them idle
         store.tasks.set(d.task.id, d.task);
-        closeEntry(d.from, d.task.id, "done", { output: d.task.output || "", progress: 1, phase: d.task.phase });
+        closeEntry(d.from, d.task.id, "done", { output: d.task.output || "", progress: 1, phase: d.task.phase, ...(d.task.deliverables?.length ? { files: d.task.deliverables } : {}) });
         dropPaper(d.task); // the worker takes the paper off the board and brings it along
         if (RX.handInWalk !== false && d.from && d.from !== (d.to || "captain")) { O.visit(d.from, d.to || "captain", talkSecs(), "ส่งผลงาน ✓"); act(`${d.from} walks to ${d.to || "captain"}'s desk to hand in`); }
         else O.say(d.from, "ส่งผลงาน ✓", 3);

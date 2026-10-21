@@ -11,7 +11,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ROLES, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH } from "./agents.js";
+import { ROLES, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH, KNOWN_TOOL_NAMES } from "./agents.js";
+import { deliverablesMarkdown } from "./storage.js"; // storage.js ไม่ import อะไรของระบบ จึงไม่เกิดวงจร import
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTROL_CENTER_ROOT = path.resolve(here, "..");
@@ -44,6 +45,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   // สิทธิ์แก้ไฟล์จริงเป็นรายเอเจนต์ — ค่าเริ่มต้นคือ "ไม่มีสิทธิ์" (ทีมได้แค่เสนอ ไม่แตะไฟล์)
   // { "dev-1": { write: ["src/**", "tests/**"], deny: [".env*", "**/*.pem"], tools: ["Edit", "Write", "Bash(npm test)"], maxUsd: 5, timeoutSec: 900 } }
   permissions: {},
+  // เครื่องมือของทีมในโปรเจกต์นี้: image = เครื่องมือสร้างภาพ (generate_image; ตำแหน่งที่ได้ตั้งใน IMAGE_TOOL_ROLES) — false = ปิดทั้งโปรเจกต์
+  // จำกัดต่อตำแหน่ง: roles.<role>.tools = ["web_search", "web_fetch", "code_execution", "generate_image"] (allowlist; ไม่ตั้ง = ตามค่ากลาง)
+  tools: { image: true },
   qa: { maxAttempts: 3, passScore: 70 },
   budget: { maxUsdPerJob: null }, // null = ไม่ได้ตั้ง (ใช้ env MAX_USD_PER_JOB), 0 = ไม่จำกัดชัดเจน (ตรวจจาก usage จริงทุกครั้งที่มอบหมายงาน)
   output: { dir: ".grock/out" },
@@ -317,7 +321,16 @@ function validateOverride(src = {}, { allowDuties = true, allowInstructions = fa
   const cleanName = (v, max) => (typeof v === "string" ? stripCtl(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
   if (src.name !== undefined) { const n = cleanName(src.name, 40); if (n) out.name = n; else warnings.push(`${where}: name ต้องเป็นข้อความ 1–40 ตัวอักษร — ข้าม`); }
   if (src.nick !== undefined) { const k = cleanName(src.nick, 24); if (k) out.nick = k; else warnings.push(`${where}: nick ต้องเป็นข้อความ 1–24 ตัวอักษร — ข้าม`); }
-  const known = new Set(["model", "effort", "toolsEnabled", "duties", "instructions", "maxTokens", "skillMode", "name", "nick"]);
+  if (src.tools !== undefined) { // allowlist ชื่อเครื่องมือ (server tools + generate_image) ของตำแหน่ง/คนนี้ในโปรเจกต์นี้ — [] = ไม่มีเครื่องมือเลย
+    const list = asArray(src.tools);
+    if (!list) warnings.push(`${where}: tools ต้องเป็นอาร์เรย์ชื่อเครื่องมือ (${KNOWN_TOOL_NAMES.join(", ")}) — ข้าม`);
+    else {
+      const bad = list.filter((t) => !KNOWN_TOOL_NAMES.includes(t));
+      if (bad.length) warnings.push(`${where}: ไม่รู้จักเครื่องมือ ${bad.map((b) => `"${stripCtl(String(b)).slice(0, 30)}"`).join(", ")} — ข้ามชื่อนั้น`);
+      out.tools = [...new Set(list.filter((t) => KNOWN_TOOL_NAMES.includes(t)))];
+    }
+  }
+  const known = new Set(["model", "effort", "toolsEnabled", "duties", "instructions", "maxTokens", "skillMode", "name", "nick", "tools"]);
   for (const k of Object.keys(src)) if (!known.has(k)) warnings.push(`${where}: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
   return out;
 }
@@ -481,6 +494,16 @@ function normalizeConfig(raw, warnings) {
     planRoles.length = 0;
   }
   const placement = ctx.placement === "system" ? "system" : "user";
+  // เครื่องมือระดับโปรเจกต์: tools.image = false ปิดเครื่องมือสร้างภาพทั้งโปรเจกต์ (คีย์อื่นยังไม่รู้จัก → เตือน)
+  const toolsRaw = c.tools;
+  let imageTool = DEFAULT_CONFIG.tools.image;
+  if (toolsRaw !== undefined) {
+    if (!toolsRaw || typeof toolsRaw !== "object" || Array.isArray(toolsRaw)) warnings.push('tools ต้องเป็น object { "image": true|false } — ข้าม');
+    else {
+      if (toolsRaw.image !== undefined) imageTool = toolsRaw.image !== false;
+      for (const k of Object.keys(toolsRaw)) if (k !== "image") warnings.push(`tools: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
+    }
+  }
   // ชื่อแม่แบบที่ใช้สร้าง .grock/ (ไว้แสดงใน context/doctor ไม่มีผลต่อการทำงาน)
   let template = "";
   if (c.template !== undefined && c.template !== null && c.template !== "") {
@@ -507,6 +530,7 @@ function normalizeConfig(raw, warnings) {
     roles,
     agents,
     permissions: normalizePermissions(c.permissions, warnings),
+    tools: { image: imageTool },
     qa: { maxAttempts: clampInt(qa.maxAttempts, 1, 5, DEFAULT_CONFIG.qa.maxAttempts), passScore: clampInt(qa.passScore, 0, 100, DEFAULT_CONFIG.qa.passScore) },
     budget: { maxUsdPerJob: budget.maxUsdPerJob === undefined || budget.maxUsdPerJob === null ? null : Number.isFinite(Number(budget.maxUsdPerJob)) && Number(budget.maxUsdPerJob) >= 0 ? Number(budget.maxUsdPerJob) : null },
     output: { dir: outDirOk ? outDir : DEFAULT_CONFIG.output.dir },
@@ -758,6 +782,8 @@ export function effectiveAgent(agent, pack) {
     for (const k of ["model", "effort", "toolsEnabled", "duties", "instructions", "maxTokens", "skillMode", "name", "nick"]) {
       if (layer[k] !== undefined && layer[k] !== out[k]) { out[k] = layer[k]; if (!out.projectOverrides.includes(k)) out.projectOverrides.push(k); }
     }
+    // allowlist เครื่องมือ (roles/agents .tools) → toolAllow (ไม่ทับ agent.tools ซึ่งเป็นรายชื่อที่แสดงบน dashboard)
+    if (Array.isArray(layer.tools)) { out.toolAllow = [...layer.tools]; if (!out.projectOverrides.includes("tools")) out.projectOverrides.push("tools"); }
   }
   if (out.projectOverrides.includes("name") && !out.projectOverrides.includes("nick") && agent.nick === agent.name) out.nick = out.name; // ไม่มีชื่อเล่นแยก → ตามชื่อใหม่
   return out;
@@ -817,14 +843,22 @@ function taskMarkdown(task, agentName) {
     `- ต้นทุน: $${(task.usage?.costUsd || 0).toFixed(4)} · โทเคนเข้า ${task.usage?.inputTokens || 0} / ออก ${task.usage?.outputTokens || 0}${task.toolCalls ? ` · ใช้เครื่องมือ ${task.toolCalls} ครั้ง` : ""}`,
     task.review ? `- ผลตรวจ QA: ${task.review.score}/100 ${task.review.approved ? "ผ่าน" : "ไม่ผ่าน"}${task.review.summary ? ` — ${task.review.summary}` : ""}` : "",
     task.patch ? `- Patch: ${task.patch.rel} (${task.patch.status}, ${(task.patch.files || []).length} ไฟล์)` : "",
+    (task.deliverables || []).length ? `- ไฟล์ที่สร้าง: ${task.deliverables.map((f) => f.path).join(", ")}` : "",
     "",
     "## รายละเอียดงาน",
     task.description || "-",
     "",
     "## ผลงาน",
     task.output || "(ไม่มีผลงาน)",
+    (task.deliverables || []).length ? `\n${deliverablesMarkdown(task.deliverables.map((f) => ({ ...f, path: `../${f.path}` })), { heading: "## ไฟล์ที่สร้างในงานนี้" })}` : "", // ไฟล์งานอยู่ใน tasks/ → พาธสัมพัทธ์ขึ้นไป 1 ชั้น
   ];
   return lines.filter((l) => l !== null && l !== undefined).join("\n") + "\n";
+}
+
+/** รายการไฟล์ผลงาน (manifest) สำหรับ job.json — ตัด url (เฉพาะหน้าเว็บ) และคง createdAt เป็น ISO */
+function fileAudit(f) {
+  const { url, ...rest } = f;
+  return { ...rest, createdAt: f.createdAt ? fmtTs(f.createdAt) : null };
 }
 
 function jobJson(ctx, job) {
@@ -848,9 +882,12 @@ function jobJson(ctx, job) {
       costUsd: job.costUsd || 0,
       planCostUsd: job.planCostUsd || 0,
       outputDir: ctx.outDirRel,
+      // ไฟล์ผลงานที่เครื่องมือสร้าง (เช่น ภาพจาก generate_image) — ไฟล์จริงอยู่ที่ files/ และ manifest.json (deliverables.js); job.files = ไฟล์ที่แนบให้ทีมอ่าน (คนละอย่าง)
+      deliverables: (job.deliverables || []).map(fileAudit),
       tasks: [...ctx.tasks.values()].map((t) => ({
         id: t.id, seq: t.seq, title: t.title, role: t.role, status: t.status, assignedTo: t.assignedTo, attempts: t.attempts,
         usage: t.usage, toolCalls: t.toolCalls, review: t.review ? { score: t.review.score, approved: t.review.approved } : null, file: `tasks/${taskFileName(t)}`,
+        deliverables: (t.deliverables || []).map((f) => f.path),
         // audit ของการแก้ไฟล์จริง: patch ล่าสุด + ประวัติทุก patch ของงานนี้ (สถานะ pending/applied/rejected/superseded/error + ผู้ตัดสินใจ/เวลา/หมายเหตุ)
         patch: t.patch ? patchAudit(t.patch) : null,
         patches: (t.patches || []).map(patchAudit),
@@ -888,7 +925,8 @@ function resultMarkdown(ctx, job) {
   const body = job.result
     ? job.result
     : `(ยังไม่มีผลสรุปจากกัปตัน — ดูผลงานรายชิ้นใน tasks/)\n\n${tasks.filter((t) => t.status === "done").map((t) => `## ${t.title}\n${t.output}`).join("\n\n")}`;
-  return `${header}\n${body}\n`;
+  const files = deliverablesMarkdown(job.deliverables || []); // ภาพ/ไฟล์ที่ทีมสร้าง (files/…) ให้เปิดได้จาก result.md โดยตรง
+  return `${header}\n${body}\n${files ? `\n${files}` : ""}`;
 }
 
 /** สมัครรับเหตุการณ์จาก bus แล้วเขียนไฟล์ผลงานเข้าโปรเจกต์ (ทำงานครั้งเดียวตอนเริ่มเซิร์ฟเวอร์) */

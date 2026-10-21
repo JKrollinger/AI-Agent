@@ -377,10 +377,19 @@ async function start(task, agent) {
   }
 }
 
-function progress(task, agent, { phase, progress: p, text, tool, toolStarted, toolStep, toolInput, toolResult, toolOk, note, level }) {
-  if (note) { // ข้อความจาก executor/adapter ที่ต้องเข้า log และประวัติงาน (เช่น ถอยไปทำแบบข้อเสนอเพราะไม่มี claude CLI)
-    task.history.push({ t: now(), type: "note", agentId: agent.id, note });
-    bus.log(`ℹ️ ${note}`, { taskId: task.id, agentId: agent.id, ...(level ? { level } : {}) });
+function progress(task, agent, { phase, progress: p, text, tool, toolStarted, toolStep, toolInput, toolResult, toolOk, toolFile, note, level }) {
+  if (note) { // ข้อความจาก executor/adapter ที่ต้องเข้า log และประวัติงาน (เช่น ถอยไปทำแบบข้อเสนอเพราะไม่มี claude CLI, audit การสร้างภาพ)
+    task.history.push({ t: now(), type: toolFile ? "file" : "note", agentId: agent.id, note });
+    bus.log(`${toolFile ? "🎨" : "ℹ️"} ${note}`, { taskId: task.id, agentId: agent.id, ...(level ? { level } : {}) });
+    if (!phase && p === undefined && text === undefined && tool === undefined && !toolFile) return;
+  }
+  // หมายเหตุ: ลำดับถัดไป (ไฟล์ → เฟส/% → throttle → task.progress) — การเรียกที่มีแต่ note+toolFile จบที่บล็อก toolFile ด้านล่าง
+  if (toolFile) { // ไฟล์ผลงานที่เครื่องมือเพิ่งสร้าง (deliverables.js) → ติดกับงานและโจทย์ แล้วแจ้งทันที (writer เขียน job.json, state.db บันทึก, แท็บผลงานแสดง) ไม่ต้องรอจบงาน
+    task.deliverables = [...(task.deliverables || []).filter((f) => f.path !== toolFile.path), toolFile];
+    const job = getJob(task.jobId);
+    if (job) job.deliverables = [...(job.deliverables || []).filter((f) => f.path !== toolFile.path), toolFile];
+    emitTask("task.updated", task);
+    if (job) emitJob("job.updated", job);
     if (!phase && p === undefined && text === undefined && tool === undefined) return;
   }
   const phaseChanged = phase && phase !== task.phase;
@@ -410,8 +419,8 @@ function progress(task, agent, { phase, progress: p, text, tool, toolStarted, to
     tool: task.activeTool,
     toolCalls: task.toolCalls,
     agentToolCalls: agent.metrics.toolCalls,
-    // รายละเอียดการใช้เครื่องมือครั้งนี้ (มีเฉพาะ event ที่เป็นขั้นของเครื่องมือ): start → input (คำค้น/URL/คำสั่ง) → result (สรุปผล)
-    ...(toolStep ? { toolStep, toolInput, toolResult, toolOk } : {}),
+    // รายละเอียดการใช้เครื่องมือครั้งนี้ (มีเฉพาะ event ที่เป็นขั้นของเครื่องมือ): start → input (คำค้น/URL/คำสั่ง) → result (สรุปผล [+ toolFile = ไฟล์ที่สร้าง])
+    ...(toolStep ? { toolStep, toolInput, toolResult, toolOk, ...(toolFile ? { toolFile } : {}) } : {}),
   });
 }
 

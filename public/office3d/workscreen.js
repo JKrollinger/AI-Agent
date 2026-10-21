@@ -11,6 +11,7 @@
   const el = {
     name: $("#s-name"), role: $("#s-role"), status: $("#s-status"), task: $("#s-task"), term: $("#s-term"),
     tools: $("#s-tools"), review: $("#s-review"), hist: $("#s-hist"), close: $("#s-close"), termWrap: $("#s-termwrap"),
+    images: $("#s-images"), imagesBox: $("#s-imagesbox"),
   };
   const fmtTime = (ts) => (ts ? new Date(ts).toLocaleTimeString("th-TH", { hour12: false }) : "");
   const pct = (v) => `${Math.round((v || 0) * 100)}%`;
@@ -53,6 +54,22 @@
       if (t.result) { const r = document.createElement("div"); r.className = "tl-res"; r.textContent = "→ " + t.result; li.append(r); }
       el.tools.append(li);
     } else { const li = document.createElement("li"); li.className = "muted"; li.textContent = "ยังไม่ได้ใช้เครื่องมือในงานนี้"; el.tools.append(li); }
+    // images this person just generated (generate_image → task.progress toolFile / task.completed files) — served by /api/jobs/:id/files/<path>
+    if (el.images) {
+      const files = (e && e.files) || [];
+      const key = files.map((f) => f.path).join("|");
+      if (el.images.dataset.key !== key) {
+        el.images.dataset.key = key; el.images.replaceChildren();
+        for (const f of files) {
+          const fig = document.createElement("figure"); const a = document.createElement("a"); a.href = f.url; a.target = "_blank"; a.rel = "noopener"; a.title = f.prompt || f.path;
+          const img = document.createElement("img"); img.src = f.url; img.alt = f.name || f.path; img.loading = "lazy"; a.append(img);
+          const cap = document.createElement("figcaption"); cap.textContent = `${f.name || f.path}${f.width && f.height ? ` · ${f.width}×${f.height}` : ""}`;
+          const dl = document.createElement("a"); dl.href = `${f.url}?download=1`; dl.textContent = " ⬇"; dl.title = "ดาวน์โหลด"; dl.setAttribute("download", ""); cap.append(dl);
+          fig.append(a, cap); el.images.append(fig);
+        }
+      }
+      if (el.imagesBox) el.imagesBox.hidden = !files.length;
+    }
     // QA
     el.review.replaceChildren();
     if (e && e.review) {

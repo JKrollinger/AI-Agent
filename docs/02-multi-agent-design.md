@@ -25,7 +25,9 @@
 | `state.js` | สถานะกลาง in-memory: agents / tasks / jobs + ฟังก์ชัน snapshot และตัวชี้วัดที่คำนวณสด |
 | `orchestrator.js` | สมองของกัปตัน: รับโจทย์ วางแผน จัดคิว มอบหมาย ติดตาม handoff ตรวจ QA รวบรวมผล และคำสั่งควบคุมด้วยมือ |
 | `executor.js` | การ "ลงมือทำ" ของพนักงานแต่ละคน มี 2 โหมด: `live` (เรียก Claude) และ `sim` (จำลองเป็นเฟส ๆ) |
-| `llm.js` | ตัวกลางเรียก Anthropic SDK แบบ streaming + structured output + server-side fallback + server tools (จับ event เครื่องมือระหว่าง stream และต่อ turn เมื่อ `pause_turn`) |
+| `llm.js` | ตัวกลางเรียก Anthropic SDK แบบ streaming + structured output + server-side fallback + server tools (จับ event เครื่องมือระหว่าง stream และต่อ turn เมื่อ `pause_turn`) + tool-use loop ของ client tools (`generate_image`) |
+| `adapters/image.js` | เครื่องมือสร้างภาพ: prompt → PNG ผ่าน OpenAI / Gemini / Stability (fetch ตรง, timeout, ลองใหม่, ราคาต่อภาพ) หรือ placeholder ในโหมด sim (PNG encoder ในตัว) — ดู §8.2 |
+| `deliverables.js` | ไฟล์ผลงานจับต้องได้ของโจทย์: `files/<ชื่อ>.png` + `manifest.json` ในโฟลเดอร์ผลงาน (โปรเจกต์หรือ `data/out/`), เสิร์ฟผ่าน `GET /api/jobs/:id/files/<path>` |
 | `metrics.js` | บันทึกตัวชี้วัดต่อคน (งานเสร็จ เวลาที่ใช้ โทเคน ต้นทุน ส่งต่อ คุณภาพ จำนวนครั้งที่ใช้เครื่องมือ) |
 | `bus.js` | Event bus กลาง + history + บันทึกไฟล์ JSONL |
 | `index.js` | HTTP server: หน้าเว็บ, REST API, SSE |
@@ -155,6 +157,33 @@ llm.onTool → executor.onProgress({ phase, tool, toolStarted, toolStep, toolInp
 
 โหมด **sim** จำลองลำดับเดียวกัน (`simToolPhases` ใน `executor.js`): นักวิจัยค้นเว็บ 1 ครั้ง + อ่านหน้าเว็บ ~65%,
 นักพัฒนารันโค้ด 1-2 ครั้ง, นักวิเคราะห์รันโค้ด ~70% จึงเห็นไอคอนและตัวนับได้โดยไม่ต้องมี API key
+
+### 8.2 เครื่องมือฝั่งเรา (client tools): `generate_image` สร้างภาพจริง
+
+server tools ให้ผลเป็นข้อความเท่านั้น โจทย์แบบ "สร้างโปสเตอร์ขายสินค้า" จึงได้แต่บทความ — ระบบจึงมี **client tool** ตัวแรกคือ `generate_image`
+(นิยามใน `server/adapters/image.js` → `IMAGE_TOOL_DEF`, ส่งให้ API ใน `tools` ร่วมกับ server tools) ซึ่งรันฝั่งเรา:
+
+```
+โมเดลตอบ stop_reason "tool_use" (บล็อก tool_use name=generate_image, input จาก input_json_delta)
+  → llm.js รัน handler (executor.createImageTool → adapters/image.js generateImage → deliverables.saveDeliverable)
+  → ส่ง messages: [..., assistant(content ทั้งก้อน), user([{ type: "tool_result", tool_use_id, content: "บันทึกภาพแล้ว: files/poster-main.png …" }])]
+  → เรียก API ต่อ จนกว่าจะได้ end_turn (จำกัด TOOL_MAX_ROUNDS=8 รอบต่องาน) — อยู่ในลูปเดียวกับ pause_turn ของ server tools
+```
+
+| เรื่อง | รายละเอียด |
+|---|---|
+| ใครใช้ได้ | ตำแหน่งใน `IMAGE_TOOL_ROLES` (ค่าเริ่มต้น `marketer,engineer`); ปิดต่อโปรเจกต์ `tools.image: false` หรือจำกัดต่อตำแหน่งด้วย `roles.<role>.tools` (allowlist ชื่อเครื่องมือ มีผลกับ server tools ด้วย); ปิดต่อคนด้วย ⚙ ตั้งค่า AI; `IMAGE_TOOL=0` / `TOOLS_ENABLED=0` ปิดทั้งระบบ; QA (reviewer) ไม่ได้รับเครื่องมือนี้ |
+| input | `prompt` (อังกฤษ), `size` (`square` 1024², `portrait` 1024×1536, `landscape`, `story` 9:16, `wide` 16:9, `a4`, `WxH`, `a:b`), `style`, `filename` |
+| ผู้ให้บริการ | `.env` เท่านั้น: `IMAGE_PROVIDER=none\|openai\|google\|stability` + `OPENAI_API_KEY` / `GOOGLE_API_KEY` / `STABILITY_API_KEY`, `IMAGE_MODEL`, `IMAGE_QUALITY` — `none` หรือโหมด SIM = PNG placeholder ขนาดจริง (พื้นสีจาก hash ของ prompt + ข้อความ prompt ด้วยฟอนต์บิตแมป) ไม่เรียกเครือข่าย |
+| API ที่ใช้ (ตรวจกับเอกสารทางการ 2026-10-21) | OpenAI `POST /v1/images/generations` (`gpt-image-2` ค่าเริ่มต้น, `output_format: png`, อ่าน `data[0].b64_json` + `usage`) · Gemini **Interactions API** `POST /v1beta/interactions` (`gemini-3.1-flash-image`, `response_format: { type: "image", mime_type, aspect_ratio, image_size }`, อ่าน `steps[].content[]` ที่ `type: "image"`) · Stability `POST /v2beta/stable-image/generate/{core\|ultra\|sd3}` (multipart, `accept: application/json` → `{ image, finish_reason, seed }`) |
+| ความทนทาน | timeout ต่อครั้ง `IMAGE_TIMEOUT_MS` (120 วิ), ลองใหม่ `IMAGE_ATTEMPTS` (3) เมื่อเครือข่ายล่ม/408/429/5xx เว้น `IMAGE_RETRY_MS`×รอบ; 4xx อื่น (prompt ผิด/คีย์ผิด/ถูกกรอง) ไม่ลองใหม่ → tool_result `is_error` ให้โมเดลปรับ prompt หรืออธิบายเลย์เอาต์เป็นข้อความแทน |
+| ต้นทุน | adapter คิดราคาต่อภาพ (`IMAGE_PRICING`: คิดจาก `usage` โทเคนภาพเมื่อ API ตอบ ไม่งั้นตารางราคา; `IMAGE_USD_PER_IMAGE` บังคับค่าได้) → `usage.image_generation = { requests, imageUsd }` → `estimateCost` รวมเข้าต้นทุนงาน/โจทย์ (งบ `budget.maxUsdPerJob` จึงครอบคลุมค่าภาพ) |
+| จำกัดจำนวน | `IMAGE_MAX_PER_TASK` (4) ต่องาน — เกินแล้ว handler ตอบ `is_error` และลง audit |
+| audit | ทุกครั้งที่เรียก (สำเร็จ/ล้ม/ถูกปฏิเสธ) ลง `task.history` (`type: "file"`/`"note"`) + log 🎨 + `manifest.json` (sha256, prompt, provider, ราคา, เวลา) + `job.json` (`deliverables[]`) |
+| dashboard | event `task.progress` ขั้น `result` พก `toolFile` → ไอคอน 🎨 "กำลังสร้างภาพ" เหมือนเครื่องมืออื่น, thumbnail ในหน้าจอการทำงาน (dashboard + office3d), แท็บผลงาน/drawer แสดงภาพ + ปุ่มเปิด/ดาวน์โหลดผ่าน `GET /api/jobs/:id/files/<path>` (ผ่านล็อกอิน, เสิร์ฟเฉพาะใต้โฟลเดอร์ผลงานของโจทย์) |
+| โหมด sim | `simToolPhases` เพิ่มเฟส `generate_image` เมื่อชื่องานเข้า `IMAGE_INTENT_RE` (โปสเตอร์/แบนเนอร์/ภาพ…) และแผนจำลองเพิ่มงาน "สร้างภาพโปสเตอร์/แบนเนอร์" ให้นักการตลาด — ได้ไฟล์ placeholder จริงใน `files/` จึงทดสอบ flow ครบโดยไม่เสียเงิน |
+
+ทดสอบ: `node tools/tests/run.mjs llm` (tool-use loop กับ API จำลอง SSE), `run.mjs image` (adapter กับ fake server ของผู้ให้บริการ + PNG encoder + สิทธิ์), `run.mjs e2e-image` (โจทย์โปสเตอร์ในโหมด sim → ไฟล์ .png)
 
 ## 9. การขยายไปใช้งานจริงในองค์กร
 

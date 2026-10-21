@@ -36,6 +36,26 @@ const MIME = {
 export const contentTypeOf = (name) => MIME[path.extname(String(name || "")).toLowerCase()] || "application/octet-stream";
 
 // ---------------------------------------------------------------------------
+// ส่วน markdown "ไฟล์ที่สร้าง" (ภาพจาก generate_image ฯลฯ) สำหรับ result.md / tasks/*.md — อยู่ไฟล์นี้เพราะไม่ import อะไรของระบบ
+// (projects.js และ deliverables.js ใช้ร่วมกัน; ถ้าไว้ใน deliverables.js จะเกิดวงจร import ที่ทำให้ projects.js ถูกโหลดก่อนตั้ง GROCK_DATA_DIR ในเทสต์)
+// ---------------------------------------------------------------------------
+const kbOf = (n) => `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+/** @param {Array<{path, name, kind, bytes, width?, height?, agentName?, provider?, model?, costUsd?, prompt?, placeholder?}>} files (พาธสัมพัทธ์กับโฟลเดอร์ผลงาน จึงเปิดได้ทั้งบนดิสก์และบนคลาวด์) */
+export function deliverablesMarkdown(files = [], { heading = "## ไฟล์ที่สร้าง" } = {}) {
+  const list = (files || []).filter(Boolean);
+  if (!list.length) return "";
+  const lines = list.map((f) => {
+    const dims = f.width && f.height ? ` ${f.width}×${f.height}` : "";
+    const who = f.agentName ? ` · โดย ${f.agentName}` : "";
+    const src = f.placeholder ? " · placeholder (sim)" : f.provider ? ` · ${f.provider}${f.model ? `/${f.model}` : ""}` : "";
+    const cost = f.costUsd ? ` · $${Number(f.costUsd).toFixed(4)}` : "";
+    const img = f.kind === "image" ? `![${f.name}](${f.path})\n\n` : "";
+    return `${img}- \`${f.path}\`${dims} · ${kbOf(f.bytes || 0)}${who}${src}${cost}${f.prompt ? `\n  prompt: ${String(f.prompt).replace(/\s+/g, " ").slice(0, 200)}` : ""}`;
+  });
+  return `${heading}\n\n${lines.join("\n")}\n`;
+}
+
+// ---------------------------------------------------------------------------
 // การตั้งค่า
 // ---------------------------------------------------------------------------
 /** อ่านค่าจาก env → { provider, endpoint, bucket, accessKeyId, secretAccessKey, prefix, region, publicUrl, maxBytes, warnings[], errors[] } */
@@ -210,7 +230,8 @@ export function workspaceFiles(job, tasks = [], { agentNameOf = () => "" } = {})
     `- งานย่อย: ${sorted.map((t) => `${t.title} [${t.status}${t.review ? ` QA ${t.review.score}` : ""}]`).join(" · ") || "-"}`, "",
   ].join("\n");
   const body = job.result || `(ยังไม่มีผลสรุปจากกัปตัน)\n\n${sorted.filter((t) => t.status === "done").map((t) => `## ${t.title}\n${t.output}`).join("\n\n")}`;
-  files.push({ rel: "result.md", body: `${header}\n${body}\n` });
+  const attachments = deliverablesMarkdown(job.deliverables || []); // ภาพ/ไฟล์ที่ทีมสร้าง (อยู่ใน data/out/<jobId>/files/ บนดิสก์ และถูกอัปโหลดคู่กัน)
+  files.push({ rel: "result.md", body: `${header}\n${body}\n${attachments ? `\n${attachments}` : ""}` });
   for (const t of sorted) {
     const name = `${pad2(t.seq || 0)}-${t.role}-${slug(t.title)}.md`;
     const who = agentNameOf(t.assignedTo) || "";
@@ -222,7 +243,8 @@ export function workspaceFiles(job, tasks = [], { agentNameOf = () => "" } = {})
     createdAt: ts(job.createdAt), finishedAt: ts(job.finishedAt), costUsd: job.costUsd || 0,
     // ผลการเก็บขึ้นคลาวด์ (มีค่าเมื่อถูกส่งซ้ำหลังอัปโหลดเสร็จ — รอบแรกยังเป็น uploading)
     storage: job.storage ? { uploaded: Boolean(job.storage.uploaded), status: job.storage.status, url: job.storage.url || null, resultUrl: job.storage.resultUrl || null, bucket: job.storage.bucket || null, keyPrefix: job.storage.keyPrefix || null, files: job.storage.files || 0, bytes: job.storage.bytes || 0, error: job.storage.error || null, at: ts(job.storage.at) } : null,
-    tasks: sorted.map((t) => ({ id: t.id, seq: t.seq, title: t.title, role: t.role, status: t.status, assignedTo: t.assignedTo, attempts: t.attempts, usage: t.usage, review: t.review ? { score: t.review.score, approved: t.review.approved } : null, file: `tasks/${pad2(t.seq || 0)}-${t.role}-${slug(t.title)}.md` })),
+    deliverables: (job.deliverables || []).map(({ url, ...f }) => ({ ...f, createdAt: ts(f.createdAt) })), // ไฟล์ผลงานที่เครื่องมือสร้าง (files/…)
+    tasks: sorted.map((t) => ({ id: t.id, seq: t.seq, title: t.title, role: t.role, status: t.status, assignedTo: t.assignedTo, attempts: t.attempts, usage: t.usage, review: t.review ? { score: t.review.score, approved: t.review.approved } : null, file: `tasks/${pad2(t.seq || 0)}-${t.role}-${slug(t.title)}.md`, deliverables: (t.deliverables || []).map((f) => f.path) })),
   }, null, 2) + "\n" });
   return files;
 }
@@ -274,9 +296,10 @@ export function jobKeyPrefix(cfg, job) {
  * @param {function} opts.outDirOf (job) → โฟลเดอร์ผลงานบนดิสก์ หรือ null (โจทย์ไม่มีโปรเจกต์)
  * @param {function} opts.tasksOf  (job) → tasks[] (ใช้สร้างไฟล์ของโจทย์ workspace)
  * @param {function} [opts.agentNameOf] (agentId) → ชื่อ
+ * @param {function} [opts.extraFilesOf] (job) → [{ rel, abs }] ไฟล์บนดิสก์ที่ต้องอัปโหลดเพิ่มให้โจทย์ workspace (เช่น data/out/<jobId>/files/*.png + manifest.json)
  * @param {function} [opts.afterUpload] (job) → เรียกหลังบันทึก job.storage และยิง event แล้ว (เช่น อัปโหลด job.json ฉบับที่มี storage อีกครั้ง)
  */
-export function attachStorage(bus, { client, cfg, outDirOf, tasksOf = () => [], agentNameOf = () => "", onUploaded = null }) {
+export function attachStorage(bus, { client, cfg, outDirOf, tasksOf = () => [], agentNameOf = () => "", extraFilesOf = null, onUploaded = null }) {
   const inflight = new Set();
   const handler = (ev) => {
     if (ev.type !== "job.completed" && ev.type !== "job.failed") return;
@@ -287,7 +310,13 @@ export function attachStorage(bus, { client, cfg, outDirOf, tasksOf = () => [], 
     const dir = outDirOf(job);
     let files;
     if (dir) files = listFilesRecursive(dir);
-    else files = workspaceFiles(job, tasksOf(job), { agentNameOf });
+    else {
+      files = workspaceFiles(job, tasksOf(job), { agentNameOf });
+      let extra = [];
+      try { extra = extraFilesOf?.(job) || []; } catch (err) { bus.log(`☁️ อ่านไฟล์แนบของโจทย์ไม่ได้: ${err.message}`, { jobId: job.id, level: "warn" }); }
+      const seen = new Set(files.map((f) => f.rel));
+      files.push(...extra.filter((f) => !seen.has(f.rel)));
+    }
     const url = `${client.objectUrl(keyPrefix)}/`;
     job.storage = { status: "uploading", uploaded: false, provider: "s3", bucket: cfg.bucket, keyPrefix, url, resultUrl: client.objectUrl(`${keyPrefix}/result.md`), files: 0, bytes: 0, skipped: [], error: "", at: Date.now() };
     bus.publish("job.storage", { job, ok: null });

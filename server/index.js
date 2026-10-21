@@ -16,8 +16,10 @@ import { parseTokens, lookupToken, scopeAllows, dailyBudget, attachTokenMeter, T
 import { attachWebhook, checkWebhookUrl, JOB_WEBHOOK_URL, WEBHOOK_SECRET, WEBHOOK_ALLOWED_HOSTS } from "./webhook.js";
 import { authConfig, cookieSecret, makeCookieValue, verifyCookieValue, parseCookies, isHttps, setCookieHeader, clearCookieHeader, clientIp, LoginLimiter, loginPageHtml, safeNext, COOKIE_NAME } from "./auth.js";
 import { openStateDb, restoreState, attachStateDb, STATE_DB_FILE } from "./state-db.js";
-import { storageConfig, createStorage, attachStorage, putWithRetry, workspaceFiles } from "./storage.js";
+import { storageConfig, createStorage, attachStorage, putWithRetry, workspaceFiles, listFilesRecursive } from "./storage.js";
 import { attachGitGate, prepareBranch, pushBranch, gitSettingsOf, branchUrl, gitInfo } from "./gitpush.js";
+import { jobOutDir, resolveJobFile } from "./deliverables.js";
+import { imageConfig } from "./adapters/image.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, "..", "public");
@@ -282,7 +284,7 @@ async function handleApi(req, res, url, auth) {
     return sendJson(res, 200, { events: bus.recent(limit).filter((e) => e.type === "log") });
   }
   if (m === "GET" && pathname === "/api/health") {
-    return sendJson(res, 200, { ok: true, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
+    return sendJson(res, 200, { ok: true, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
   }
 
   const remote = isRemote(req);
@@ -331,6 +333,27 @@ async function handleApi(req, res, url, auth) {
   }
   if (m === "GET" && seg[1] === "jobs" && seg[2] && !seg[3]) {
     return sendJson(res, 200, orch.getJobDetail(decodeURIComponent(seg[2])));
+  }
+  if (m === "GET" && seg[1] === "jobs" && seg[2] && seg[3] === "files") {
+    // ไฟล์ผลงานของโจทย์ (ภาพจาก generate_image, result.md, tasks/*.md …): เสิร์ฟเฉพาะไฟล์ใต้โฟลเดอร์ผลงานของโจทย์นั้น (deliverables.js → resolveInRoot)
+    // ผ่านการล็อกอิน/สิทธิ์โทเคนเหมือน API อื่น (ตรวจก่อนถึงตรงนี้) · ?download=1 = บังคับดาวน์โหลด
+    const job = state.jobs.get(decodeURIComponent(seg[2]));
+    if (!job) throw new orch.HttpError(404, "ไม่พบโจทย์");
+    let rel;
+    try { rel = seg.slice(4).map(decodeURIComponent).join("/"); } catch { throw new orch.HttpError(400, "พาธไฟล์ไม่ถูกต้อง"); }
+    let f;
+    try { f = resolveJobFile(job, rel); } catch (err) { throw new orch.HttpError(err.status || 400, err.message); }
+    const download = url.searchParams.get("download") === "1";
+    const base = path.basename(f.abs);
+    const headers = {
+      "Content-Type": f.contentType, "Content-Length": String(f.size), "Cache-Control": "private, max-age=300", ...SEC_HEADERS,
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${base.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(base)}`,
+    };
+    res.writeHead(200, headers);
+    const stream = fs.createReadStream(f.abs);
+    stream.on("error", () => { try { res.destroy(); } catch {} });
+    stream.pipe(res);
+    return;
   }
   if (m === "POST" && seg[1] === "jobs" && seg[2] && seg[3] === "push") {
     // ด่านอนุมัติ push ผลงานขึ้น remote เป็น branch grock/<jobId> (gitpush.js): /push = อนุมัติ, /push/reject = ไม่ push
@@ -444,6 +467,9 @@ attachWriter(bus, { agentNameOf: (id, pack) => displayNameFor(state.agents.get(i
 attachTokenMeter(bus); // ต้นทุนของโจทย์ที่สั่งผ่านโทเคน → งบรายวัน (data/token-usage.json)
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
 
+// ---------- เครื่องมือสร้างภาพ (server/adapters/image.js) — คีย์อยู่ใน .env เท่านั้น ----------
+const IMAGE = imageConfig();
+
 // ---------- เก็บผลงานขึ้นคลาวด์ (S3-compatible: R2 ฯลฯ — server/storage.js) ----------
 const STORAGE = storageConfig();
 const storage = createStorage(STORAGE);
@@ -454,6 +480,7 @@ if (storage) {
     outDirOf: (job) => getJobContext(job.id)?.outDir || null,
     tasksOf: (job) => job.taskIds.map((id) => state.tasks.get(id)).filter(Boolean),
     agentNameOf: (id) => state.agents.get(id)?.name || "",
+    extraFilesOf: (job) => { const d = jobOutDir(job); return d?.kind === "workspace" ? listFilesRecursive(d.abs) : []; }, // ภาพ/manifest ของโจทย์ workspace อยู่ที่ data/out/<jobId>/
     onUploaded: async (job, { client, keyPrefix, dir }) => { // job.json ถูกสร้างใหม่พร้อม storage แล้ว → ส่งขึ้นอีกครั้งให้ตรงกัน (โปรเจกต์: อ่านจากดิสก์ที่ writer เขียนใหม่ · workspace: สร้างจากหน่วยความจำ)
       if (!job.storage?.uploaded) return;
       const body = dir
@@ -565,6 +592,10 @@ server.listen(PORT, HOST, () => {
   if (storage) console.log(`   ☁️ เก็บผลงานขึ้นคลาวด์: ${STORAGE.endpoint} bucket ${STORAGE.bucket} ใต้ ${STORAGE.prefix || "(ราก)"}/<projectId>/<jobId>/${STORAGE.publicUrl ? ` · ลิงก์สาธารณะ ${STORAGE.publicUrl}` : ""}`);
   else if (STORAGE.provider === "s3") console.log(`   ⚠️ STORAGE_PROVIDER=s3 แต่ตั้งค่าไม่ครบ — ไม่อัปโหลด: ${STORAGE.errors.join("; ")}`);
   for (const w of STORAGE.warnings) console.log(`   ⚠️ ${w}`);
+  if (!IMAGE.enabled) console.log("   🎨 เครื่องมือสร้างภาพ: ปิด (TOOLS_ENABLED=0 หรือ IMAGE_TOOL=0)");
+  else if (IMAGE.live) console.log(`   🎨 เครื่องมือสร้างภาพ: ${IMAGE.provider} / ${IMAGE.model} (ตำแหน่ง ${IMAGE.roles.join(", ")} · สูงสุด ${IMAGE.maxPerTask} ภาพต่องาน)${state.mode !== "live" ? " — โหมด SIM ยังใช้ placeholder จนกว่าจะเปิด LIVE" : ""}`);
+  else console.log(`   🎨 เครื่องมือสร้างภาพ: placeholder (IMAGE_PROVIDER=${IMAGE.provider}${IMAGE.errors.length ? " — " + IMAGE.errors.join("; ") : ""}) · ตำแหน่ง ${IMAGE.roles.join(", ")} · ภาพจริงเมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE`);
+  for (const w of IMAGE.warnings) console.log(`   ⚠️ ${w}`);
   if (API_TOKENS.size) console.log(`   🎫 โทเคน API: ${[...API_TOKENS.values()].map((t) => `${t.name} (${t.scope})`).join(", ")} · งบรายวัน ${TOKEN_DAILY_USD > 0 ? `$${TOKEN_DAILY_USD}` : "ไม่จำกัด"} ต่อโทเคน`);
   for (const w of TOKEN_WARNINGS) console.log(`   ⚠️ ${w}`);
   if (JOB_WEBHOOK_URL || WEBHOOK_ALLOWED_HOSTS.length) console.log(`   📡 webhook แจ้งผล: ${JOB_WEBHOOK_URL || "(เฉพาะ webhookUrl ที่ส่งมากับโจทย์)"}${WEBHOOK_ALLOWED_HOSTS.length ? ` · host ที่รับได้: ${WEBHOOK_ALLOWED_HOSTS.join(", ")}` : ""}${WEBHOOK_SECRET ? " · มีลายเซ็น" : " · ⚠️ ไม่มี WEBHOOK_SECRET (ส่งโดยไม่มีลายเซ็น)"}`);
@@ -575,6 +606,8 @@ server.listen(PORT, HOST, () => {
   if (restored?.jobs) bus.log(`💾 โหลดโจทย์เก่า ${restored.jobs} รายการจาก ${path.basename(stateDb.file)} กลับมาแล้ว${restored.recovered.length ? ` · ${restored.recovered.length} โจทย์ที่ค้างตอนรีสตาร์ตถูกทำเครื่องหมายล้มเหลว` : ""}`);
   for (const r of restored?.recovered || []) bus.log(`⚠️ โจทย์ "${String(r.goal).slice(0, 50)}" ค้างอยู่ตอนรีสตาร์ต (สถานะเดิม: ${r.from}) → ล้มเหลว — ส่งโจทย์ใหม่ถ้าต้องการ`, { jobId: r.id, level: "warn" });
   if (STORAGE.provider === "s3" && !storage) bus.log(`⚠️ ตั้งค่าคลาวด์ไม่ครบ ไม่อัปโหลดผลงาน: ${STORAGE.errors.join("; ")}`, { level: "warn" });
+  for (const e of IMAGE.errors) bus.log(`⚠️ เครื่องมือสร้างภาพ: ${e}`, { level: "warn" });
+  if (IMAGE.enabled && IMAGE.live && state.mode === "live") bus.log(`🎨 เครื่องมือสร้างภาพพร้อมใช้: ${IMAGE.provider} / ${IMAGE.model} (ตำแหน่ง ${IMAGE.roles.join(", ")} สูงสุด ${IMAGE.maxPerTask} ภาพต่องาน)`);
   if (codeMode() === "live" && state.mode !== "live") bus.log("🧑‍💻 CODE_MODE=live — งานแก้ไฟล์ของ Developer เรียก Claude Code จริง (กัปตัน/QA ยังจำลอง) ต้นทุนที่ CLI รายงานนับเข้าโจทย์", { level: "warn" });
   else if (codeMode() === "sim" && state.mode === "live") bus.log("🧑‍💻 CODE_MODE=sim — Developer ไม่เรียก Claude Code (patch จำลอง)", { level: "warn" });
 });

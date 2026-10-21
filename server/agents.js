@@ -1,6 +1,7 @@
 // agents.js — ทะเบียน "พนักงาน AI" แต่ละตำแหน่ง (role), system prompt และชุดเครื่องมือประจำตำแหน่ง
 // แนวคิดเดียวกับ Grok 4.20 ที่มี Captain (ประสานงาน) + ผู้เชี่ยวชาญเฉพาะด้าน (Harper/Benjamin/Lucas)
 // แต่เราขยายเป็นทีมงานทั้งองค์กร: วิจัย / วิเคราะห์ / เขียน / พัฒนา / ตรวจสอบ
+import { imageConfig, IMAGE_TOOL_NAME } from "./adapters/image.js";
 
 export const CAPTAIN_MODEL = process.env.CAPTAIN_MODEL || "claude-opus-5-5";
 export const WORKER_MODEL = process.env.WORKER_MODEL || "claude-sonnet-5-5";
@@ -21,6 +22,7 @@ export const PRICING = {
 };
 // ค่าใช้เครื่องมือ: web search คิด $10 ต่อ 1,000 ครั้ง (web fetch ไม่คิดเพิ่ม, code execution ฟรีเมื่อใช้คู่กับ web tools)
 export const WEB_SEARCH_USD_PER_REQUEST = 10 / 1000;
+// ค่าสร้างภาพ (client tool generate_image): ราคาต่อภาพตามผู้ให้บริการอยู่ใน adapters/image.js (IMAGE_PRICING) → usage.image_generation.imageUsd
 
 // ---------------------------------------------------------------------------
 // server tools ของ Claude — รันบนฝั่ง Anthropic ทั้งหมด (ไม่ต้องเขียน tool loop ฝั่งเรา)
@@ -43,7 +45,35 @@ export const TOOL_META = {
   bash_code_execution: { icon: "⚙️", label: "รันโค้ด", phase: "กำลังรันโค้ด" },
   text_editor_code_execution: { icon: "📝", label: "แก้ไขไฟล์", phase: "กำลังแก้ไขไฟล์" },
   claude_code: { icon: "🛠️", label: "Claude Code", phase: "กำลังใช้ Claude Code" }, // แก้ไฟล์จริงผ่าน Claude Code headless (apply.js)
+  [IMAGE_TOOL_NAME]: { icon: "🎨", label: "สร้างภาพ", phase: "กำลังสร้างภาพ" }, // client tool ของเรา (adapters/image.js) → ไฟล์ PNG ใน files/ ของโจทย์
 };
+
+// ---------------------------------------------------------------------------
+// เครื่องมือสร้างภาพ (client tool generate_image) — เปิดต่อตำแหน่งด้วย IMAGE_TOOL_ROLES (ค่าเริ่มต้น marketer, engineer)
+// ปิด/เปิดต่อโปรเจกต์ใน project.json: tools.image = false (ทั้งโปรเจกต์) หรือ roles.<role>.tools = [รายชื่อเครื่องมือที่อนุญาต] (ต้องมี generate_image จึงใช้ได้)
+// ---------------------------------------------------------------------------
+export const KNOWN_TOOL_NAMES = ["web_search", "web_fetch", "code_execution", IMAGE_TOOL_NAME];
+/**
+ * ตำแหน่งนี้ใช้ generate_image ได้หรือไม่
+ * @param {string} role
+ * @param {object|null} [pack]        Project Pack (อ่าน config.tools.image และ config.roles.<role>.tools)
+ * @param {string[]|null} [toolAllow]  allowlist ที่ผสานแล้วของคนนั้น (effectiveAgent → toolAllow) มาก่อน roles.<role>.tools ของ pack
+ */
+export function imageToolAllowed(role, pack = null, toolAllow = null) {
+  const cfg = imageConfig();
+  if (!TOOLS_ENABLED || !cfg.enabled) return false;
+  if (pack?.config?.tools?.image === false) return false;
+  const allow = Array.isArray(toolAllow) ? toolAllow : pack?.config?.roles?.[role]?.tools;
+  if (Array.isArray(allow)) return allow.includes(IMAGE_TOOL_NAME);
+  return cfg.roles.includes(role);
+}
+/** คำแนะนำการใช้เครื่องมือสร้างภาพ (ต่อท้าย system prompt เมื่อตำแหน่งนั้นเปิดใช้) */
+export function imageToolHint(maxPerTask = imageConfig().maxPerTask) {
+  return `คุณมีเครื่องมือ ${IMAGE_TOOL_NAME} (สร้างภาพจาก prompt → ไฟล์ PNG ในโฟลเดอร์ผลงานของโจทย์) ใช้เมื่องานต้องการ "ภาพจริง" เช่น โปสเตอร์ แบนเนอร์ ภาพโฆษณา ภาพประกอบ
+ไม่เกิน ${maxPerTask} ภาพต่องาน (เลือกภาพที่จำเป็นที่สุด ระบุ size ให้ตรงแพลตฟอร์ม) เขียน prompt เป็นภาษาอังกฤษให้ละเอียด: องค์ประกอบ ฉาก สไตล์ แสง โทนสี ข้อความบนภาพ (ถ้ามี)
+เมื่อได้ไฟล์แล้วให้อ้างถึงในผลงานด้วย ![คำอธิบาย](files/ชื่อไฟล์.png) พร้อมบอกว่าภาพนั้นใช้ทำอะไร
+ข้อควรระวัง: ห้ามใส่โลโก้ ตัวละคร เครื่องหมายการค้า หรือผลงานที่มีลิขสิทธิ์ของผู้อื่น (เช่น Pokémon/Pikachu) และใบหน้าบุคคลจริงลงในภาพ — ใช้ภาพสินค้าของผู้ขายเอง องค์ประกอบทั่วไป หรือบอกให้ผู้ใช้วางภาพสินค้าจริงทับในเลย์เอาต์`;
+}
 
 export const ROLES = {
   captain: {
@@ -187,7 +217,7 @@ export function makeAgent(def) {
     effort: def.effort || (def.role === "coder" ? "high" : "medium"), // ความลึกการคิดในโหมด live
     toolsEnabled: def.toolsEnabled !== false,
     duties: String(def.duties || role.description || "").slice(0, MAX_DUTIES_LENGTH), // หน้าที่ (แก้ได้จาก dashboard)
-    tools: toolsFor(def.role).map((t) => t.name), // ชื่อเครื่องมือที่ตำแหน่งนี้ใช้ได้ (แสดงบน dashboard)
+    tools: [...toolsFor(def.role).map((t) => t.name), ...(imageToolAllowed(def.role) ? [IMAGE_TOOL_NAME] : [])], // ชื่อเครื่องมือที่ตำแหน่งนี้ใช้ได้ (แสดงบน dashboard) รวม client tool สร้างภาพ
     status: "idle", // idle | working | paused
     currentTaskId: null,
     phase: "",
@@ -224,7 +254,10 @@ export function priceFor(model) {
   return byFamily ? PRICING[byFamily] : null;
 }
 
-/** ประมาณต้นทุนจาก usage ของ API (รวมค่า web search ต่อครั้งจาก usage.server_tool_use) — โมเดลที่ไม่รู้จักใช้ราคาของ fallbackModel (โมเดลที่ตั้งใจเรียก) ไม่ใช่ Sonnet เงียบ ๆ */
+/**
+ * ประมาณต้นทุนจาก usage ของ API (รวมค่า web search ต่อครั้งจาก usage.server_tool_use และค่าสร้างภาพจาก usage.image_generation.imageUsd)
+ * — โมเดลที่ไม่รู้จักใช้ราคาของ fallbackModel (โมเดลที่ตั้งใจเรียก) ไม่ใช่ Sonnet เงียบ ๆ
+ */
 export function estimateCost(model, usage = {}, fallbackModel = null) {
   const p = priceFor(model) || priceFor(fallbackModel) || PRICING["claude-sonnet-5-5"];
   const input = usage.input_tokens || 0;
@@ -233,8 +266,10 @@ export function estimateCost(model, usage = {}, fallbackModel = null) {
   const write1h = usage.cache_creation?.ephemeral_1h_input_tokens || 0; // API แยกส่วนที่เขียนแคช 1 ชั่วโมงไว้ให้
   const cacheWrite = Math.max(0, (usage.cache_creation_input_tokens || 0) - write1h);
   const webSearches = usage.server_tool_use?.web_search_requests || 0;
+  const imageUsd = Number(usage.image_generation?.imageUsd) || 0; // ค่าภาพที่ adapters/image.js คิดไว้แล้ว (ต่อภาพตามผู้ให้บริการ หรือ IMAGE_USD_PER_IMAGE)
   return (
     (input * p.input + output * p.output + cacheRead * p.cacheRead + cacheWrite * p.cacheWrite + write1h * (p.cacheWrite1h || p.input * 2)) / 1_000_000 +
-    webSearches * WEB_SEARCH_USD_PER_REQUEST
+    webSearches * WEB_SEARCH_USD_PER_REQUEST +
+    imageUsd
   );
 }

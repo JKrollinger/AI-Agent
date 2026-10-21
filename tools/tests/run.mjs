@@ -2,12 +2,13 @@
 // run.mjs — รันชุดเทสต์ทั้งหมดทีละไฟล์ (unit ก่อน e2e) ใช้: npm test  หรือ  node tools/tests/run.mjs [ชื่อไฟล์บางส่วน]  (npm run test:unit = test-*, npm run test:e2e = e2e-*)
 // ไฟล์ test-templates / e2e-templates ใช้ node:test (รันตรง ๆ ได้ exit code 1 เมื่อมีเทสต์ล้ม) ไฟล์อื่นใช้ assert ธรรมดา
 // ทุกเทสต์ใช้โฟลเดอร์ชั่วคราว (GROCK_DATA_DIR/โปรเจกต์ใน temp) ไม่แตะ data/ ของศูนย์ควบคุม และไม่เรียก API จริง
+// (test-llm ใช้ fake-anthropic.mjs จำลอง Messages API แบบ SSE, test-image ใช้ fake server ของ openai/google/stability, e2e-image ใช้ภาพ placeholder)
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ALL = ["test-projects.mjs", "test-templates.mjs", "test-plan-rules.mjs", "test-review2.mjs", "test-apply.mjs", "test-hermes.mjs", "test-storage.mjs", "test-state-db.mjs", "test-auth.mjs", "e2e-projects.mjs", "e2e-templates.mjs", "e2e-apply.mjs", "e2e-hermes.mjs", "e2e-online.mjs"];
+const ALL = ["test-projects.mjs", "test-templates.mjs", "test-plan-rules.mjs", "test-review2.mjs", "test-apply.mjs", "test-hermes.mjs", "test-storage.mjs", "test-state-db.mjs", "test-auth.mjs", "test-image.mjs", "test-llm.mjs", "e2e-projects.mjs", "e2e-templates.mjs", "e2e-apply.mjs", "e2e-hermes.mjs", "e2e-online.mjs", "e2e-image.mjs"];
 const filter = process.argv.slice(2);
 const files = filter.length ? ALL.filter((f) => filter.some((x) => f.includes(x))) : ALL;
 const results = [];

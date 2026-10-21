@@ -456,5 +456,18 @@ table.cfg tr.cfg-duty-row td { padding-top: 0; padding-bottom: 12px; border-bott
 .outdir a { color: var(--info); text-decoration: none; }
 .outdir a:hover { text-decoration: underline; }
 .outdir .r-sub { color: var(--muted); }
+
+/* ไฟล์ภาพที่ทีมสร้าง (generate_image): thumbnail ในแท็บผลงาน / drawer / หน้าจอการทำงาน */
+.files { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 12px 10px; }
+.section .files { padding: 0; }
+.thumb { margin: 0; width: var(--thumb, 120px); }
+.thumb img, .thumb .thumb-doc { width: var(--thumb, 120px); height: var(--thumb, 120px); object-fit: cover; display: block; border-radius: 8px; border: 1px solid var(--line); background: #0b1020; }
+.thumb .thumb-doc { display: grid; place-items: center; font-size: 28px; }
+.thumb a:hover img { outline: 2px solid var(--info); }
+.thumb figcaption { font-size: 10.5px; color: var(--muted); margin-top: 3px; display: grid; gap: 1px; }
+.thumb figcaption .fn { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumb .dl { color: var(--info); text-decoration: none; }
+.thumb .dl:hover { text-decoration: underline; }
+.tool-log img.mini { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); margin-top: 4px; display: block; }
 .push-controls { flex-wrap: wrap; }
 .push-controls .note { flex: 1; min-width: 120px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font: inherit; font-size: 11px; }

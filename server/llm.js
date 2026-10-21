@@ -3,10 +3,13 @@
 // รองรับ server tools ของ Claude (web_search / web_fetch / code_execution) ซึ่งรันฝั่ง Anthropic
 // ไม่ต้องมี tool loop ฝั่งเรา — แค่ส่ง tools ไปใน params แล้วอ่านผลจาก content block ที่ stream กลับมา
 // และจัดการ stop_reason "pause_turn" (ฝั่ง server หยุดพักหลังใช้เครื่องมือหลายรอบ) ด้วยการต่อ turn ให้จนจบ
+// รองรับ client tools ของเราเอง (เช่น generate_image) ด้วย tool-use loop: stop_reason "tool_use" → รัน handler → ส่ง tool_result กลับ → วนจน end_turn
+// (อยู่ร่วมกับ server tools และ pause_turn ในลูปเดียวกัน — บล็อก tool_use ของเราถูกจำกัดด้วย MAX_TOOL_ROUNDS)
 import Anthropic from "@anthropic-ai/sdk";
 
 let client = null;
 const MAX_CONTINUATIONS = 5; // จำนวนครั้งสูงสุดที่จะต่อ turn หลัง pause_turn (กันวนไม่รู้จบ)
+const MAX_TOOL_ROUNDS = Math.max(1, Number(process.env.TOOL_MAX_ROUNDS) || 8); // จำนวนรอบสูงสุดที่โมเดลเรียก client tools แล้วเราส่งผลกลับ (กันวนไม่รู้จบ/เสียเงิน)
 
 /** มี credentials สำหรับโหมด live หรือไม่ (API key หรือ auth token ใน environment) */
 export function liveAvailable() {
@@ -80,6 +83,8 @@ function summarizeInput(name, input = {}) {
       return oneLine(`${input.command || ""} ${input.path || ""}`, 60);
     case "code_execution":
       return oneLine(input.code, 60);
+    case "generate_image": // client tool ของเรา (adapters/image.js)
+      return oneLine(`${input.size ? `[${input.size}] ` : ""}${input.prompt || ""}`, 90);
     default:
       return "";
   }
@@ -131,6 +136,12 @@ export function mergeUsage(acc, u) {
       web_fetch_requests: (out.server_tool_use?.web_fetch_requests || 0) + (u.server_tool_use.web_fetch_requests || 0),
     };
   }
+  if (u.image_generation) { // ค่าเครื่องมือสร้างภาพ (client tool) — adapters/image.js คิดราคาต่อภาพ → estimateCost รวมเป็นต้นทุนงาน
+    out.image_generation = {
+      requests: (out.image_generation?.requests || 0) + (u.image_generation.requests || 0),
+      imageUsd: (out.image_generation?.imageUsd || 0) + (u.image_generation.imageUsd || 0),
+    };
+  }
   return out;
 }
 
@@ -179,15 +190,17 @@ export async function countTokens({ model, system, messages, tools }) {
  * @param {number} [opts.maxTokens]
  * @param {object} [opts.outputSchema]  JSON schema → บังคับให้ตอบเป็น JSON ตาม schema
  * @param {object[]} [opts.tools]       server tools ของ Claude เช่น { type: "web_search_20260209", name: "web_search", max_uses: 5 }
+ * @param {Array<{name:string, description:string, input_schema:object, run:(input:object, ctx:{signal?:AbortSignal, toolUseId:string})=>Promise<{content:string, is_error?:boolean, summary?:string, data?:object}>}>} [opts.clientTools]
+ *   เครื่องมือฝั่งเรา: นิยามถูกส่งให้ API ร่วมกับ server tools; เมื่อโมเดลเรียก (stop_reason tool_use) จะรัน run() แล้วส่ง tool_result กลับให้โมเดลทำต่อ
  * @param {AbortSignal} [opts.signal]
  * @param {(fullText:string, delta:string)=>void} [opts.onText]
  * @param {(summary:string)=>void} [opts.onThinking]
- * @param {(ev:{name:string, phase:"start"|"input"|"result"|"continue", summary:string, input?:object, ok?:boolean})=>void} [opts.onTool]
+ * @param {(ev:{name:string, phase:"start"|"input"|"result"|"continue", summary:string, input?:object, ok?:boolean, data?:object})=>void} [opts.onTool]
  *   start    = โมเดลเริ่มเรียกเครื่องมือ (ยังไม่รู้ input)
- *   input    = รับ input ครบแล้ว (summary = คำค้น / โดเมน / คำสั่ง)
- *   result   = ได้ผลลัพธ์กลับมา (summary = สรุปผล, ok = สำเร็จหรือไม่)
- *   continue = ต่อ turn ใหม่หลัง pause_turn
- * @returns {Promise<{text:string, thinking:string, usage:object, model:string, stopReason:string, toolCalls:number}>}
+ *   input    = รับ input ครบแล้ว (summary = คำค้น / โดเมน / คำสั่ง / prompt ภาพ)
+ *   result   = ได้ผลลัพธ์กลับมา (summary = สรุปผล, ok = สำเร็จหรือไม่, data = ข้อมูลเพิ่มจาก client tool เช่น ไฟล์ที่สร้าง)
+ *   continue = ต่อ turn ใหม่หลัง pause_turn หรือหลังส่ง tool_result ของ client tool
+ * @returns {Promise<{text:string, thinking:string, usage:object, model:string, stopReason:string, toolCalls:number, toolRounds:number}>}
  */
 export async function streamText({
   model,
@@ -197,6 +210,7 @@ export async function streamText({
   maxTokens = 16000,
   outputSchema,
   tools = [],
+  clientTools = [],
   signal,
   onText,
   onThinking,
@@ -204,7 +218,9 @@ export async function streamText({
 }) {
   // structured output ใช้ร่วมกับ citations ไม่ได้ (API ตอบ 400) และ web_search ใส่ citations เสมอ
   // → ถ้ามี schema ให้ตัด web_search ออก (web_fetch ปิด citations เป็นค่าเริ่มต้น จึงใช้ได้)
-  const toolList = (tools || []).filter((t) => !(outputSchema && t.name === "web_search"));
+  const handlers = new Map((clientTools || []).filter((t) => t && t.name && typeof t.run === "function").map((t) => [t.name, t.run]));
+  const clientDefs = (clientTools || []).filter((t) => handlers.has(t.name)).map(({ run, ...def }) => def);
+  const toolList = [...(tools || []).filter((t) => !(outputSchema && t.name === "web_search")), ...clientDefs];
   const messages = [{ role: "user", content: prompt }];
   const params = {
     model,
@@ -232,18 +248,20 @@ export async function streamText({
   let usage = null;
   let final = null;
   let toolCalls = 0;
+  let toolRounds = 0; // จำนวนรอบที่ส่ง tool_result ของ client tools กลับไป
+  let continuations = 0; // จำนวนครั้งที่ต่อ turn หลัง pause_turn
 
   try {
-    for (let turn = 0; ; turn++) {
+    for (;;) {
       const stream = openStream();
-      const pending = new Map(); // index ของ block → { name, json } ของ server_tool_use ที่กำลังรับ input
+      const pending = new Map(); // index ของ block → { name, json } ของ server_tool_use / tool_use ที่กำลังรับ input
 
       for await (const event of stream) {
         switch (event.type) {
           case "content_block_start": {
             const cb = event.content_block;
-            if (cb.type === "server_tool_use") {
-              // input ของ server_tool_use มาทีหลังเป็น input_json_delta → เริ่มสะสมไว้ก่อน
+            if (cb.type === "server_tool_use" || cb.type === "tool_use") {
+              // input ของ server_tool_use / tool_use มาทีหลังเป็น input_json_delta → เริ่มสะสมไว้ก่อน (tool_use = client tool ของเรา รันหลัง stream จบ)
               pending.set(event.index, { name: cb.name, json: "" });
               toolCalls += 1;
               onTool?.({ name: cb.name, phase: "start", summary: "", input: null });
@@ -289,15 +307,48 @@ export async function streamText({
       final = await stream.finalMessage();
       usage = mergeUsage(usage, final.usage);
 
+      if (final.stop_reason === "tool_use") {
+        // client tool ของเรา: รัน handler ของทุก tool_use ในคำตอบนี้ (ตามลำดับ) แล้วส่ง tool_result กลับไปใน user message เดียว
+        const uses = (final.content || []).filter((b) => b.type === "tool_use");
+        if (!uses.length) break; // ไม่น่าเกิด (stop_reason tool_use แต่ไม่มีบล็อก) — จบงานด้วยข้อความที่มี
+        if (toolRounds >= MAX_TOOL_ROUNDS) {
+          text += `\n\n[หยุดเพราะเรียกเครื่องมือเกิน ${MAX_TOOL_ROUNDS} รอบ]`;
+          break;
+        }
+        toolRounds += 1;
+        const results = [];
+        for (const u of uses) {
+          const run = handlers.get(u.name);
+          let r;
+          if (!run) r = { content: `ไม่รู้จักเครื่องมือ "${u.name}"`, is_error: true };
+          else {
+            try {
+              r = await run(u.input && typeof u.input === "object" ? u.input : {}, { signal, toolUseId: u.id });
+            } catch (err) {
+              if (err?.name === "AbortError" || signal?.aborted) throw err;
+              r = { content: `เครื่องมือ ${u.name} ผิดพลาด: ${err?.message || err}`, is_error: true };
+            }
+          }
+          const content = typeof r?.content === "string" ? r.content : JSON.stringify(r?.content ?? "");
+          onTool?.({ name: u.name, phase: "result", summary: r?.summary || oneLine(content, 120), ok: !r?.is_error, data: r?.data });
+          results.push({ type: "tool_result", tool_use_id: u.id, content, ...(r?.is_error ? { is_error: true } : {}) });
+        }
+        messages.push({ role: "assistant", content: final.content });
+        messages.push({ role: "user", content: results });
+        onTool?.({ name: "tool_use", phase: "continue", summary: `ส่งผลเครื่องมือกลับ (รอบที่ ${toolRounds})` });
+        continue;
+      }
+
       if (final.stop_reason !== "pause_turn") break;
-      if (turn >= MAX_CONTINUATIONS) {
+      if (continuations >= MAX_CONTINUATIONS) {
         text += "\n\n[หยุดต่อ turn เพราะใช้เครื่องมือหลายรอบเกินกำหนด]";
         break;
       }
+      continuations += 1;
       // pause_turn: ส่ง content ของ assistant กลับไปทั้งก้อน (รวม server_tool_use/ผลลัพธ์/thinking)
       // ห้ามเพิ่ม user message เช่น "ทำต่อ" — API เห็น block ท้ายสุดเป็น server tool แล้วจะทำต่อให้เอง
       messages.push({ role: "assistant", content: final.content });
-      onTool?.({ name: "pause_turn", phase: "continue", summary: `รอบที่ ${turn + 2}` });
+      onTool?.({ name: "pause_turn", phase: "continue", summary: `รอบที่ ${continuations + 1}` });
     }
 
     if (final.stop_reason === "refusal") {
@@ -307,7 +358,7 @@ export async function streamText({
     if (final.stop_reason === "max_tokens") {
       text += "\n\n[ข้อความถูกตัดเพราะถึงขีดจำกัดโทเคน]";
     }
-    return { text, thinking, usage, model: final.model, stopReason: final.stop_reason, toolCalls };
+    return { text, thinking, usage, model: final.model, stopReason: final.stop_reason, toolCalls, toolRounds };
   } catch (err) {
     throw translateError(err);
   }

@@ -67,6 +67,7 @@ export function createTask({ jobId, seq, title, description, role, dependsOn = [
     activeTool: null, // เครื่องมือที่กำลังใช้อยู่ตอนนี้ เช่น web_search (null = ไม่ได้ใช้)
     patch: null, // patch ล่าสุดของงานแก้ไฟล์จริง { rel, status: pending|applied|rejected|superseded|error, files, rejected, preview, ... } (apply.js)
     patches: [], // ประวัติ patch ทุกรอบของงานนี้ (audit)
+    deliverables: [], // ไฟล์ผลงานที่เครื่องมือสร้างในงานนี้ (เช่น ภาพจาก generate_image) [{ path, kind, mime, bytes, width, height, prompt, provider, costUsd, url, ... }] (deliverables.js)
     history: [{ t: Date.now(), type: "created", note }],
   };
   state.tasks.set(task.id, task);
@@ -87,6 +88,7 @@ export function createJob(goal, { project = null, files = [], source = "local", 
     webhook: null, // ผลการส่ง webhook { url, status: sending|sent|failed, httpStatus, attempts, error, at }
     storage: null, // ผลการเก็บผลงานขึ้นคลาวด์ (storage.js) { status: uploading|uploaded|failed, uploaded, url, resultUrl, files, bytes, error, at }
     git: null, // ผลการส่งผลงานเป็น branch grock/<jobId> (gitpush.js) { status: pending|pushing|pushed|failed|rejected|skipped, branch, remote, commit, url, error, at }
+    deliverables: [], // ไฟล์ผลงานจากทุกงานย่อยของโจทย์ (ภาพ ฯลฯ) — สำเนาจาก task.deliverables เรียงตามเวลา ใช้แสดงในแท็บผลงาน/result.md/job.json (คนละอย่างกับ files = ไฟล์ที่แนบมาให้ทีมอ่าน)
     plan, // แผนจากภายนอกที่ตรวจแล้ว (ใช้ตอนวางแผนแล้วล้างทิ้ง)
     planSource: plan ? "external" : "captain", // ใครวางแผน: กัปตัน หรือผู้ส่งโจทย์
     error: null, // สาเหตุที่ล้มเหลว (ส่งต่อใน webhook/ผลลัพธ์)
