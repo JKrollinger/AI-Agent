@@ -8,7 +8,7 @@ colors:
   line: "#e6e7e9"
   line-2: "#d5dae1"
   text: "#182433"
-  muted: "#667382"
+  muted: "#5f6b7a"
   primary: "#0054a6"
   primary-hover: "#004a92"
   primary-soft: "#e6eef7"
@@ -45,7 +45,7 @@ typography:
     lineHeight: 1.15
   title:
     fontFamily: "Noto Sans Thai, system-ui, -apple-system, Segoe UI, sans-serif"
-    fontSize: "16px"
+    fontSize: "18px"
     fontWeight: 600
     lineHeight: 1.3
   body:
@@ -73,7 +73,7 @@ spacing:
   xs: "4px"
   sm: "8px"
   md: "12px"
-  lg: "16px"
+  lg: "18px"
   top-h: "56px"
   rail-w: "264px"
 components:
@@ -261,7 +261,7 @@ components:
 - สถานะทุกอย่างเป็น chip พื้นอ่อน + ตัวอักษรเข้มของโทนเดียวกัน (soft/text คู่กันเสมอ)
 - ไอคอนเส้น Tabler 16px stroke 2 ชุดเดียวผ่าน SVG sprite ในหน้า
 - ไทม์ไลน์ 5 ขั้นในทุกแถวงานคือภาษาสถานะเดียวของทั้งหน้า
-- ตัวอักษร 4 ขนาด: 12 / 14 / 16 / 24 ไม่มีขนาดอื่น
+- ตัวอักษร 4 ขนาด: 12 / 14 / 18 / 24 ไม่มีขนาดอื่น
 
 ## Colors
 
@@ -311,13 +311,13 @@ components:
 
 ### Hierarchy
 - **KPI Number** (700, 24px, 1.15): ตัวเลขหลักสามตัวบนแถว KPI และคะแนน QA ใน review-box เท่านั้น หน่วย ("งาน") ต่อท้ายที่ 14px/600 สี muted; บนจอ ≤ 600px ลดเป็น 22px
-- **Title** (600, 16px, 1.3): ชื่อผลิตภัณฑ์ใน topbar, หัวการ์ด, หัว drawer/dialog, ตัวเลขสรุปในแท็บตัวชี้วัด (700), h3 ใน markdown ผลงาน
+- **Title** (600, 18px, 1.3): ชื่อผลิตภัณฑ์ใน topbar, หัวการ์ด, หัว drawer/dialog, ตัวเลขสรุปในแท็บตัวชี้วัด (700), h3 ใน markdown ผลงาน
 - **Body** (400, 14px, 1.5): ข้อความทั่วไป ชื่องาน ชื่อคน ปุ่ม input stream; ชื่อแถวที่กดได้และชื่อคนใน roster เป็น 600; markdown ผลงานบรรทัด 1.6 กว้างสุด 80ch
 - **Label** (600, 12px, 18px line, 0.02em): ป้าย KPI และหัวตาราง (uppercase), chip, pill, tool-chip, tl-label, ตัวนับบนแท็บ, ปุ่ม small; ป้ายหมวดใน drawer (section h3) uppercase 0.04em; เมตาทั้งหมด (r-sub, r-line2, job-meta, c-meta, prog-meta, timeline-list) เป็น 400 สี muted ที่ขนาดเดียวกัน
 - **Mono** (400, 12px, 1.6): โค้ด diff path ไฟล์ และเทอร์มินัลพื้นเข้ม #1d2430 ตัวอักษร #d8e3f0
 
 ### Named Rules
-**The Four-Step Rule.** ขนาดตัวอักษรมี 12 / 14 / 16 / 24 เท่านั้น (ข้อยกเว้นเดียวที่มีอยู่: KPI 22px บนจอ ≤ 600px) ไม่มีอะไรต่ำกว่า 12px — อักษรไทยต้องอ่านออกบนจอ 1x
+**The Four-Step Rule.** ขนาดตัวอักษรมี 12 / 14 / 18 / 24 เท่านั้น (ข้อยกเว้นเดียวที่มีอยู่: KPI 22px บนจอ ≤ 600px) ไม่มีอะไรต่ำกว่า 12px — อักษรไทยต้องอ่านออกบนจอ 1x
 
 **The Uppercase-Is-Structure Rule.** ตัวพิมพ์ใหญ่ 12px สี muted ใช้เฉพาะป้ายโครงสร้าง (หัวตาราง ป้าย KPI ป้ายหมวดใน drawer) ไม่ใช้กับหัวข้อ ชื่องาน หรือ chip
 
@@ -395,7 +395,7 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด):
 - **Background:** ขาว; ชั้นในใช้ card-2 (หัวตาราง, กล่องใน drawer, ท้าย modal)
 - **Shadow Strategy:** Card Rest เท่านั้น (ดู Elevation)
 - **Border:** 1px `line`
-- **Card Head:** flex สูงขั้นต่ำ 48 padding 10×16 เส้นคั่นล่าง hairline; ชื่อ 16px/600 + ไอคอน 16 + คำอธิบาย 12px muted (ซ่อนที่ ≤ 1100); เครื่องมือชิดขวา gap 8
+- **Card Head:** flex สูงขั้นต่ำ 48 padding 10×16 เส้นคั่นล่าง hairline; ชื่อ 18px/600 + ไอคอน 16 + คำอธิบาย 12px muted (ซ่อนที่ ≤ 1100); เครื่องมือชิดขวา gap 8
 - **Nested:** ห้ามการ์ดซ้อนการ์ด — ภายในการ์ดใช้เส้นคั่น พื้น card-2 หรือกล่องขอบ hairline ไม่มีเงา
 
 ### KPI Card (3 ใบ)
@@ -417,7 +417,7 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด):
 - **Tool-chip:** 999px padding 1×8 โทน info ขอบ #bcd6f1 มีไอคอนเครื่องมือ 13px; `.still` (ไม่ได้ใช้แล้ว) เป็นเทา — ปรากฏใน prog-meta ขณะงานกำลังใช้เครื่องมือเท่านั้น
 
 ### Navigation
-- **Topbar:** sticky 56px พื้นขาว เส้นล่าง hairline; ตรา brand-mark 32px มุม 8 พื้น Blue ไอคอนดาบ 18px ขาว; ชื่อ 16/600 + ชื่อไทย 12 muted; pills; นาฬิกา (ชั่วโมง 14/600 + วันที่ 12 muted); ปุ่ม ghost
+- **Topbar:** sticky 56px พื้นขาว เส้นล่าง hairline; ตรา brand-mark 32px มุม 8 พื้น Blue ไอคอนดาบ 18px ขาว; ชื่อ 18/600 + ชื่อไทย 12 muted; pills; นาฬิกา (ชั่วโมง 14/600 + วันที่ 12 muted); ปุ่ม ghost
 - **Rail (roster):** 264px พื้นขาว เส้นขวา hairline sticky; หัว "ทีม AI 7" 600 + ตัวนับ muted + สรุป 12px ชิดขวา
 - **Tabs:** แถบ role=tablist เส้นล่าง hairline padding 4×8 ด้านบน; แต่ละแท็บโปร่ง สูง 44 padding 12×14 ตัวอักษร Slate 600 เส้นใต้ 2px โปร่ง; hover ตัวอักษร Ink; `aria-selected` ตัวอักษร + เส้นใต้ Blue; ตัวนับเป็นเม็ด 999px พื้น chip-neutral 12px (ซ่อนเมื่อว่าง) และ badge รอ (`pending-badge`) สี warn-text
 - **Mobile:** ≤ 900 rail กลายเป็นแถบชิปแนวนอน; ≤ 600 แท็บแบ่งเท่ากัน ปุ่ม topbar เป็นไอคอน 44×44
@@ -453,13 +453,13 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด):
 ### Drawer (รายละเอียดคน/งาน)
 - **Shape:** fixed ขวา ใต้ topbar กว้าง `min(480px, 100vw)` พื้นขาว เส้นซ้าย hairline เงา Overlay; `role="dialog" aria-modal="false"` ปิดด้วย Esc / ปุ่ม / คลิกนอก
 - **Enter:** keyframes `slide` 180ms (เลื่อนจาก 16px ขวา + fade)
-- **Head:** padding 12×16 เส้นล่าง: อวาตาร์ 40 + h2 16/600 ตัดบรรทัดเดียว + บรรทัดบทบาท 12 muted (ตำแหน่ง · โมเดล · chip สถานะ) + ปุ่ม ghost ชิดขวา
+- **Head:** padding 12×16 เส้นล่าง: อวาตาร์ 40 + h2 18/600 ตัดบรรทัดเดียว + บรรทัดบทบาท 12 muted (ตำแหน่ง · โมเดล · chip สถานะ) + ปุ่ม ghost ชิดขวา
 - **Body:** padding 14×16×24 grid gap 16 เลื่อนในตัว; แต่ละ `section` นำด้วย h3 12 uppercase 0.04em muted + ไอคอน
 - **Boxes inside:** duty / stream (pre-wrap สูงสุด 260, `.live` มีเคอร์เซอร์ ▍ สี ok) / review-box (คะแนน 24/700 ok-text หรือ warn-text) / patch-box (ขอบ #f5c9a8) / kv (2 คอลัมน์ เส้นประ hairline) / timeline-list (60px | 1fr, 12px) / mini-row (ปุ่มขอบ hairline มุม 4 hover card-2) — ทั้งหมดพื้น card-2 ขอบ hairline มุม 6 ไม่มีเงา
 
 ### Modal Dialog (ตั้งค่า / หน้าจอการทำงาน / ยืนยัน)
 - **Element:** `<dialog class="modal-dialog">` จริง padding 0 ไม่มีขอบ มุม 8 เงา Overlay backdrop `rgba(24,36,51,.45)`; กว้าง `min(1040px, 100vw − 32px)` (ตั้งค่า) / 900 (หน้าจอ) / 460 (`.confirm`) สูงสุด `100vh − 32px`
-- **Structure:** `.m-head` padding 12×16 เส้นล่าง (h2 16/600 + m-sub 12 muted + ปุ่มปิด ghost icon-only ชิดขวา) → `.m-body` padding 16 grid gap 16 เลื่อนในตัว → `.m-foot` padding 12×16 เส้นบน พื้น card-2 (ข้อความช่วย 12 ชิดซ้าย ปุ่มชิดขวา)
+- **Structure:** `.m-head` padding 12×16 เส้นล่าง (h2 18/600 + m-sub 12 muted + ปุ่มปิด ghost icon-only ชิดขวา) → `.m-body` padding 16 grid gap 16 เลื่อนในตัว → `.m-foot` padding 12×16 เส้นบน พื้น card-2 (ข้อความช่วย 12 ชิดซ้าย ปุ่มชิดขวา)
 - **Confirm:** body grid gap 10 มี `ul` และ `warn-note` (พื้น warn-soft ตัวอักษร warn-text 12/500 มุม 6 ไอคอน alert) ปุ่มยืนยันเป็น primary หรือ danger.solid ตามความเสี่ยง โฟกัสเริ่มที่ "ยกเลิก" โดยปริยาย
 - **Settings mode-row:** grid `1fr auto 1fr` padding 12×16 ขอบ hairline มุม 6 พื้น card-2; ตัวเลือกที่เปิดอยู่ (`mode-opt.on`) ชื่อเป็น Blue; ตารางตั้งค่าต่อคนใช้ ttable หัว sticky แถว dirty พื้น yellow-soft + chip "แก้แล้ว"
 
@@ -477,7 +477,7 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด):
 
 ### Do:
 - **Do** ใช้ไอคอนจาก SVG sprite ในหน้า (`<svg class="i"><use href="#i-…"/></svg>`, Tabler Icons 16px stroke 2) สำหรับไอคอนทุกตัว — ขนาด `sm` 14 / ปกติ 16 / `lg` 20 เท่านั้น
-- **Do** รักษาขนาดตัวอักษร 4 ขั้น 12 / 14 / 16 / 24 และไม่ลงต่ำกว่า 12px ไม่ว่าจอใด
+- **Do** รักษาขนาดตัวอักษร 4 ขั้น 12 / 14 / 18 / 24 และไม่ลงต่ำกว่า 12px ไม่ว่าจอใด
 - **Do** ให้สีสถานะมาเป็นคู่ `-soft` (พื้น) + `-text` (ตัวอักษร) บนพื้นขาว และใช้ solid เฉพาะจุด/ไอคอน/สวิตช์ที่ไม่มีตัวอักษร
 - **Do** ใช้น้ำเงินหลัก #0054a6 เฉพาะปุ่มหลัก ลิงก์ สิ่งที่เลือก และตัวชี้ความคืบหน้า (The Action-Only Blue Rule)
 - **Do** ให้ทุกงานพกไทม์ไลน์ 5 ขั้น (สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ) ในแถวของตัวเอง จุดปัจจุบันเต้นด้วย `tlpulse` และปิดเมื่อ `prefers-reduced-motion`
@@ -492,7 +492,7 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด):
 - **Don't** ใช้สีประจำตำแหน่ง 7 สีเป็นสีตัวอักษรหรือพื้นการ์ด (สีสว่างเกินสำหรับพื้นขาว)
 - **Don't** เพิ่ม animation แบบ infinite ตัวที่สองนอกจาก `tlpulse` ของจุดปัจจุบันบนไทม์ไลน์
 - **Don't** ซ้อนการ์ดในการ์ด (การ์ดที่มีขอบ + เงาอยู่ในการ์ดอีกใบ) — ใช้กล่อง card-2 ขอบ hairline ไม่มีเงาแทน
-- **Don't** ใช้ตัวอักษรต่ำกว่า 12px หรือขนาดนอก 12 / 14 / 16 / 24
+- **Don't** ใช้ตัวอักษรต่ำกว่า 12px หรือขนาดนอก 12 / 14 / 18 / 24
 - **Don't** แสดงชื่ออาชีพ Ragnarok (lord-knight, sniper, …) หรือ `agent.jobId` เป็นป้ายบนหน้า — เป็นคีย์ภายในของไฟล์โมเดลเท่านั้น
 - **Don't** วางสวิตช์ SIM/LIVE ไว้ที่ใดนอกจาก dialog ตั้งค่า และห้ามเปิด LIVE โดยไม่ผ่านกล่องยืนยันที่บอกค่าใช้จ่าย — pill โหมดบน topbar แสดงสถานะเท่านั้น
 - **Don't** ใช้เงาเพื่อยกการ์ดตอน hover หรือใช้เงาเกิน 3 ระดับที่มี (`--shadow`, `--shadow-md`, `--shadow-lg`)
