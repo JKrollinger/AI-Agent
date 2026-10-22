@@ -109,6 +109,9 @@ const S = {
   selected: null, // { type: "agent" | "task", id }
   tab: "tasks",
   collapsed: new Set(),
+  userToggled: new Set(), // โจทย์ที่ผู้ใช้ยุบ/ขยายเอง — ไม่ยุบอัตโนมัติทับ
+  autoCollapsed: new Set(), // โจทย์ที่เสร็จแล้วถูกยุบอัตโนมัติไปแล้วครั้งหนึ่ง
+  taskFilter: "all", // all | active | waiting | done
   expandedResults: new Set(),
   spark: [], // ตัวอย่างต้นทุนวันนี้ย้อนหลัง [{t, v}] 1 จุดต่อนาที (เก็บใน localStorage)
   returnFocus: null, // ปุ่มที่เปิด drawer — คืนโฟกัสให้เมื่อปิด
@@ -404,7 +407,7 @@ function renderKpis() {
   const freeWorkers = (t.workersTotal ?? 0) - (t.workersBusy ?? 0);
   const waitParts = [patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
   setHtml($("#kpis"), `
-    <button type="button" class="card kpi${waiting ? " attention" : " zero"}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
+    <button type="button" class="card kpi${waiting || failedJobs ? " attention" : " zero"}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
       <div class="l">รอการอนุมัติของคุณ</div>
       <div class="v">${waiting}</div>
       <span class="ic">${icon("inbox")}</span>
@@ -513,9 +516,8 @@ function taskRow(t) {
       <td class="c-who">${whoHtml(t)}</td>
       <td class="c-status"><span class="chip ${esc(t.status)}">${t.status === "done" ? `${icon("check", "sm")} เสร็จ · ${fmtMs(t.durationMs)}` : esc(STATUS_TH[t.status] || t.status)}</span></td>
       <td class="c-tl">${timelineHtml(t)}</td>
-      <td class="c-prog" data-prog>${done ? `<span class="c-meta-inline">${meta || "—"}</span>` : progressHtml(t, who)}</td>
-      <td class="c-meta">${done ? "" : meta || "—"}</td>
-    </tr>${t.patch?.status === "pending" ? `<tr class="patch-row"><td colspan="6"><div class="patch-inline"><span class="msg">${icon("code")} patch ${(t.patch.files || []).length} ไฟล์ รอคุณอนุมัติ — ไฟล์จริงยังไม่ถูกแตะ (ดู diff ในรายละเอียดงาน)</span>${patchControls(t)}</div></td></tr>` : ""}`;
+      <td class="c-prog" data-prog>${done ? `<span class="c-meta-inline">${meta || "—"}</span>` : progressHtml(t, who) + (meta ? `<div class="c-meta-inline sub-meta">${meta}</div>` : "")}</td>
+    </tr>${t.patch?.status === "pending" ? `<tr class="patch-row"><td colspan="5"><div class="patch-inline"><span class="msg">${icon("code")} patch ${(t.patch.files || []).length} ไฟล์ รอคุณอนุมัติ — ไฟล์จริงยังไม่ถูกแตะ (ดู diff ในรายละเอียดงาน)</span>${patchControls(t)}</div></td></tr>` : ""}`;
 }
 
 /** ชิปบอกว่าใครสั่งโจทย์ (ระบบภายนอกผ่านโทเคน), ผู้ขอ, แผนจากภายนอก, ผลส่ง webhook, คลาวด์, push */
@@ -552,19 +554,28 @@ function renderTasks() {
     setHtml(root, `<div class="empty">${icon("inbox")}<div><b>ยังไม่มีโจทย์</b><br>พิมพ์โจทย์ในช่องด้านบนแล้วกด “มอบหมายงาน” — หรือลองโจทย์ตัวอย่างเพื่อดูทีมทำงาน</div><button type="button" class="btn" data-demo>ลองงานตัวอย่าง</button></div>`);
     return;
   }
-  setHtml(root, `<table class="ttable tasks-table"><thead><tr>
+  // โจทย์ที่จบแล้ว (ยกเว้นใบล่าสุด และใบที่ยังรอ push) ยุบไว้ตั้งแต่แรก — ผู้ใช้ขยายเองได้และระบบจะไม่ยุบซ้ำ
+  const finished = jobs.filter((j) => j.status === "done" || j.status === "failed");
+  finished.slice(1).forEach((j) => { if (j.git?.status !== "pending" && !S.userToggled.has(j.id) && !S.autoCollapsed.has(j.id)) { S.collapsed.add(j.id); S.autoCollapsed.add(j.id); } });
+  const matches = (t) => S.taskFilter === "all" ? true : S.taskFilter === "active" ? ["queued", "assigned", "running"].includes(t.status) : S.taskFilter === "waiting" ? t.patch?.status === "pending" : ["done", "failed", "cancelled"].includes(t.status);
+  const FILTERS = [["all", "ทั้งหมด"], ["active", "กำลังทำ"], ["waiting", "รอคุณ"], ["done", "เสร็จแล้ว"]];
+  const allFinishedCollapsed = finished.length > 0 && finished.every((j) => S.collapsed.has(j.id));
+  const visibleJobs = jobs.filter((j) => S.taskFilter === "all" || j.taskIds.some((id) => { const t = S.tasks.get(id); return t && matches(t); }));
+  const toolbar = `<div class="table-tools"><div class="seg" role="group" aria-label="กรองงาน">${FILTERS.map(([k, l]) => `<button type="button" class="btn small${S.taskFilter === k ? " on" : ""}" data-filter="${k}" aria-pressed="${S.taskFilter === k ? "true" : "false"}">${l}</button>`).join("")}</div>
+      ${finished.length ? `<button type="button" class="btn small ghost" data-collapse-done="${allFinishedCollapsed ? "expand" : "collapse"}">${icon(allFinishedCollapsed ? "chevron-down" : "chevron-up", "sm")} ${allFinishedCollapsed ? "ขยายโจทย์ที่เสร็จ" : "ยุบโจทย์ที่เสร็จ"} (${finished.length})</button>` : ""}</div>`;
+  setHtml(root, toolbar + (visibleJobs.length ? "" : `<div class="empty">${icon("filter")}<div>ไม่มีงานในหมวดนี้ — ลองเลือก “ทั้งหมด”</div></div>`) + `<table class="ttable tasks-table${visibleJobs.length ? "" : " hidden"}"><thead><tr>
       <th scope="col">งาน</th><th scope="col">ผู้รับ</th><th scope="col">สถานะ</th>
-      <th scope="col">ไทม์ไลน์<span class="th-legend">สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ</span><span class="th-legend short">สั่ง · รับ · ทำ · QA · เสร็จ</span></th>
-      <th scope="col">ความคืบหน้า</th><th scope="col">QA · เครื่องมือ · ต้นทุน</th>
-    </tr></thead><tbody>${jobs.map((j) => {
-      const tasks = j.taskIds.map((id) => S.tasks.get(id)).filter(Boolean).sort((a, b) => a.seq - b.seq);
+      <th scope="col" title="สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ">ไทม์ไลน์<span class="th-legend">สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ</span><span class="th-legend short">สั่ง · รับ · ทำ · QA · เสร็จ</span></th>
+      <th scope="col">ความคืบหน้า · ผล <span class="th-legend">QA · เครื่องมือ · ต้นทุน</span></th>
+    </tr></thead><tbody>${visibleJobs.map((j) => {
+      const tasks = j.taskIds.map((id) => S.tasks.get(id)).filter(Boolean).filter(matches).sort((a, b) => a.seq - b.seq);
       const done = tasks.filter((t) => t.status === "done").length;
       const collapsed = S.collapsed.has(j.id);
       const dur = j.finishedAt ? fmtMs(j.durationMs || j.finishedAt - j.createdAt) : fmtMs(Date.now() - j.createdAt);
-      return `<tr class="job-row" data-jobrow="${j.id}"><td colspan="6"><div class="job-head">
+      return `<tr class="job-row" data-jobrow="${j.id}"><td colspan="5"><div class="job-head">
           <button type="button" class="job-toggle" data-job="${j.id}" aria-expanded="${collapsed ? "false" : "true"}">${icon("chevron-down")}<span class="job-goal" title="${esc(j.goal)}">${esc(j.goal)}</span></button>
           <div class="job-meta"><span class="num">${done}/${tasks.length} งาน</span><span class="sep">·</span><span class="num">${dur}</span><span class="sep">·</span>${usd(jobCost(j))}${j.project ? `<span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""}${originChips(j)}<span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status] || j.status)}</span></div>
-        </div></td></tr>` + (collapsed ? "" : tasks.length ? tasks.map(taskRow).join("") : `<tr><td colspan="6" class="muted" style="padding:10px 12px 10px 48px">กัปตันกำลังวางแผน…</td></tr>`);
+        </div></td></tr>` + (collapsed ? "" : tasks.length ? tasks.map(taskRow).join("") : `<tr><td colspan="5" class="muted" style="padding:10px 12px 10px 48px">กัปตันกำลังวางแผน…</td></tr>`);
     }).join("")}</tbody></table>`);
 }
 
@@ -599,7 +610,7 @@ function renderMetrics() {
         <td class="num">${usd(m.costUsd)}</td>
         <td class="num">${c.avgQuality ?? "—"}</td>
         <td class="num">${m.tasksDone ?? 0} / ${m.tasksFailed ?? 0}</td>
-        <td class="num">${fmtMs(c.avgDurationMs)}</td>
+        <td class="num">${m.tasksDone ? fmtMs(c.avgDurationMs) : "—"}</td>
         <td><span class="util"><i style="width:${pctN(c.utilization)}%;background:${a.color}"></i></span><span class="num">${pct(c.utilization)}</span></td>
         <td class="num">${fmtK(m.inputTokens)} / ${fmtK(m.outputTokens)}${m.cacheReadTokens ? `<br><span class="muted">แคช ${pct(m.cacheReadTokens / Math.max(1, m.inputTokens))}</span>` : ""}</td>
         <td class="num">${m.handoffsIn ?? 0} / ${m.handoffsOut ?? 0}</td>
@@ -718,8 +729,15 @@ function restoreFocus(ref) {
   const target = (ref.sel && [...document.querySelectorAll(ref.sel)].find((e) => e.offsetParent !== null && !e.closest("[hidden]"))) || (ref.el?.isConnected ? ref.el : null);
   target?.focus({ preventScroll: true });
 }
+const isNarrow = () => matchMedia("(max-width: 900px)").matches;
+window.addEventListener("popstate", () => { // ปุ่ม Back ของเครื่อง (จอแคบ) ปิดชั้นบนสุดก่อน
+  const open = document.querySelector("dialog[open]");
+  if (open) { if (open.id === "settings") closeSettings(); else if (open.id === "screen") closeScreen(); else if (open.id === "confirm") resolveConfirm("cancel"); else open.close(); return; }
+  if (S.selected) closeDrawer();
+});
 function openDrawer(type, id, trigger) {
   const wasOpen = !!S.selected;
+  if (!wasOpen && isNarrow() && !history.state?.grockLayer) history.pushState({ grockLayer: "drawer" }, "");
   S.selected = { type, id };
   if (!wasOpen) S.returnFocus = focusRef(trigger || document.activeElement);
   renderDrawer();
@@ -730,6 +748,7 @@ function openDrawer(type, id, trigger) {
 function closeDrawer() {
   if (!S.selected) return;
   S.selected = null; $("#drawer").hidden = true; $("#drawer").innerHTML = ""; document.body.classList.remove("drawer-open");
+  if (history.state?.grockLayer === "drawer") history.back();
   if (S.sceneSel) { S.sceneSel = null; office.send("select", null); } // เอาวงเลือกในฉาก 3 มิติออกด้วย
   mark("roster", "tasks");
   const rf = S.returnFocus; S.returnFocus = null;
@@ -1089,12 +1108,14 @@ function setStage(open, { save = true } = {}) {
   btn.innerHTML = open ? `${icon("collapse")}<span>ยุบ</span>` : `${icon("expand")}<span>ขยายฉาก</span>`;
   btn.title = open ? "ยุบฉาก 3 มิติเพื่อให้เห็นตารางงานมากขึ้น" : "ขยายฉาก 3 มิติ";
   $("#camReset").classList.toggle("hidden", !open);
+  if (open && office.frame && !office.frame.getAttribute("src") && office.frame.dataset.src) office.frame.src = office.frame.dataset.src;
   office.send("pause", !open); // หยุดเรนเดอร์ขณะยุบ ประหยัดเครื่อง
   if (save) store.set(STAGE_KEY, open ? "open" : "closed");
 }
 function initOffice() {
   $("#camReset")?.addEventListener("click", () => office.send("resetView"));
   $("#stageToggle")?.addEventListener("click", () => setStage($("#stageCard").classList.contains("collapsed")));
+  if (office.frame && !matchMedia("(pointer: coarse)").matches && office.frame.dataset.src) office.frame.src = office.frame.dataset.src; // เดสก์ท็อป: โหลดฉากเสมอ (ภาพใบหน้า)
   const savedStage = store.get(STAGE_KEY, null);
   setStage(savedStage ? savedStage !== "closed" : window.innerHeight >= 720 && !matchMedia("(pointer: coarse)").matches, { save: false });
   window.addEventListener("message", (e) => {
@@ -1118,7 +1139,7 @@ function openModal(dlg, focusSel, returnTo) {
   if (!dlg.open) { dlg._returnFocus = returnTo || document.activeElement; dlg.showModal(); }
   setTimeout(() => { const el = (focusSel && $(focusSel)) || dlg.querySelector("button, [href], input, select, textarea"); el?.focus(); }, 0); // setTimeout ไม่ใช่ rAF: แท็บเบื้องหลังก็ยังย้ายโฟกัส
 }
-for (const id of ["settings", "screen", "confirm"]) {
+for (const id of ["settings", "screen", "confirm", "help"]) {
   const dlg = $(`#${id}`);
   dlg.addEventListener("close", () => { const rf = dlg._returnFocus; dlg._returnFocus = null; if (rf && rf.isConnected && !document.querySelector("dialog[open]")) rf.focus(); });
   dlg.addEventListener("click", (e) => { if (e.target === dlg) requestClose(id); }); // คลิกฉากหลัง
@@ -1128,6 +1149,20 @@ function requestClose(id) {
   if (id === "settings") return closeSettings();
   if (id === "screen") return closeScreen();
   if (id === "confirm") return resolveConfirm("cancel");
+  if (id === "help") { const d = $("#help"); if (d.open) d.close(); }
+}
+function openHelp() {
+  const dlg = $("#help");
+  dlg.innerHTML = `<div class="modal"><div class="m-head"><h2 id="helpTitle">ช่วยเหลือและคีย์ลัด</h2><button type="button" class="btn ghost icon-only close" data-close-help aria-label="ปิด">${icon("x")}</button></div>
+    <div class="m-body help-body">
+      <section><h3>คีย์ลัด</h3><dl><dt><kbd>/</kbd></dt><dd>ไปที่ช่องพิมพ์โจทย์</dd><dt><kbd>?</kbd></dt><dd>เปิดหน้านี้</dd><dt><kbd>Esc</kbd></dt><dd>ปิดรายละเอียด/กล่องที่เปิดอยู่</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>สลับแท็บ งาน · ตัวชี้วัด · บันทึก · ผลงาน (เมื่อโฟกัสอยู่ที่แท็บ)</dd><dt><kbd>Tab</kbd> <kbd>Enter</kbd></dt><dd>ทุกแถว/การ์ดเป็นปุ่ม เปิดรายละเอียดด้วยคีย์บอร์ดได้</dd></dl></section>
+      <section><h3>ไทม์ไลน์ 5 ขั้นของงาน</h3><p>สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ — จุดเขียว = ผ่านแล้ว, จุดน้ำเงินเต้น = ขั้นปัจจุบัน, จุดแดง = ล้มเหลว/ยกเลิก</p></section>
+      <section><h3>คะแนน QA</h3><p>ผู้ตรวจคุณภาพให้ 0–100 ต่อผลงาน ต่ำกว่าเกณฑ์ (ค่าเริ่มต้น 70 — โปรเจกต์ตั้งเองได้) จะส่งกลับให้คนเดิมแก้ ไม่เกิน 3 รอบ; สีเขียว = ผ่าน สีส้ม = ไม่ผ่านเกณฑ์</p></section>
+      <section><h3>รอการอนุมัติของคุณ</h3><p>patch ที่นักพัฒนาแก้ไฟล์จริง (แท็บงาน → แถว “patch รออนุมัติ”) และผลงานที่พร้อม push ขึ้น remote (แท็บผลงาน) — ไฟล์จริง/remote ไม่ถูกแตะจนกว่าคุณจะกดอนุมัติ</p></section>
+      <section><h3>โหมด SIM / LIVE</h3><p>SIM จำลองการทำงาน ไม่เรียก API ไม่มีค่าใช้จ่าย · LIVE เรียก Claude จริง คิดเงินตามโทเคน (ประมาณ $1–3 ต่อโจทย์) — เปลี่ยนได้ในปุ่ม “ตั้งค่า AI” และต้องยืนยันก่อน</p></section>
+      <section><h3>ฉากออฟฟิศ 3 มิติ</h3><p>ทุกการเคลื่อนไหวมาจากเหตุการณ์จริง: แตะตัวละคร = รายละเอียดคนนั้น · แตะจอคอม = หน้าจอการทำงาน · ลากซ้ายหมุน ลากขวาเลื่อน ล้อซูม · ปุ่ม “มุมกล้อง” กลับมุมเดิม · ยุบฉากได้ (จำค่าไว้)</p></section>
+    </div></div>`;
+  openModal(dlg, "#help [data-close-help]", $("#helpBtn"));
 }
 let confirmResolver = null;
 function resolveConfirm(v) { const r = confirmResolver; confirmResolver = null; const dlg = $("#confirm"); if (dlg.open) dlg.close(); if (r) r(v); }
@@ -1139,7 +1174,7 @@ function confirmDialog({ title, body = "", buttons, focus, danger = false }) {
   const btns = buttons || [{ id: "cancel", label: "ยกเลิก", kind: "" }, { id: "ok", label: "ตกลง", kind: danger ? "danger solid" : "primary" }];
   const dlg = $("#confirm");
   dlg.innerHTML = `<div class="modal"><div class="m-head"><h2 id="confirmTitle">${esc(title)}</h2><button type="button" class="btn ghost icon-only close" data-confirm="cancel" aria-label="ปิด">${icon("x")}</button></div>
-    <div class="m-body confirm-body">${body}</div>
+    <div class="m-body confirm-body" id="confirmBody">${body}</div>
     <div class="m-foot" style="justify-content:flex-end">${btns.map((b) => `<button type="button" class="btn ${b.kind || ""}" data-confirm="${esc(b.id)}">${esc(b.label)}</button>`).join("")}</div></div>`;
   return new Promise((resolve) => {
     resolveConfirm("cancel");
@@ -1311,16 +1346,20 @@ document.addEventListener("click", async (e) => {
   const el = e.target instanceof Element ? e.target : null; if (!el) return;
   const kpi = el.closest("[data-kpi]");
   if (kpi) {
-    if (kpi.dataset.kpi === "cost") { selectTab("metrics"); $("#tab-metrics")?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }); $('#tab-metrics th[data-col="cost"]')?.scrollIntoView({ block: "nearest", inline: "center" }); return; }
+    if (kpi.dataset.kpi === "cost") { selectTab("metrics"); $(".panel")?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }); setTimeout(() => $('#tab-metrics th[data-col="cost"]')?.scrollIntoView({ block: "nearest", inline: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }), 450); return; }
     if (kpi.dataset.kpi === "approvals" && pendingPushes() && !pendingPatches()) { selectTab("results"); $("#tab-results .push-controls")?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }); return; }
     selectTab("tasks");
-    const row = kpi.dataset.kpi === "approvals" ? $("#tab-tasks .patch-row") : $$("#tab-tasks .task-row").find((r) => r.querySelector(".chip.running, .chip.assigned"));
+    const row = kpi.dataset.kpi === "approvals" ? ($("#tab-tasks .patch-row") || $$("#tab-tasks .job-row").find((r) => r.querySelector(".chip.failed"))) : $$("#tab-tasks .task-row").find((r) => r.querySelector(".chip.running, .chip.assigned"));
     if (row) row.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" });
     else toast(kpi.dataset.kpi === "approvals" ? "ไม่มีรายการที่รอคุณอนุมัติตอนนี้" : "ไม่มีงานที่กำลังทำอยู่ตอนนี้ — พิมพ์โจทย์ด้านบนเพื่อเริ่ม", "", 3500);
     return;
   }
   const jobToggle = el.closest(".job-toggle");
-  if (jobToggle) { const id = jobToggle.dataset.job; S.collapsed.has(id) ? S.collapsed.delete(id) : S.collapsed.add(id); renderTasks(); $(`#tab-tasks .job-toggle[data-job="${id}"]`)?.focus(); return; }
+  if (jobToggle) { const id = jobToggle.dataset.job; S.userToggled.add(id); S.collapsed.has(id) ? S.collapsed.delete(id) : S.collapsed.add(id); renderTasks(); $(`#tab-tasks .job-toggle[data-job="${id}"]`)?.focus(); return; }
+  const filt = el.closest("[data-filter]");
+  if (filt) { S.taskFilter = filt.dataset.filter; store.set("grock.taskFilter", S.taskFilter); renderTasks(); $(`#tab-tasks [data-filter="${S.taskFilter}"]`)?.focus(); return; }
+  const cd = el.closest("[data-collapse-done]");
+  if (cd) { const expand = cd.dataset.collapseDone === "expand"; [...S.jobs.values()].filter((j) => j.status === "done" || j.status === "failed").forEach((j) => { S.userToggled.add(j.id); expand ? S.collapsed.delete(j.id) : S.collapsed.add(j.id); }); renderTasks(); $("#tab-tasks [data-collapse-done]")?.focus(); return; }
   const resHead = el.closest("[data-result]");
   if (resHead) { const id = resHead.dataset.result; S.expandedResults.has(id) ? S.expandedResults.delete(id) : S.expandedResults.add(id); renderResults(); $(`#tab-results [data-result="${id}"]`)?.focus(); return; }
   const copyText = el.closest("[data-copytext]");
@@ -1343,6 +1382,8 @@ document.addEventListener("click", async (e) => {
   const rosterRow = el.closest(".roster-row");
   if (rosterRow) return focusAgent(rosterRow.dataset.agent, rosterRow);
   if (el.closest("#settingsBtn") || el.closest("#modeBadge")) return openSettings();
+  if (el.closest("#helpBtn")) return openHelp();
+  if (el.closest("[data-close-help]")) return requestClose("help");
   if (el.closest("[data-close-settings]")) return closeSettings();
   if (el.closest("#modeSwitch")) return requestMode(S.mode === "live" ? "sim" : "live");
   if (el.closest("#cfgSaveAll")) return saveAllSettings();
@@ -1403,11 +1444,12 @@ document.addEventListener("click", async (e) => {
   const taskRowEl = el.closest(".task-row[data-task]");
   if (taskRowEl && !el.closest("button, a, input, select")) return openDrawer("task", taskRowEl.dataset.task, taskRowEl.querySelector(".row-btn"));
   // คลิกนอก drawer (ไม่ใช่ใน dialog) → ปิด drawer
-  if (S.selected && !el.closest("#drawer") && !el.closest("dialog") && !el.closest("#toasts")) closeDrawer();
+  if (S.selected && !el.closest("#drawer, dialog, #toasts, #tabs, .table-tools, .command, #kpis, .card-tools, .topbar, #roster, #stageCard")) closeDrawer();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !document.querySelector("dialog[open]") && S.selected) { e.preventDefault(); closeDrawer(); }
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && !document.querySelector("dialog[open]")) { e.preventDefault(); $("#goalInput").focus(); }
+  if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && !document.querySelector("dialog[open]")) { e.preventDefault(); openHelp(); }
 });
 // นาฬิกาบนหัวแดชบอร์ด: เวลาจริงของเครื่องที่เปิดหน้าเว็บ + วันที่ไทย (พ.ศ.) อัปเดตทุกวินาที
 function startClock() {
@@ -1417,6 +1459,7 @@ function startClock() {
   const tick = () => { const d = new Date(); el.querySelector("b").textContent = tf.format(d); el.querySelector("small").textContent = df.format(d); el.dateTime = d.toISOString(); };
   tick(); setInterval(tick, 1000);
 }
+S.taskFilter = ["all", "active", "waiting", "done"].includes(store.get("grock.taskFilter", "all")) ? store.get("grock.taskFilter", "all") : "all";
 selectTab(store.get("grock.tab", "tasks"));
 initOffice();
 initPortraits();

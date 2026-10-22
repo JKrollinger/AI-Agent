@@ -85,6 +85,7 @@
     </div>
     <time id="clock" class="clock" title="เวลาปัจจุบันของเครื่องที่เปิดหน้าเว็บ"><b>--:--:--</b><small></small></time>
     <div class="topbar-actions">
+      <button type="button" id="helpBtn" class="btn ghost icon-only" aria-label="ช่วยเหลือและคีย์ลัด" title="ช่วยเหลือและคีย์ลัด (กด ?)"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button>
       <button type="button" id="settingsBtn" class="btn ghost" title="ตั้งค่าโหมด SIM/LIVE และโมเดล/หน้าที่/เครื่องมือต่อคน"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>ตั้งค่า AI</span></button>
       <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
     </div>
@@ -120,7 +121,7 @@
         </header>
         <div class="stage" id="stage">
           <!-- ฉากออฟฟิศ 3 มิติ (public/office3d/) — คุยกับ app.js ด้วย postMessage (แตะตัวละคร → drawer, แตะจอ → หน้าจอการทำงานจริง) -->
-          <iframe id="office3d" class="office3d" src="office3d/index.html?embed=1&amp;theme=light" title="ออฟฟิศทีม AI 3 มิติ: ตัวละครเคลื่อนไหวตามสถานะงานจริง" tabindex="-1"></iframe>
+          <iframe id="office3d" class="office3d" data-src="office3d/index.html?embed=1&amp;theme=light" title="ออฟฟิศทีม AI 3 มิติ: ตัวละครเคลื่อนไหวตามสถานะงานจริง" tabindex="-1"></iframe>
         </div>
       </section>
 
@@ -144,7 +145,8 @@
   <!-- ตั้งค่า AI (โหมด SIM/LIVE + ต่อคน) · หน้าจอการทำงานจริงของพนักงานหนึ่งคน · กล่องยืนยันการกระทำที่เสียเงิน/ย้อนไม่ได้ -->
   <dialog id="settings" class="modal-dialog" aria-labelledby="settingsTitle"></dialog>
   <dialog id="screen" class="modal-dialog" aria-labelledby="screenTitle"></dialog>
-  <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle"></dialog>
+  <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
+  <dialog id="help" class="modal-dialog confirm help" aria-labelledby="helpTitle"></dialog>
   <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
   <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
