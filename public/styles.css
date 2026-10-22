@@ -516,7 +516,6 @@ button.kpi:hover { border-color: #c3cad3; }
   .r-line1 { display: grid; gap: 2px; }
   .r-line1 b { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
   .r-line1 .chip { justify-self: start; }
-  .r-line2 { white-space: normal; }
   .task-row .c-title { min-width: 140px; }
   .tab-body > .ttable { min-width: 0; }
   .c-prog { min-width: 130px; }
@@ -587,7 +586,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .kpi { padding: 8px 12px; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 0 12px; align-items: center; min-height: 56px; }
   .kpi .l { grid-column: 1; grid-row: 1; font-size: 12px; letter-spacing: 0; text-transform: none; }
   .kpi .v { grid-column: 2; grid-row: 1 / span 2; font-size: 22px; }
-  .kpi .ic, .kpi .spark { display: none; }
+  .kpi .ic, .kpi .spark, .kpi .spark-cap { display: none; }
   .kpi .d { grid-column: 1; grid-row: 2; font-size: 12px; }
   .card-head { padding: 8px 12px; gap: 8px; }
   .card-title .r-sub { display: none; }

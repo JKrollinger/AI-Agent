@@ -399,7 +399,7 @@ function renderKpis() {
       <div class="l">ต้นทุนวันนี้</div>
       <div class="v"><span title="${fmtUsdFull(cost)}">${fmtUsd(cost)}</span></div>
       ${S.spark.length ? sparkline(S.spark) : sparkline([{ t: Date.now(), v: 0 }])}
-      <div class="d">${S.spark.length > 1 && spanMin >= 2 ? `ย้อนหลัง ${spanMin} นาที` : S.spark.length > 1 ? `${S.spark.length} จุดวันนี้` : "ยังไม่มีประวัติวันนี้"} · รวมทั้งหมด ${usd(t.costUsd)} · ${S.mode === "live" ? "เรียก Claude จริง" : "โหมดจำลอง ไม่คิดเงินจริง"}</div>
+      <div class="d"><span class="spark-cap">${S.spark.length > 1 && spanMin >= 2 ? `ย้อนหลัง ${spanMin} นาที` : S.spark.length > 1 ? `${S.spark.length} จุดวันนี้` : "ยังไม่มีประวัติวันนี้"} · </span>รวมทั้งหมด ${usd(t.costUsd)} · ${S.mode === "live" ? "เรียก Claude จริง" : "โหมดจำลอง ไม่คิดเงินจริง"}</div>
     </div>`;
   $("#cntTasks").innerHTML = (S.tasks.size ? String(S.tasks.size) : "") + (patches ? ` <span class="pending-badge" title="patch ของ Developer ที่รอคุณอนุมัติ">${patches} รออนุมัติ</span>` : "");
   const doneJobs = [...S.jobs.values()].filter((j) => j.status === "done").length;
