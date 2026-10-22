@@ -43,6 +43,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-family:var(--mono);font-size:15px;
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .clock small{display:block;font-family:var(--sans);font-size:11px;color:var(--muted)}
+.clock .period{margin-left:7px;font-family:var(--sans);font-size:11.5px;color:var(--muted)}
 .clock .mode{display:flex;margin-top:4px}
 .hint{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom,0px));left:0;right:0;text-align:center;font-size:12px;color:var(--muted);pointer-events:none;padding-inline:16px}
 #tags{position:fixed;inset:0;pointer-events:none;overflow:hidden}
@@ -109,7 +110,12 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* กันเบร�
 .muted{color:var(--muted)}
 [hidden]{display:none !important} /* .info/#loading set display:grid, so the hidden attribute needs to win */
 /* Embedded in the dashboard (?embed=1): the dashboard shows connection/details itself, so keep only the scene + name tags */
-:root[data-embed="1"] .clock, :root[data-embed="1"] .info{display:none}
+:root[data-embed="1"] .info{display:none}
+/* embedded: keep a compact clock pill (time + part of day) top-right; the dashboard shows the connection state itself */
+:root[data-embed="1"] .clock{top:8px;right:8px;padding:4px 9px;font-size:13px;line-height:1.3;border-radius:8px;display:flex;align-items:baseline;gap:0}
+:root[data-embed="1"] .clock small, :root[data-embed="1"] .clock .mode{display:none}
+:root[data-embed="1"] .clock .period{font-size:11px}
+@media (max-width:560px){ :root[data-embed="1"] .clock{top:6px;right:6px;bottom:auto;padding:3px 7px;font-size:12px} :root[data-embed="1"] .clock .period{display:none} }
 :root[data-embed="1"] .hint{font-size:11px;bottom:6px;color:#9aa5b5;text-shadow:0 1px 2px #000}
 :root[data-embed="1"] #loading{font-size:13px}
 @media (max-width:560px){ :root[data-embed="1"] .hint{display:none} }
@@ -122,7 +128,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* กันเบร�
 <div id="loading">กำลังจัดออฟฟิศ…</div>
 
 
-<div class="clock"><small id="clock-label">เวลาในออฟฟิศ</small><span id="clock">09:00</span><span class="mode" id="mode" data-state="demo"><i></i><span id="mode-text">โหมดสาธิต</span></span></div>
+<!-- clock: real local time of the browser (office3d.js updates it every minute; ?hour=22 / ?time=18:30 freeze it for tests) -->
+<div class="clock" id="clockbox"><small id="clock-label">เวลาจริง</small><span id="clock">--:--</span><span class="period" id="clock-period"></span><span class="mode" id="mode" data-state="demo"><i></i><span id="mode-text">โหมดสาธิต</span></span></div>
 <section class="info" id="info" hidden aria-live="polite">
   <div class="info-head"><strong id="i-name"></strong><button id="i-close">ปิด</button></div>
   <div class="meta" id="i-role"></div>

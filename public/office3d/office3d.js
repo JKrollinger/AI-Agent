@@ -46,9 +46,15 @@ function focusOn(w,dist=5.5){ if(!w||!w.seat) return false;
 function resetView(){ flyTo(HOME.pos,HOME.target,1.0); controls.autoRotate=!matchMedia('(prefers-reduced-motion: reduce)').matches; }
 controls.addEventListener('start',()=>{ controls.autoRotate=false; camTween=null; }); // the user took over
 
+// Theme (light/dark) gives the daytime sky colour; updateAmbient() below blends it toward dawn / dusk / night by the time of day
+const THEME={dark:false, day:new THREE.Color(0xdfe3e8)};
+scene.background=new THREE.Color(0xdfe3e8); scene.fog=new THREE.Fog(new THREE.Color(0xdfe3e8), 50, 95);
+let ambientDirty=true; // theme changed → recompute the sky/lights on the next frame
 function applyTheme(){
-  const bg = new THREE.Color(css('--bg'));
-  scene.background = bg; scene.fog = new THREE.Fog(bg, 50, 95);
+  THEME.day.set(css('--bg')||'#dfe3e8');
+  const th=document.documentElement.dataset.theme;
+  THEME.dark = th==='dark' || (th!=='light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  ambientDirty=true;
 }
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -413,6 +419,7 @@ const MEET_DOOR={x:3.5,z:-1.0};
 // The captain's desk (config desks[0]) must lie inside this box; people hand work in by walking through the door to a spot in front of the desk.
 const MG = CFG.managerRoom===false ? null : Object.assign({x0:-2.0,x1:1.6,z0:4.0,z1:8.9,doorX:1.0,doorW:1.1,label:'ห้องผู้จัดการ · Project Manager'}, CFG.managerRoom||{});
 const MGR_DOOR = MG ? {x:MG.doorX, z:MG.z0} : null;
+let mgrLight=null; // the room's ceiling light (brighter in the evening — updateAmbient)
 const mgrVisitSpots=[]; // where visitors stand (in front of the desk, facing the captain) — several so people handing in at once don't overlap
 if(MG){
   const cx=(MG.x0+MG.x1)/2, cz=(MG.z0+MG.z1)/2, wx=MG.x1-MG.x0, wz=MG.z1-MG.z0, g0=MG.doorX-MG.doorW/2-cx, g1=MG.doorX+MG.doorW/2-cx;
@@ -432,7 +439,7 @@ if(MG){
   add(B(0.45,0.75,1.6),M.white, MG.x0+0.3,0.375,cz+1.2); add(B(0.47,0.03,1.62),M.oak, MG.x0+0.3,0.765,cz+1.2);
   const desk=(CFG.desks||[])[0]||[-0.4,6.6,1]; const vz = desk[1]-1.1*desk[2]; // in front of the desk (the side opposite the captain)
   [[desk[0],vz,0],[desk[0]-0.85,vz+0.1,0.35],[desk[0]+0.85,vz+0.1,-0.35]].forEach(([x,z,h])=>mgrVisitSpots.push({x,z,h: desk[2]>0 ? h : h+Math.PI}));
-  const mgrLight=new THREE.PointLight(lin(0xfff1dc),0.5,6,2); mgrLight.position.set(cx,2.6,cz); scene.add(mgrLight);
+  mgrLight=new THREE.PointLight(lin(0xfff1dc),0.5,6,2); mgrLight.position.set(cx,2.6,cz); scene.add(mgrLight);
   // bookshelf along the back wall (behind the captain, clear of the walking line at z≈7.9) with binders and a trophy
   { const bs=new THREE.Group(); bs.position.set(-0.7,0,MG.z1-0.19); bs.rotation.y=Math.PI; scene.add(bs);
     [-0.9,0.9].forEach(x=>add(B(0.03,1.9,0.34),M.walnut,x,0.95,0,bs));
@@ -660,11 +667,8 @@ function updateDetails(dt,t,hour,printing){
   const mins=(hour%12)*60; mHand.rotation.z=-(mins%60)/60*Math.PI*2; hHand.rotation.z=-(mins/720)*Math.PI*2;
   // printer output
   sheet.visible=printing; if(printing){ const k=(t*0.6)%1; sheet.position.z=-0.12+k*0.3; sheet.position.y=0.66-k*0.02; }
-  const evening=Math.max(0,(hour-15.5)/2.5); loungeLight.intensity=0.2+evening*0.8;
   liftLeaves.forEach(l=>l.position.z=l.userData.z0+l.userData.dir*0.4*elevator.open);
   liftLamp.material.color.setHex(elevator.open>0.01||elevator.target>0 ? 0xffd27a : 0x6b7280);
-  const nightK=Math.min(1,Math.max(0,(hour-14.5)/3.5));
-  cityMats.forEach(m=>m.emissiveIntensity=0.08+nightK*1.1);
 }
 
 // ---------- Reception & elevator lobby ----------
@@ -766,7 +770,10 @@ for(let k=0;k<120;k++){
 }
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),mat(0x5b6158,{roughness:1})); ground.rotation.x=-Math.PI/2; ground.position.y=-62; scene.add(ground);
 
-// ---------- Lighting & sun cycle ----------
+// ---------- Lighting & time of day ----------
+// One key light (the sun by day, the office's own overhead lighting at night), a hemisphere fill, the indoor point lights, the city windows
+// and the sky colour are all driven by the hour from clockHour(): the browser's real local time (every mode), ?hour= / ?time= for tests,
+// or the fast office clock when config.js has clock:"sim". Everything blends linearly between the keyframes below, so a real day never jumps.
 const hemi = new THREE.HemisphereLight(lin(0xe6eeff), lin(0x8a7a66), 0.35); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 const SHADOW_RES = (Math.min(screen.width,screen.height)>=700 && renderer.capabilities.maxTextureSize>=8192) ? 4096 : 2048; // เงาคมขึ้นบนเดสก์ท็อป
@@ -774,20 +781,51 @@ sun.castShadow = true; sun.shadow.mapSize.set(SHADOW_RES,SHADOW_RES);
 Object.assign(sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:1,far:90});
 sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.025; sun.shadow.radius=3;
 scene.add(sun); scene.add(sun.target);
-const warm=new THREE.Color(0xffa860), noon=new THREE.Color(0xfff4e6), tmpC=new THREE.Color();
-function updateSun(hour){
-  const k=(hour-9)/9;                         // 0 at 09:00 → 1 at 18:00
-  const el=Math.max(0.12, Math.sin(Math.PI*(hour-6)/12)*1.05);
-  const az=0.35+k*1.75;
-  const R=40;
-  sun.position.set(-Math.cos(az)*Math.cos(el)*R, Math.sin(el)*R, -Math.sin(az)*Math.cos(el)*R);
-  const warmth=Math.min(1,Math.max(0,(k-0.55)/0.45));
-  tmpC.copy(noon).lerp(warm,warmth); sun.color.copy(tmpC);
-  sun.intensity=1.2+1.6*Math.sin(el);
-  hemi.intensity=0.3+0.12*Math.sin(el);
-  const evening=Math.max(0,(hour-15.5)/2.5);
-  M.lampGlow.emissiveIntensity=0.3+evening*2.2;
-  meetLight.intensity=0.5+evening*0.9; pantryLight.intensity=0.4+evening*0.8;
+// Keyframes by hour (wraps at 24). night = how far the sky has gone from the theme's daytime colour to the night sky · tint/tintK = warm horizon
+// colour at dawn/dusk · key/keyInt = key light colour (sRGB, as before) and strength · over = 0 follows the sun's path, 1 = overhead (ceiling lights)
+// · hemiSky/hemiGnd/hemiInt = hemisphere fill · lamps = indoor lights (desk lamps, meeting/pantry/lounge/manager) · city = lit windows outside · expo = exposure
+const DAY=[
+  // h     night tintK tint      key       keyInt over hemiSky   hemiGnd   hemiInt lamps city  expo
+  [ 0.0,  1.00, 0.00, 0x334160, 0xffe3c0, 0.75, 1.0, 0xffd9b0, 0x1a1612, 0.42,  1.00, 1.00, 0.95],
+  [ 5.0,  1.00, 0.00, 0x334160, 0xffe3c0, 0.75, 1.0, 0xffd9b0, 0x1a1612, 0.42,  1.00, 1.00, 0.95],
+  [ 6.0,  0.75, 0.45, 0xd98a6a, 0xffb070, 0.90, 0.5, 0xc9b0b8, 0x3a2c24, 0.32,  0.90, 0.80, 0.95],
+  [ 7.0,  0.30, 0.55, 0xf2c29a, 0xffc890, 1.50, 0.0, 0xe6d6d0, 0x6a5a4a, 0.33,  0.50, 0.40, 1.00],
+  [ 8.5,  0.00, 0.00, 0xffffff, 0xfff0dc, 2.20, 0.0, 0xe6eeff, 0x8a7a66, 0.36,  0.15, 0.10, 1.00],
+  [12.0,  0.00, 0.00, 0xffffff, 0xfff4e6, 2.80, 0.0, 0xe6eeff, 0x8a7a66, 0.42,  0.00, 0.05, 1.02],
+  [15.5,  0.00, 0.00, 0xffffff, 0xfff0dc, 2.40, 0.0, 0xe6eeff, 0x8a7a66, 0.38,  0.10, 0.10, 1.00],
+  [17.0,  0.00, 0.30, 0xffc48a, 0xffc080, 1.90, 0.0, 0xe8d8c8, 0x7a6250, 0.34,  0.50, 0.40, 1.00],
+  [18.0,  0.25, 0.60, 0xf0945a, 0xffa860, 1.30, 0.0, 0xd8b0a0, 0x4a3a30, 0.30,  0.85, 0.70, 0.98],
+  [19.0,  0.75, 0.35, 0x8a6a8a, 0xffd0a0, 0.80, 0.5, 0xb0a0b0, 0x2a2220, 0.36,  1.00, 0.90, 0.96],
+  [20.0,  1.00, 0.00, 0x334160, 0xffe3c0, 0.75, 1.0, 0xffd9b0, 0x1a1612, 0.42,  1.00, 1.00, 0.95],
+  [24.0,  1.00, 0.00, 0x334160, 0xffe3c0, 0.75, 1.0, 0xffd9b0, 0x1a1612, 0.42,  1.00, 1.00, 0.95],
+];
+const AMB={night:0,tintK:0,tint:new THREE.Color(),key:new THREE.Color(),keyInt:0,over:0,hemiSky:new THREE.Color(),hemiGnd:new THREE.Color(),hemiInt:0,lamps:0,city:0,expo:1};
+const cB=new THREE.Color(), skyC=new THREE.Color(), nightSky=new THREE.Color(), sunPos=new THREE.Vector3();
+const overPos=new THREE.Vector3(0.22,0.95,0.3).normalize(); // "ceiling" direction: almost straight down, a little off-axis so shadows keep some direction
+function ambientAt(h){ h=((h%24)+24)%24; let i=0; while(i<DAY.length-2 && DAY[i+1][0]<=h) i++;
+  const a=DAY[i], b=DAY[i+1], t=(h-a[0])/(b[0]-a[0]);
+  const N=k=>a[k]+(b[k]-a[k])*t, C=(k,out)=>out.setHex(a[k]).lerp(cB.setHex(b[k]),t);
+  AMB.night=N(1); AMB.tintK=N(2); C(3,AMB.tint); C(4,AMB.key); AMB.keyInt=N(5); AMB.over=N(6); C(7,AMB.hemiSky); C(8,AMB.hemiGnd); AMB.hemiInt=N(9); AMB.lamps=N(10); AMB.city=N(11); AMB.expo=N(12);
+  return AMB; }
+let lastAmbHour=-1;
+function updateAmbient(hour){
+  if(!ambientDirty && Math.abs(hour-lastAmbHour)<1/720) return; // every ~5 s of real time: the change per step is invisible, and the light/material uniforms are not rewritten every frame
+  ambientDirty=false; lastAmbHour=hour;
+  const A=ambientAt(hour);
+  // key light: the sun's path (east → west, 06:00–18:00, never below the horizon) blended toward overhead at night
+  const k=(hour-9)/9, el=Math.max(0.12, Math.sin(Math.PI*(hour-6)/12)*1.05), az=0.35+k*1.75;
+  sunPos.set(-Math.cos(az)*Math.cos(el), Math.sin(el), -Math.sin(az)*Math.cos(el)).lerp(overPos,A.over).normalize().multiplyScalar(40);
+  sun.position.copy(sunPos); sun.color.copy(A.key); sun.intensity=A.keyInt;
+  hemi.color.copy(A.hemiSky).convertSRGBToLinear(); hemi.groundColor.copy(A.hemiGnd).convertSRGBToLinear(); hemi.intensity=A.hemiInt;
+  // sky + fog: the theme's background by day → warm horizon at dawn/dusk → night blue (lighter in the light theme so the dashboard's card never goes black)
+  nightSky.setHex(THEME.dark?0x0d1220:0x334160);
+  skyC.copy(THEME.day).lerp(nightSky,A.night).lerp(A.tint,A.tintK*(THEME.dark?0.5:1));
+  scene.background.copy(skyC); scene.fog.color.copy(skyC);
+  // indoor lights come on toward the evening and stay on all night; the city lights up outside
+  M.lampGlow.emissiveIntensity=0.3+A.lamps*2.2;
+  meetLight.intensity=0.5+A.lamps*0.9; pantryLight.intensity=0.4+A.lamps*0.8; loungeLight.intensity=0.2+A.lamps*0.8; if(mgrLight) mgrLight.intensity=0.5+A.lamps*0.6;
+  cityMats.forEach(m=>m.emissiveIntensity=0.08+A.city*1.1);
+  renderer.toneMappingExposure=A.expo;
 }
 
 // ---------- People ----------
@@ -1363,7 +1401,21 @@ function decide(w){
 
 // ---------- Simulation ----------
 let speed=1, paused=false, simTime=9*3600;
-const clockEl=document.getElementById('clock');
+// ---------- Time of day (clock + daylight) ----------
+// Real local time of the browser in every mode. ?hour=22 or ?time=18:30 freezes it (tests / screenshots only); config clock:"sim" uses the
+// fast office clock instead (09:00 → 18:00 in 9 minutes, sped up with the dashboard's simulation speed).
+const FIXED_HOUR=(()=>{ const q=new URLSearchParams(location.search), ts=q.get('time'), hs=q.get('hour'); let v=NaN;
+  if(ts && /^\d{1,2}(:\d{1,2})?$/.test(ts)){ const [hh,mm='0']=ts.split(':'); v=+hh+(+mm)/60; } else if(hs!=null && hs!=='' && !isNaN(+hs)) v=+hs;
+  return isNaN(v) ? null : ((v%24)+24)%24; })();
+function clockHour(){ if(FIXED_HOUR!=null) return FIXED_HOUR; if(CFG.clock==='sim') return simTime/3600; const d=new Date(); return d.getHours()+d.getMinutes()/60+d.getSeconds()/3600; }
+const PERIOD_TH=h=> (h<5||h>=22) ? 'กลางคืน' : h<7 ? 'เช้ามืด' : h<11.5 ? 'เช้า' : h<13.5 ? 'เที่ยง' : h<16 ? 'บ่าย' : h<19 ? 'เย็น' : 'ค่ำ';
+const clockEl=document.getElementById('clock'), periodEl=document.getElementById('clock-period'), clockLabelEl=document.getElementById('clock-label');
+let clockKey='';
+function setClockText(hour){ const s=String(Math.floor(hour)%24).padStart(2,'0')+':'+String(Math.floor(hour*60)%60).padStart(2,'0'), p=PERIOD_TH(hour);
+  if(s+p===clockKey) return; clockKey=s+p; clockEl.textContent=s; if(periodEl) periodEl.textContent=p; }
+function setClockLabel(){ if(clockLabelEl) clockLabelEl.textContent = FIXED_HOUR!=null ? 'เวลาทดสอบ' : CFG.clock==='sim' ? 'เวลาในออฟฟิศ' : 'เวลาจริง'; }
+setClockLabel();
+setClockText(clockHour()); setInterval(()=>setClockText(clockHour()),15000); // shown before the first frame, and kept right even when the tab is in the background (no requestAnimationFrame there)
 const counts={work:0,meet:0,coffee:0,print:0,walk:0,lounge:0,phone:0,rest:0,visit:0};
 const tmpV=new THREE.Vector3();
 function step(dt){
@@ -1602,10 +1654,9 @@ function frame(now){
   workers.forEach(w=>pose(w,t,dt,sdt));
   if(visitor.g.visible) pose(visitor,t,dt,sdt);
   for(const k in counts){ const el=document.getElementById('c-'+k); if(el) el.textContent=counts[k]; }
-  let hour=simTime/3600;
-  if(MODE==='live' && CFG.clock!=='sim'){ const d=new Date(); hour=d.getHours()+d.getMinutes()/60; }
-  updateSun(Math.min(18,Math.max(9,hour)));
-  clockEl.textContent=String(Math.floor(hour)).padStart(2,'0')+':'+String(Math.floor(hour*60)%60).padStart(2,'0');
+  const hour=clockHour();   // real local time (or ?hour= / clock:"sim") — drives the sky, the lights, the HUD clock and the wall clock
+  updateAmbient(hour);
+  setClockText(hour);
   const printing=workers.some(w=>w.state==='print');
   printLight.color.setHex(printing && S(t*8)>0 ? 0x5bf0b0 : 0x2b9a76);
   tvScreen.material = (meeting.active || workers.some(w=>w.state==='meet')) ? tvOn : M.screenOff;
@@ -1687,7 +1738,7 @@ const Office3D={
   version:'1.0',
   /** 'live' = follow real agent status, 'demo' = people wander on their own */
   setMode(m){ MODE = m==='live'?'live':'demo'; modeEl.dataset.state=MODE; modeText.textContent = MODE==='live'?'เชื่อมต่อระบบแล้ว':'โหมดสาธิต';
-    document.getElementById('clock-label').textContent = MODE==='live'?'เวลาจริง':'เวลาในออฟฟิศ'; workers.forEach(kick); },
+    setClockLabel(); workers.forEach(kick); },
   getMode(){ return MODE; },
   /** connection label shown in the panel: 'live' | 'reconnecting' | 'demo' (+ optional text) */
   setConnection(state,text){ modeEl.dataset.state=state; if(text) modeText.textContent=text; },

@@ -6,7 +6,7 @@ window.OFFICE3D_CONFIG = {
   // bridge.js switches to live automatically when the server answers, and back to demo if it doesn't.
   mode: "demo",
   eventsUrl: "/api/events",     // SSE endpoint of server/index.js
-  clock: "real",                // live mode: "real" = use the wall clock for daylight, "sim" = fast office clock
+  clock: "real",                // "real" = the browser's real local time drives the clock + daylight (every mode); "sim" = fast office clock (09:00→18:00 in 9 min)
   modelBase: "models/",         // where the converted Mixamo files live (see tools/office3d/)
   portraitSize: 128,            // px of the head shots rendered from the models for the dashboard's avatars (32–512) — docs/09-office3d.md §8
 
