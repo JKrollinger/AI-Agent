@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-22T04:30:00+07:00",
+  "title": "Design System: AI Workforce Control Center",
+  "extensions": {
+    "colorMeta": {
+      "primary": { "role": "primary", "displayName": "Tabler Blue", "canonical": "#0054a6", "tonalRamp": ["oklch(15% 0.06 255)", "oklch(25% 0.10 255)", "oklch(35% 0.13 255)", "oklch(42% 0.14 255)", "oklch(55% 0.14 255)", "oklch(70% 0.11 255)", "oklch(86% 0.05 255)", "oklch(95% 0.02 255)"] },
+      "primary-hover": { "role": "primary", "displayName": "Tabler Blue Pressed", "canonical": "#004a92", "tonalRamp": ["oklch(15% 0.06 255)", "oklch(25% 0.10 255)", "oklch(33% 0.12 255)", "oklch(39% 0.13 255)", "oklch(55% 0.14 255)", "oklch(70% 0.11 255)", "oklch(86% 0.05 255)", "oklch(95% 0.02 255)"] },
+      "primary-soft": { "role": "primary", "displayName": "Blue Tint", "canonical": "#e6eef7", "tonalRamp": ["oklch(15% 0.06 255)", "oklch(25% 0.10 255)", "oklch(42% 0.14 255)", "oklch(55% 0.14 255)", "oklch(70% 0.11 255)", "oklch(86% 0.05 255)", "oklch(94% 0.02 255)", "oklch(98% 0.01 255)"] },
+      "ok": { "role": "secondary", "displayName": "Working Green", "canonical": "#2fb344", "tonalRamp": ["oklch(15% 0.06 145)", "oklch(28% 0.10 145)", "oklch(40% 0.14 145)", "oklch(52% 0.17 145)", "oklch(68% 0.19 145)", "oklch(80% 0.15 145)", "oklch(90% 0.08 145)", "oklch(96% 0.03 145)"] },
+      "ok-text": { "role": "secondary", "displayName": "Working Green Ink", "canonical": "#1d7a31", "tonalRamp": ["oklch(15% 0.06 145)", "oklch(28% 0.10 145)", "oklch(40% 0.14 145)", "oklch(50% 0.15 145)", "oklch(68% 0.19 145)", "oklch(80% 0.15 145)", "oklch(90% 0.08 145)", "oklch(96% 0.03 145)"] },
+      "ok-soft": { "role": "secondary", "displayName": "Working Green Tint", "canonical": "#e9f7eb", "tonalRamp": ["oklch(15% 0.06 145)", "oklch(28% 0.10 145)", "oklch(40% 0.14 145)", "oklch(52% 0.17 145)", "oklch(68% 0.19 145)", "oklch(80% 0.15 145)", "oklch(90% 0.08 145)", "oklch(96% 0.03 145)"] },
+      "warn": { "role": "secondary", "displayName": "Attention Orange", "canonical": "#f76707", "tonalRamp": ["oklch(15% 0.06 45)", "oklch(28% 0.10 45)", "oklch(40% 0.14 45)", "oklch(52% 0.17 45)", "oklch(68% 0.19 45)", "oklch(80% 0.14 45)", "oklch(90% 0.07 45)", "oklch(96% 0.03 45)"] },
+      "warn-text": { "role": "secondary", "displayName": "Attention Orange Ink", "canonical": "#a8420a", "tonalRamp": ["oklch(15% 0.06 45)", "oklch(28% 0.10 45)", "oklch(40% 0.14 45)", "oklch(48% 0.16 45)", "oklch(68% 0.19 45)", "oklch(80% 0.14 45)", "oklch(90% 0.07 45)", "oklch(96% 0.03 45)"] },
+      "warn-soft": { "role": "secondary", "displayName": "Attention Orange Tint", "canonical": "#fdeee4", "tonalRamp": ["oklch(15% 0.06 45)", "oklch(28% 0.10 45)", "oklch(40% 0.14 45)", "oklch(52% 0.17 45)", "oklch(68% 0.19 45)", "oklch(80% 0.14 45)", "oklch(90% 0.07 45)", "oklch(96% 0.03 45)"] },
+      "bad": { "role": "secondary", "displayName": "Failure Red", "canonical": "#d63939", "tonalRamp": ["oklch(15% 0.06 25)", "oklch(28% 0.11 25)", "oklch(40% 0.15 25)", "oklch(50% 0.18 25)", "oklch(60% 0.19 25)", "oklch(74% 0.14 25)", "oklch(88% 0.06 25)", "oklch(95% 0.02 25)"] },
+      "bad-text": { "role": "secondary", "displayName": "Failure Red Ink", "canonical": "#b02a2a", "tonalRamp": ["oklch(15% 0.06 25)", "oklch(28% 0.11 25)", "oklch(40% 0.15 25)", "oklch(48% 0.17 25)", "oklch(60% 0.19 25)", "oklch(74% 0.14 25)", "oklch(88% 0.06 25)", "oklch(95% 0.02 25)"] },
+      "bad-soft": { "role": "secondary", "displayName": "Failure Red Tint", "canonical": "#fbe9e9", "tonalRamp": ["oklch(15% 0.06 25)", "oklch(28% 0.11 25)", "oklch(40% 0.15 25)", "oklch(50% 0.18 25)", "oklch(60% 0.19 25)", "oklch(74% 0.14 25)", "oklch(88% 0.06 25)", "oklch(95% 0.02 25)"] },
+      "info": { "role": "secondary", "displayName": "Queue Blue", "canonical": "#4299e1", "tonalRamp": ["oklch(15% 0.05 245)", "oklch(28% 0.09 245)", "oklch(40% 0.12 245)", "oklch(52% 0.13 245)", "oklch(65% 0.13 245)", "oklch(78% 0.10 245)", "oklch(90% 0.05 245)", "oklch(96% 0.02 245)"] },
+      "info-text": { "role": "secondary", "displayName": "Queue Blue Ink", "canonical": "#1d5fa0", "tonalRamp": ["oklch(15% 0.05 245)", "oklch(28% 0.09 245)", "oklch(40% 0.12 245)", "oklch(47% 0.13 245)", "oklch(65% 0.13 245)", "oklch(78% 0.10 245)", "oklch(90% 0.05 245)", "oklch(96% 0.02 245)"] },
+      "info-soft": { "role": "secondary", "displayName": "Queue Blue Tint", "canonical": "#e8f1fb", "tonalRamp": ["oklch(15% 0.05 245)", "oklch(28% 0.09 245)", "oklch(40% 0.12 245)", "oklch(52% 0.13 245)", "oklch(65% 0.13 245)", "oklch(78% 0.10 245)", "oklch(90% 0.05 245)", "oklch(96% 0.02 245)"] },
+      "yellow": { "role": "secondary", "displayName": "Simulation Amber", "canonical": "#f59f00", "tonalRamp": ["oklch(15% 0.05 70)", "oklch(28% 0.09 70)", "oklch(42% 0.12 70)", "oklch(56% 0.15 70)", "oklch(75% 0.17 70)", "oklch(84% 0.13 70)", "oklch(92% 0.07 70)", "oklch(97% 0.03 70)"] },
+      "yellow-text": { "role": "secondary", "displayName": "Simulation Amber Ink", "canonical": "#8a5300", "tonalRamp": ["oklch(15% 0.05 70)", "oklch(28% 0.09 70)", "oklch(42% 0.12 70)", "oklch(47% 0.13 70)", "oklch(75% 0.17 70)", "oklch(84% 0.13 70)", "oklch(92% 0.07 70)", "oklch(97% 0.03 70)"] },
+      "yellow-soft": { "role": "secondary", "displayName": "Simulation Amber Tint", "canonical": "#fef4e0", "tonalRamp": ["oklch(15% 0.05 70)", "oklch(28% 0.09 70)", "oklch(42% 0.12 70)", "oklch(56% 0.15 70)", "oklch(75% 0.17 70)", "oklch(84% 0.13 70)", "oklch(92% 0.07 70)", "oklch(97% 0.03 70)"] },
+      "role-captain": { "role": "tertiary", "displayName": "Captain Gold", "canonical": "#f5b942", "tonalRamp": ["oklch(15% 0.04 80)", "oklch(28% 0.08 80)", "oklch(42% 0.11 80)", "oklch(56% 0.14 80)", "oklch(70% 0.15 80)", "oklch(80% 0.15 80)", "oklch(90% 0.08 80)", "oklch(96% 0.03 80)"] },
+      "role-marketing": { "role": "tertiary", "displayName": "Marketing Sky", "canonical": "#4fa3ff", "tonalRamp": ["oklch(15% 0.05 255)", "oklch(28% 0.09 255)", "oklch(42% 0.13 255)", "oklch(56% 0.15 255)", "oklch(70% 0.15 255)", "oklch(80% 0.11 255)", "oklch(90% 0.05 255)", "oklch(96% 0.02 255)"] },
+      "role-research": { "role": "tertiary", "displayName": "Research Violet", "canonical": "#9b7dff", "tonalRamp": ["oklch(15% 0.06 290)", "oklch(28% 0.11 290)", "oklch(42% 0.15 290)", "oklch(55% 0.17 290)", "oklch(65% 0.17 290)", "oklch(78% 0.12 290)", "oklch(90% 0.06 290)", "oklch(96% 0.02 290)"] },
+      "role-finance": { "role": "tertiary", "displayName": "Finance Rose", "canonical": "#ff7eb6", "tonalRamp": ["oklch(15% 0.05 350)", "oklch(28% 0.10 350)", "oklch(42% 0.14 350)", "oklch(56% 0.17 350)", "oklch(74% 0.16 350)", "oklch(82% 0.12 350)", "oklch(91% 0.06 350)", "oklch(96% 0.02 350)"] },
+      "role-ai-engineer": { "role": "tertiary", "displayName": "AI-Engineer Aqua", "canonical": "#6cc4e0", "tonalRamp": ["oklch(15% 0.03 215)", "oklch(28% 0.06 215)", "oklch(42% 0.08 215)", "oklch(56% 0.09 215)", "oklch(70% 0.09 215)", "oklch(78% 0.09 215)", "oklch(90% 0.05 215)", "oklch(96% 0.02 215)"] },
+      "role-developer": { "role": "tertiary", "displayName": "Developer Mint", "canonical": "#3dd598", "tonalRamp": ["oklch(15% 0.05 160)", "oklch(28% 0.09 160)", "oklch(42% 0.12 160)", "oklch(56% 0.14 160)", "oklch(70% 0.15 160)", "oklch(78% 0.15 160)", "oklch(90% 0.07 160)", "oklch(96% 0.03 160)"] },
+      "role-reviewer": { "role": "tertiary", "displayName": "Reviewer Tangerine", "canonical": "#ffa552", "tonalRamp": ["oklch(15% 0.05 55)", "oklch(28% 0.09 55)", "oklch(42% 0.12 55)", "oklch(56% 0.15 55)", "oklch(70% 0.16 55)", "oklch(78% 0.15 55)", "oklch(90% 0.07 55)", "oklch(96% 0.03 55)"] },
+      "page-bg": { "role": "neutral", "displayName": "Page Mist", "canonical": "#f6f8fb", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.02 250)", "oklch(40% 0.02 250)", "oklch(55% 0.02 250)", "oklch(70% 0.01 250)", "oklch(86% 0.01 250)", "oklch(94% 0.005 250)", "oklch(98% 0.004 250)"] },
+      "card": { "role": "neutral", "displayName": "Card White", "canonical": "#ffffff", "tonalRamp": ["oklch(15% 0 0)", "oklch(26% 0 0)", "oklch(40% 0 0)", "oklch(55% 0 0)", "oklch(70% 0 0)", "oklch(86% 0 0)", "oklch(95% 0 0)", "oklch(100% 0 0)"] },
+      "card-2": { "role": "neutral", "displayName": "Card Shade", "canonical": "#f8fafc", "tonalRamp": ["oklch(15% 0.01 240)", "oklch(26% 0.01 240)", "oklch(40% 0.01 240)", "oklch(55% 0.01 240)", "oklch(70% 0.01 240)", "oklch(86% 0.005 240)", "oklch(95% 0.004 240)", "oklch(98.5% 0.003 240)"] },
+      "line": { "role": "neutral", "displayName": "Hairline", "canonical": "#e6e7e9", "tonalRamp": ["oklch(15% 0.003 260)", "oklch(26% 0.003 260)", "oklch(40% 0.003 260)", "oklch(55% 0.003 260)", "oklch(70% 0.003 260)", "oklch(86% 0.003 260)", "oklch(92% 0.003 260)", "oklch(97% 0.002 260)"] },
+      "line-2": { "role": "neutral", "displayName": "Control Line", "canonical": "#d5dae1", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(80% 0.01 250)", "oklch(88% 0.008 250)", "oklch(96% 0.004 250)"] },
+      "text": { "role": "neutral", "displayName": "Ink", "canonical": "#182433", "tonalRamp": ["oklch(15% 0.02 255)", "oklch(26% 0.03 255)", "oklch(38% 0.03 255)", "oklch(50% 0.03 255)", "oklch(62% 0.02 255)", "oklch(74% 0.02 255)", "oklch(86% 0.01 255)", "oklch(95% 0.005 255)"] },
+      "muted": { "role": "neutral", "displayName": "Slate", "canonical": "#667382", "tonalRamp": ["oklch(15% 0.02 250)", "oklch(26% 0.02 250)", "oklch(38% 0.02 250)", "oklch(55% 0.02 250)", "oklch(62% 0.02 250)", "oklch(74% 0.015 250)", "oklch(86% 0.01 250)", "oklch(95% 0.005 250)"] },
+      "chip-neutral": { "role": "neutral", "displayName": "Chip Grey", "canonical": "#eef1f5", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(86% 0.008 250)", "oklch(95% 0.005 250)", "oklch(98% 0.003 250)"] },
+      "track": { "role": "neutral", "displayName": "Track", "canonical": "#e6e9ee", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(86% 0.008 250)", "oklch(93% 0.006 250)", "oklch(98% 0.003 250)"] },
+      "stage-floor": { "role": "neutral", "displayName": "Stage Floor", "canonical": "#dfe3e8", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(82% 0.01 250)", "oklch(91% 0.007 250)", "oklch(97% 0.004 250)"] }
+    },
+    "typographyMeta": {
+      "kpi-number": { "displayName": "KPI Number", "purpose": "ตัวเลขหลักสามตัวบนแถว KPI และคะแนน QA ใน review-box เท่านั้น; 22px บนจอ ≤ 600px" },
+      "title": { "displayName": "Title", "purpose": "ชื่อผลิตภัณฑ์ หัวการ์ด หัว drawer/dialog ตัวเลขสรุปในแท็บตัวชี้วัด" },
+      "body": { "displayName": "Body", "purpose": "ข้อความทั่วไป ชื่องาน ชื่อคน ปุ่ม input; ชื่อที่กดได้เป็น 600; tabular-nums ทั้งหน้า" },
+      "label": { "displayName": "Label", "purpose": "ป้าย KPI และหัวตาราง (uppercase 0.02em), chip, pill, tool-chip, tl-label, เมตาทั้งหมด (400 สี muted)" },
+      "mono": { "displayName": "Mono", "purpose": "โค้ด diff path ไฟล์ และเทอร์มินัลในหน้าจอการทำงานจริง" }
+    },
+    "shadows": [
+      { "name": "shadow", "value": "0 2px 4px rgba(35, 46, 60, 0.04)", "purpose": "Card Rest: การ์ดทุกใบบนพื้นหน้า ไม่เปลี่ยนตอน hover" },
+      { "name": "shadow-md", "value": "0 6px 20px rgba(24, 36, 51, 0.12)", "purpose": "Floating: toast และ skip-link ตอนโฟกัส" },
+      { "name": "shadow-lg", "value": "0 16px 48px rgba(24, 36, 51, 0.18)", "purpose": "Overlay: drawer และ <dialog> ทั้งสาม คู่กับ backdrop rgba(24,36,51,.45)" },
+      { "name": "focus-glow", "value": "0 0 0 3px rgba(0, 84, 166, 0.15)", "purpose": "input ตอนโฟกัส คู่กับขอบ primary" },
+      { "name": "pulse-ring", "value": "0 0 0 6px rgba(0, 84, 166, 0)", "purpose": "ปลายทางของ tlpulse บนจุดปัจจุบันของไทม์ไลน์ (เริ่มที่ 0 0 0 0 rgba(0,84,166,.35))" },
+      { "name": "knob", "value": "0 1px 3px rgba(0, 0, 0, 0.25)", "purpose": "ลูกบิดของ switch" }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(0.2, 0.7, 0.2, 1)", "purpose": "easing เดียวของทุก transition (ease-out)" },
+      { "name": "dur", "value": "180ms", "purpose": "ระยะเวลาของทุก state transition, drawer slide, toast pop" },
+      { "name": "prog-width", "value": "200ms", "purpose": "การเปลี่ยนความกว้างของแถบความคืบหน้า" },
+      { "name": "tlpulse", "value": "1.4s ease-out infinite (box-shadow ring 0 → 6px, opacity .35 → 0)", "purpose": "ท่าประจำเดียว: จุดปัจจุบันของไทม์ไลน์ 5 ขั้น" },
+      { "name": "slide", "value": "translateX(16px) + opacity 0 → none, 180ms", "purpose": "drawer เลื่อนเข้าจากขวา" },
+      { "name": "pop", "value": "translateY(-6px) + opacity 0 → none, 180ms", "purpose": "toast ปรากฏ" },
+      { "name": "reduced-motion", "value": "@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }", "purpose": "ปิดทุก animation และ transition" }
+    ],
+    "breakpoints": [
+      { "name": "legend-hide", "value": "1400px" },
+      { "name": "rail-narrow", "value": "1280px" },
+      { "name": "table-to-list", "value": "1100px" },
+      { "name": "single-column", "value": "900px" },
+      { "name": "phone", "value": "600px" },
+      { "name": "coarse-pointer", "value": "(pointer: coarse)" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "ปุ่มหลักหนึ่งใบต่อบริบท (มอบหมายงาน / บันทึก / ยืนยัน) ไอคอน Tabler 16px นำหน้า",
+      "html": "<button type=\"button\" class=\"ds-btn ds-btn-primary\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M10 14l11 -11\"/><path d=\"M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5\"/></svg><span>มอบหมายงาน</span></button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--line-2, #d5dae1); background: var(--card, #fff); color: var(--text, #182433); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1), color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; } .ds-btn-primary { background: var(--primary, #0054a6); border-color: var(--primary, #0054a6); color: #fff; font-weight: 600; } .ds-btn-primary:hover { background: var(--primary-hover, #004a92); border-color: var(--primary-hover, #004a92); } .ds-btn:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; } .ds-btn:disabled { opacity: .5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "ปุ่มทั่วไป พื้นขาว ขอบ line-2 — ปุ่มรองในแถว ปุ่มยกเลิก",
+      "html": "<button type=\"button\" class=\"ds-btn\">ยกเลิก</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--line-2, #d5dae1); background: var(--card, #fff); color: var(--text, #182433); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-btn:hover { background: var(--card-2, #f8fafc); border-color: #c3cad3; } .ds-btn:active { background: #eef2f6; } .ds-btn:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "ปุ่มใน topbar และ card-tools โปร่ง ตัวอักษร Slate",
+      "html": "<button type=\"button\" class=\"ds-btn ds-btn-ghost\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg><span>ตั้งค่า AI</span></button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: var(--radius-sm, 4px); border: 1px solid transparent; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1), color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; } .ds-btn-ghost { background: transparent; color: var(--muted, #667382); } .ds-btn-ghost:hover { background: var(--card-2, #f8fafc); color: var(--text, #182433); } .ds-btn:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "ปุ่มยกเลิก/หยุด/ปฏิเสธ ขอบแดงอ่อน ตัวอักษร bad-text; รุ่น solid ใช้เฉพาะยืนยันการกระทำย้อนไม่ได้",
+      "html": "<button type=\"button\" class=\"ds-btn ds-btn-danger\">ยกเลิกงาน</button> <button type=\"button\" class=\"ds-btn ds-btn-danger ds-solid\">ยืนยันยกเลิก</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--line-2, #d5dae1); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-btn-danger { color: var(--bad-text, #b02a2a); border-color: #f0bcbc; background: var(--card, #fff); } .ds-btn-danger:hover { background: var(--bad-soft, #fbe9e9); } .ds-btn-danger.ds-solid { background: var(--bad, #d63939); border-color: var(--bad, #d63939); color: #fff; font-weight: 600; } .ds-btn:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "ช่องโจทย์และ input/select ทั้งหมด ขอบ line-2 โฟกัสเป็นขอบน้ำเงิน + แสง 3px",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"พิมพ์โจทย์ เช่น วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้าภายใน 90 วัน\" />",
+      "css": ".ds-input { min-height: 36px; width: 100%; padding: 6px 12px; border-radius: var(--radius-sm, 4px); border: 1px solid var(--line-2, #d5dae1); background: var(--card, #fff); color: var(--text, #182433); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 14px; transition: border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-input::placeholder { color: #6b7684; opacity: 1; } .ds-input:focus { outline: none; border-color: var(--primary, #0054a6); box-shadow: 0 0 0 3px rgba(0, 84, 166, 0.15); }"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "สถานะระบบใน topbar (โหมด SIM/LIVE, การเชื่อมต่อ) เม็ด 999px มีจุดนำ — แสดงสถานะเท่านั้น ไม่ใช่ปุ่ม",
+      "html": "<span class=\"ds-pill ds-sim\">SIM · จำลอง</span> <span class=\"ds-pill ds-on\">เชื่อมต่อแล้ว</span> <span class=\"ds-pill ds-off\">หลุดการเชื่อมต่อ</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 12px; font-weight: 600; line-height: 18px; border: 1px solid var(--line, #e6e7e9); background: var(--card-2, #f8fafc); color: var(--muted, #667382); white-space: nowrap; } .ds-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; } .ds-pill.ds-sim { color: var(--yellow-text, #8a5300); background: var(--yellow-soft, #fef4e0); border-color: #f7dfa6; } .ds-pill.ds-on { color: var(--ok-text, #1d7a31); background: var(--ok-soft, #e9f7eb); border-color: #bfe6c5; } .ds-pill.ds-off { color: var(--bad-text, #b02a2a); background: var(--bad-soft, #fbe9e9); border-color: #f0bcbc; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "สถานะงาน/โจทย์/คน มุม 4px พื้น -soft ตัวอักษร -text; และ tool-chip เม็ด 999px โทน info ขณะใช้เครื่องมือ",
+      "html": "<span class=\"ds-chip\">ว่าง</span> <span class=\"ds-chip ds-running\">กำลังทำ</span> <span class=\"ds-chip ds-queued\">รอคิว</span> <span class=\"ds-chip ds-planning\">กำลังวางแผน</span> <span class=\"ds-chip ds-review\">ตรวจ QA</span> <span class=\"ds-chip ds-failed\">ล้มเหลว</span> <span class=\"ds-chip ds-proj\">โปรเจกต์</span> <span class=\"ds-tool-chip\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 10h3v-3l-3.5 -3.5a6 6 0 0 1 8 8l6 6a2 2 0 0 1 -3 3l-6 -6a6 6 0 0 1 -8 -8l3.5 3.5\"/></svg>web_search</span>",
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-sm, 4px); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; background: #eef1f5; color: var(--muted, #667382); border: 1px solid transparent; } .ds-chip.ds-running { background: var(--ok-soft, #e9f7eb); color: var(--ok-text, #1d7a31); } .ds-chip.ds-queued { background: var(--info-soft, #e8f1fb); color: var(--info-text, #1d5fa0); } .ds-chip.ds-planning { background: var(--yellow-soft, #fef4e0); color: var(--yellow-text, #8a5300); } .ds-chip.ds-review { background: var(--warn-soft, #fdeee4); color: var(--warn-text, #a8420a); } .ds-chip.ds-failed { background: var(--bad-soft, #fbe9e9); color: var(--bad-text, #b02a2a); } .ds-chip.ds-proj { background: var(--primary-soft, #e6eef7); color: var(--primary, #0054a6); } .ds-tool-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 12px; font-weight: 600; line-height: 18px; color: var(--info-text, #1d5fa0); background: var(--info-soft, #e8f1fb); border: 1px solid #bcd6f1; } .ds-i { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }"
+    },
+    {
+      "name": "KPI Card",
+      "kind": "card",
+      "refersTo": "kpi",
+      "description": "การ์ดตัวเลขหลัก: ป้าย uppercase, ตัวเลข 24px/700, บรรทัดอธิบาย, กล่องไอคอน 32px; .attention เป็นโทน warn เมื่อมีของรอ",
+      "html": "<button type=\"button\" class=\"ds-card ds-kpi ds-attention\"><div class=\"ds-l\">รอการอนุมัติของคุณ</div><div class=\"ds-v\">2</div><span class=\"ds-ic\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z\"/><path d=\"M4 13h3l3 3h4l3 -3h3\"/></svg></span><div class=\"ds-d\">patch 1 · push 1</div></button>",
+      "css": ".ds-card { background: var(--card, #fff); border: 1px solid var(--line, #e6e7e9); border-radius: var(--radius, 6px); box-shadow: 0 2px 4px rgba(35, 46, 60, 0.04); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); color: var(--text, #182433); } .ds-kpi { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px; text-align: left; align-items: start; min-width: 240px; cursor: pointer; transition: border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-kpi:hover { border-color: #c3cad3; } .ds-kpi:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; } .ds-kpi .ds-l { color: var(--muted, #667382); font-size: 12px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; grid-column: 1 / -1; } .ds-kpi .ds-v { font-size: 24px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; } .ds-kpi .ds-d { color: var(--muted, #667382); font-size: 12px; grid-column: 1 / -1; } .ds-kpi .ds-ic { grid-row: 2; grid-column: 2; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--card-2, #f8fafc); color: var(--muted, #667382); } .ds-kpi.ds-attention .ds-ic { background: var(--warn-soft, #fdeee4); color: var(--warn-text, #a8420a); } .ds-kpi.ds-attention .ds-v { color: var(--warn-text, #a8420a); } .ds-i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }"
+    },
+    {
+      "name": "Five-Step Timeline",
+      "kind": "custom",
+      "refersTo": "progress",
+      "description": "ท่าประจำ: สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ จุดที่ผ่านเขียว จุดปัจจุบันน้ำเงินเต้น (ปิดเมื่อ reduced-motion)",
+      "html": "<span class=\"ds-tl\" role=\"img\" aria-label=\"ไทม์ไลน์ ขั้น 3/5: กำลังทำ\"><i class=\"ds-tl-dot ds-on\" title=\"สั่งงาน\"></i><i class=\"ds-tl-dot ds-on\" title=\"รับงาน\"></i><i class=\"ds-tl-dot ds-on ds-now\" title=\"กำลังทำ\"></i><i class=\"ds-tl-dot\" title=\"ตรวจ QA\"></i><i class=\"ds-tl-dot\" title=\"เสร็จ\"></i><span class=\"ds-tl-label\">กำลังทำ</span></span>",
+      "css": ".ds-tl { display: inline-flex; align-items: center; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); } .ds-tl-dot { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--card, #fff); border: 2px solid var(--line-2, #d5dae1); box-sizing: border-box; flex: none; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-tl-dot + .ds-tl-dot { margin-left: 14px; } .ds-tl-dot + .ds-tl-dot::before { content: ''; position: absolute; right: 8px; top: 2px; width: 14px; height: 2px; background: var(--line-2, #d5dae1); } .ds-tl-dot.ds-on { background: var(--ok, #2fb344); border-color: var(--ok, #2fb344); } .ds-tl-dot.ds-on + .ds-tl-dot.ds-on::before { background: var(--ok, #2fb344); } .ds-tl-dot.ds-now { background: var(--primary, #0054a6); border-color: var(--primary, #0054a6); animation: ds-tlpulse 1.4s ease-out infinite; } .ds-tl-dot.ds-bad { background: var(--bad, #d63939); border-color: var(--bad, #d63939); } .ds-tl-label { margin-left: 10px; font-size: 12px; color: var(--muted, #667382); font-weight: 600; white-space: nowrap; } @keyframes ds-tlpulse { 0% { box-shadow: 0 0 0 0 rgba(0, 84, 166, 0.35); } 70% { box-shadow: 0 0 0 6px rgba(0, 84, 166, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 84, 166, 0); } } @media (prefers-reduced-motion: reduce) { .ds-tl-dot { animation: none !important; transition: none !important; } }"
+    },
+    {
+      "name": "Progress Bar",
+      "kind": "custom",
+      "refersTo": "progress",
+      "description": "แถบ 6px ราง track fill น้ำเงิน พร้อมบรรทัดเมตา (% · tool-chip · เฟส) หนึ่งแถบต่อบริบท",
+      "html": "<div class=\"ds-prog\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"62\" aria-label=\"ความคืบหน้า\"><i style=\"width:62%\"></i></div><div class=\"ds-prog-meta\"><span class=\"ds-pct\">62%</span><span class=\"ds-phase\">กำลังร่างข้อเสนอ…</span></div>",
+      "css": ".ds-prog { height: 6px; border-radius: 3px; background: #e6e9ee; overflow: hidden; width: 200px; } .ds-prog > i { display: block; height: 100%; background: var(--primary, #0054a6); border-radius: 3px; transition: width 200ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-prog-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 12px; color: var(--muted, #667382); } .ds-prog-meta .ds-pct { font-weight: 600; color: var(--text, #182433); font-variant-numeric: tabular-nums; } .ds-prog-meta .ds-phase { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"
+    },
+    {
+      "name": "Roster Row",
+      "kind": "nav",
+      "refersTo": "roster-row",
+      "description": "ปุ่มคนในทีมบน rail ซ้าย: อวาตาร์วงสีตำแหน่ง + จุดสถานะ, ชื่อ + chip, ตำแหน่ง, งานปัจจุบัน; aria-current เป็นพื้น primary-soft",
+      "html": "<button type=\"button\" class=\"ds-roster-row\" aria-current=\"true\"><span class=\"ds-r-avatar\"><span class=\"ds-avatar\" style=\"border-color:#3dd598\"></span><i class=\"ds-r-dot ds-working\"></i></span><span class=\"ds-r-body\"><span class=\"ds-r-line1\"><b>นักพัฒนา</b><span class=\"ds-chip ds-running\">กำลังทำ</span></span><span class=\"ds-r-line2\">Developer &amp; Automation · โค้ด</span><span class=\"ds-r-task\">สร้างต้นแบบ (prototype) <span class=\"ds-pct\">62%</span></span></span></button>",
+      "css": ".ds-roster-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; width: 244px; padding: 8px; text-align: left; border: 1px solid transparent; border-radius: var(--radius, 6px); background: transparent; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); font-size: 14px; color: var(--text, #182433); cursor: pointer; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-roster-row:hover { background: var(--card-2, #f8fafc); border-color: var(--line, #e6e7e9); } .ds-roster-row[aria-current='true'] { background: var(--primary-soft, #e6eef7); border-color: #c9d9eb; } .ds-roster-row:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; } .ds-r-avatar { position: relative; width: 36px; height: 36px; } .ds-avatar { display: block; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--line, #e6e7e9); box-sizing: border-box; background: radial-gradient(circle at 50% 38%, #e3e8ef 0%, #f1f4f8 72%); } .ds-r-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--card, #fff); background: #c3cad3; } .ds-r-dot.ds-working { background: var(--ok, #2fb344); } .ds-r-body { min-width: 0; display: grid; gap: 1px; } .ds-r-line1 { display: flex; align-items: center; gap: 6px; } .ds-r-line1 b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; } .ds-r-line2, .ds-r-task { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-r-line2 { color: var(--muted, #667382); } .ds-r-task .ds-pct { color: var(--muted, #667382); } .ds-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; border: 1px solid transparent; } .ds-chip.ds-running { background: var(--ok-soft, #e9f7eb); color: var(--ok-text, #1d7a31); }"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "แถบแท็บของการ์ดหลัก: ตัวอักษร Slate 600 เส้นใต้ 2px; เลือกแล้วเป็นน้ำเงิน; ตัวนับเป็นเม็ด 999px",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button type=\"button\" role=\"tab\" aria-selected=\"true\">งาน <span class=\"ds-count\">13</span></button><button type=\"button\" role=\"tab\" aria-selected=\"false\">ตัวชี้วัด</button><button type=\"button\" role=\"tab\" aria-selected=\"false\">บันทึก</button><button type=\"button\" role=\"tab\" aria-selected=\"false\">ผลงาน <span class=\"ds-count\">2</span></button></div>",
+      "css": ".ds-tabs { display: flex; border-bottom: 1px solid var(--line, #e6e7e9); padding: 4px 8px 0; font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); } .ds-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 12px 14px; min-height: 44px; background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--muted, #667382); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 180ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-tabs button:hover { color: var(--text, #182433); } .ds-tabs button[aria-selected='true'] { color: var(--primary, #0054a6); border-bottom-color: var(--primary, #0054a6); } .ds-tabs button:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: -2px; border-radius: 4px; } .ds-count { font-size: 12px; color: var(--muted, #667382); font-weight: 600; background: #eef1f5; padding: 0 7px; border-radius: 999px; line-height: 18px; }"
+    },
+    {
+      "name": "Mode Switch",
+      "kind": "input",
+      "refersTo": "switch",
+      "description": "สวิตช์ SIM/LIVE ใน dialog ตั้งค่าเท่านั้น เปิดแล้วเป็นเขียว ต้องผ่านกล่องยืนยันก่อน",
+      "html": "<button type=\"button\" role=\"switch\" class=\"ds-switch\" aria-checked=\"false\" aria-label=\"เปิดโหมด LIVE เรียก Claude จริง\"></button> <button type=\"button\" role=\"switch\" class=\"ds-switch\" aria-checked=\"true\" aria-label=\"โหมด LIVE เปิดอยู่\"></button>",
+      "css": ".ds-switch { position: relative; width: 48px; height: 26px; border-radius: 999px; border: 1px solid var(--line-2, #d5dae1); background: #d5dae1; padding: 0; cursor: pointer; transition: background 180ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-switch[aria-checked='true'] { background: var(--ok, #2fb344); border-color: var(--ok, #2fb344); } .ds-switch[aria-checked='true']::after { transform: translateX(22px); } .ds-switch:focus-visible { outline: 2px solid var(--primary, #0054a6); outline-offset: 2px; } .ds-switch:disabled { opacity: .5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "toast",
+      "description": "แจ้งเตือนมุมขวาบน การ์ดขาวเงา Floating ไอคอนสีบอกประเภท ไม่มีแถบข้าง ปิดได้",
+      "html": "<div class=\"ds-toast ds-ok\" role=\"status\"><svg class=\"ds-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9 12l2 2l4 -4\"/></svg><div class=\"ds-msg\">Apply patch \"สร้างต้นแบบ\" เข้าโปรเจกต์แล้ว (3 ไฟล์)</div><button type=\"button\" class=\"ds-close\" aria-label=\"ปิดข้อความ\"><svg class=\"ds-i ds-x\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M18 6l-12 12\"/><path d=\"M6 6l12 12\"/></svg></button></div>",
+      "css": ".ds-toast { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 12px; width: 380px; max-width: 100%; background: var(--card, #fff); border: 1px solid var(--line, #e6e7e9); border-radius: var(--radius, 6px); box-shadow: 0 6px 20px rgba(24, 36, 51, 0.12); font-family: var(--font, 'Noto Sans Thai', system-ui, sans-serif); color: var(--text, #182433); animation: ds-pop 180ms cubic-bezier(0.2, 0.7, 0.2, 1); } .ds-toast .ds-i { width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--muted, #667382); } .ds-toast.ds-ok .ds-i { color: var(--ok, #2fb344); } .ds-toast.ds-warn .ds-i { color: var(--warn, #f76707); } .ds-toast.ds-bad .ds-i { color: var(--bad, #d63939); } .ds-toast .ds-msg { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; } .ds-toast .ds-close { background: transparent; border: 0; padding: 2px; margin: -2px -4px 0 0; color: var(--muted, #667382); border-radius: 4px; min-width: 28px; min-height: 28px; display: grid; place-items: center; cursor: pointer; } .ds-toast .ds-close .ds-i.ds-x { width: 16px; height: 16px; margin: 0; color: inherit; } .ds-toast .ds-close:hover { color: var(--text, #182433); background: var(--card-2, #f8fafc); } @keyframes ds-pop { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } } @media (prefers-reduced-motion: reduce) { .ds-toast { animation: none !important; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Planner Desk",
+    "overview": "หน้าควบคุมพนักงาน AI เล่นตามมาตรฐานหมวดแอดมินแบบตรง ๆ: โทนสว่างแบบ Tabler (พื้นเทาฟ้าอ่อน การ์ดขาว เส้นขอบบาง เงาเบา) บวกตารางงานแบบ Planner ของ Tremor ผู้ควบคุมนั่งเฝ้าบนเดสก์ท็อประหว่างโจทย์วิ่ง จึงต้องอ่านจากบนลงล่างได้ในพริบตา — สิ่งที่รอการตัดสินใจและต้นทุนวันนี้มาก่อน ฉากออฟฟิศ 3 มิติเป็น \"การ์ดหนึ่งใบ\" ในหน้า ไม่ใช่ทั้งหน้า และงานทุกชิ้นเป็นแถวในตารางที่พกไทม์ไลน์ 5 ขั้นของตัวเอง\n\nระบบนี้ประหยัดสีอย่างตั้งใจ: น้ำเงินหลักปรากฏเฉพาะบนสิ่งที่กดได้หรือสิ่งที่กำลังถูกเลือก สีสถานะ (เขียว/ส้ม/แดง/ฟ้า/เหลือง) ปรากฏเฉพาะที่สีนั้นมีความหมาย และสีประจำตำแหน่ง 7 สีที่มาจากเซิร์ฟเวอร์เป็นสีข้อมูล (วงอวาตาร์ จุด แถบ) ไม่ใช่สีตกแต่ง ตัวอักษรมี 4 ขนาดเท่านั้น และขนาดเดียว (14px) ทำงานหนักที่สุด ความเคลื่อนไหวมีท่าเดียวที่แต่งไว้คือจุดปัจจุบันบนไทม์ไลน์เต้นเบา ๆ นอกนั้นเป็นการเปลี่ยนสถานะ 180ms แบบ ease-out\n\nสิ่งที่ระบบนี้ปฏิเสธและยืนยันแล้วในโค้ด: dark ops-console (navy + amber), เวทีครึ่งจอ, การ์ดซ้อนการ์ด, อีโมจิแทนไอคอน, ชื่ออาชีพ Ragnarok บนหน้า",
+    "keyCharacteristics": [
+      "การ์ดขาวขอบ 1px เงาแทบมองไม่เห็น บนพื้น #f6f8fb — ความลึกมาจากเส้นขอบและพื้นสองระดับ ไม่ใช่เงา",
+      "น้ำเงินหลักเฉพาะปุ่มหลัก ลิงก์ แท็บที่เลือก แถวที่เลือก จุดปัจจุบันของไทม์ไลน์ และแถบความคืบหน้า",
+      "สถานะทุกอย่างเป็น chip พื้นอ่อน + ตัวอักษรเข้มของโทนเดียวกัน (soft/text คู่กันเสมอ)",
+      "ไอคอนเส้น Tabler 16px stroke 2 ชุดเดียวผ่าน SVG sprite ในหน้า",
+      "ไทม์ไลน์ 5 ขั้นในทุกแถวงานคือภาษาสถานะเดียวของทั้งหน้า",
+      "ตัวอักษร 4 ขนาด: 12 / 14 / 16 / 24 ไม่มีขนาดอื่น"
+    ],
+    "rules": [
+      { "name": "The Action-Only Blue Rule", "body": "น้ำเงินหลักปรากฏเฉพาะบนสิ่งที่กดได้ (ปุ่มหลัก ลิงก์) สิ่งที่ถูกเลือก (แท็บ แถว) และตัวชี้ความคืบหน้า (จุดปัจจุบัน แถบ % sparkline) ไม่เคยเป็นพื้นการ์ด หัวข้อ หรือไอคอนตกแต่ง", "section": "colors" },
+      { "name": "The Soft/Text Pair Rule", "body": "สีสถานะบนพื้นขาวมาเป็นคู่เสมอ: พื้น -soft กับตัวอักษร -text สี solid (ok warn bad) ใช้ได้เฉพาะจุดเล็ก ๆ ที่ไม่มีตัวอักษร (จุดสถานะ จุดไทม์ไลน์ switch ไอคอน toast ปุ่ม danger.solid) ห้ามใช้ solid เป็นสีตัวอักษร", "section": "colors" },
+      { "name": "The Role-Color-Is-Data Rule", "body": "สีประจำตำแหน่งทั้ง 7 มาจากเซิร์ฟเวอร์เป็น inline style และใช้ได้เพียง 3 ที่: วงอวาตาร์ จุด และ fill ของแถบ ไม่ใช่สีตัวอักษร ไม่ใช่พื้น ไม่ใช่แถบข้างการ์ด", "section": "colors" },
+      { "name": "The Four-Step Rule", "body": "ขนาดตัวอักษรมี 12 / 14 / 16 / 24 เท่านั้น (ข้อยกเว้นเดียวที่มีอยู่: KPI 22px บนจอ ≤ 600px) ไม่มีอะไรต่ำกว่า 12px — อักษรไทยต้องอ่านออกบนจอ 1x", "section": "typography" },
+      { "name": "The Uppercase-Is-Structure Rule", "body": "ตัวพิมพ์ใหญ่ 12px สี muted ใช้เฉพาะป้ายโครงสร้าง (หัวตาราง ป้าย KPI ป้ายหมวดใน drawer) ไม่ใช้กับหัวข้อ ชื่องาน หรือ chip", "section": "typography" },
+      { "name": "The Human-First Order Rule", "body": "ลำดับใน main ไม่สลับ: สิ่งที่รอผู้ควบคุม (KPI รอการอนุมัติ) อยู่ใต้ช่องสั่งงานทันที ฉาก 3 มิติเป็นการ์ดใบหนึ่งสูงไม่เกิน 40vh ไม่ใช่ครึ่งหน้า", "section": "layout" },
+      { "name": "The No-Horizontal-Scroll Rule", "body": "ตั้งแต่ 1100px ลงไปตารางงานเป็นรายการบล็อก และที่ 390/360px ไม่มี scroll แนวนอนที่ระดับหน้า (ตารางอื่นเลื่อนในกรอบ tab-body ของตัวเอง)", "section": "layout" },
+      { "name": "The Three-Tier Shadow Rule", "body": "เงามี 3 ระดับตามระยะจากหน้า: การ์ดพัก (4%) → ของลอยชั่วคราว (12%) → ชั้นทับหน้า (18%) ไม่มี hover ที่ยกการ์ดด้วยเงา", "section": "elevation" },
+      { "name": "The Border-Before-Shadow Rule", "body": "จะแยกพื้นผิวให้ใช้เส้น hairline หรือพื้น card-2 ก่อน เงาเป็นทางเลือกสุดท้ายและใช้เฉพาะชั้นที่ลอยจริง", "section": "elevation" },
+      { "name": "The Chip-Not-Stripe Rule", "body": "สถานะไม่เคยกลายเป็นแถบสีด้านซ้ายของการ์ด แถว หรือ toast — สถานะอยู่ใน chip/pill หรือไอคอนสี toast ใช้ไอคอนสีเป็นตัวบอกประเภทโดยขอบยังเป็น hairline", "section": "shapes" }
+    ],
+    "dos": [
+      "Do ใช้ไอคอนจาก SVG sprite ในหน้า (<svg class=\"i\"><use href=\"#i-…\"/></svg>, Tabler Icons 16px stroke 2) สำหรับไอคอนทุกตัว — ขนาด sm 14 / ปกติ 16 / lg 20 เท่านั้น",
+      "Do รักษาขนาดตัวอักษร 4 ขั้น 12 / 14 / 16 / 24 และไม่ลงต่ำกว่า 12px ไม่ว่าจอใด",
+      "Do ให้สีสถานะมาเป็นคู่ -soft (พื้น) + -text (ตัวอักษร) บนพื้นขาว และใช้ solid เฉพาะจุด/ไอคอน/สวิตช์ที่ไม่มีตัวอักษร",
+      "Do ใช้น้ำเงินหลัก #0054a6 เฉพาะปุ่มหลัก ลิงก์ สิ่งที่เลือก และตัวชี้ความคืบหน้า (The Action-Only Blue Rule)",
+      "Do ให้ทุกงานพกไทม์ไลน์ 5 ขั้น (สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ) ในแถวของตัวเอง จุดปัจจุบันเต้นด้วย tlpulse และปิดเมื่อ prefers-reduced-motion",
+      "Do เปลี่ยนสถานะด้วย transition 180ms cubic-bezier(0.2, 0.7, 0.2, 1) (ความกว้างแถบ % 200ms) ไม่มี choreography ตอนโหลด",
+      "Do ทำให้ของที่กดได้เป็น <button> จริง มี focus-visible outline 2px น้ำเงิน และสูง ≥ 44px บน pointer: coarse",
+      "Do แยกพื้นผิวภายในการ์ดด้วยเส้น hairline หรือพื้น card-2 (เช่น แถวหัวโจทย์ หัวตาราง กล่องใน drawer)",
+      "Do ใช้สีประจำตำแหน่งจากเซิร์ฟเวอร์เป็น inline style เฉพาะ border-color ของอวาตาร์ จุด และ background ของแถบ utilization"
+    ],
+    "donts": [
+      "Don't ใช้อีโมจิเป็นไอคอนในโครงหน้า ปุ่ม chip หรือหัวข้อ — อีโมจิเหลือได้ที่เดียวคือ fallback ของอวาตาร์เมื่อไม่มีใบหน้า 3 มิติ",
+      "Don't ใส่แถบสีด้านข้าง (side stripe) บนการ์ด แถว toast หรือกล่องใด ๆ — สถานะอยู่ใน chip/pill/ไอคอน",
+      "Don't ใช้สีประจำตำแหน่ง 7 สีเป็นสีตัวอักษรหรือพื้นการ์ด (สีสว่างเกินสำหรับพื้นขาว)",
+      "Don't เพิ่ม animation แบบ infinite ตัวที่สองนอกจาก tlpulse ของจุดปัจจุบันบนไทม์ไลน์",
+      "Don't ซ้อนการ์ดในการ์ด (การ์ดที่มีขอบ + เงาอยู่ในการ์ดอีกใบ) — ใช้กล่อง card-2 ขอบ hairline ไม่มีเงาแทน",
+      "Don't ใช้ตัวอักษรต่ำกว่า 12px หรือขนาดนอก 12 / 14 / 16 / 24",
+      "Don't แสดงชื่ออาชีพ Ragnarok (lord-knight, sniper, …) หรือ agent.jobId เป็นป้ายบนหน้า — เป็นคีย์ภายในของไฟล์โมเดลเท่านั้น",
+      "Don't วางสวิตช์ SIM/LIVE ไว้ที่ใดนอกจาก dialog ตั้งค่า และห้ามเปิด LIVE โดยไม่ผ่านกล่องยืนยันที่บอกค่าใช้จ่าย — pill โหมดบน topbar แสดงสถานะเท่านั้น",
+      "Don't ใช้เงาเพื่อยกการ์ดตอน hover หรือใช้เงาเกิน 3 ระดับที่มี (--shadow, --shadow-md, --shadow-lg)",
+      "Don't ใช้ gradient กับสีสถานะหรือสีประจำตำแหน่ง — ทุกสีแบน (gradient เดียวที่มีคือพื้นหลัง radial ของอวาตาร์ที่ยังไม่โหลด)"
+    ]
+  }
+}

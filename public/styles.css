@@ -19,7 +19,6 @@
   --bad: #d63939;       --bad-text: #b02a2a;  --bad-soft: #fbe9e9;
   --info: #4299e1;      --info-text: #1d5fa0; --info-soft: #e8f1fb;
   --yellow: #f59f00;    --yellow-text: #8a5300; --yellow-soft: #fef4e0;
-  --purple: #ae3ec9;
   --radius: 6px;
   --radius-sm: 4px;
   --shadow: 0 2px 4px rgba(35, 46, 60, 0.04);
@@ -307,7 +306,7 @@ button.kpi:hover { border-color: #c3cad3; }
 
 /* ความคืบหน้า (ที่เดียวต่อบริบท) */
 .prog { height: 6px; border-radius: 3px; background: #e6e9ee; overflow: hidden; }
-.prog > i { display: block; height: 100%; background: var(--primary); border-radius: 3px; transition: width 300ms var(--ease); }
+.prog > i { display: block; height: 100%; background: var(--primary); border-radius: 3px; transition: width 200ms var(--ease); }
 .prog-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--fs-xs); color: var(--muted); min-width: 0; }
 .prog-meta .pct { font-weight: 600; color: var(--text); flex: none; }
 .prog-meta .phase { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
