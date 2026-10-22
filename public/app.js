@@ -1,6 +1,7 @@
-// app.js — Dashboard client: รับเหตุการณ์ผ่าน SSE → อัปเดตสถานะ → วาดแอนิเมชันบน canvas + แผงควบคุม
+// app.js — Dashboard client: รับเหตุการณ์ผ่าน SSE → อัปเดตสถานะ → วาดแผงควบคุม (โทนสว่างแบบ Tabler, DESIGN.md)
+// สัญญากับเซิร์ฟเวอร์ไม่เปลี่ยน: api() เรียก REST เดิม, handle() รับ event เดิม, office3d คุยด้วย postMessage เดิม
 const $ = (sel, root = document) => root.querySelector(sel);
-const TAU = Math.PI * 2;
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const trunc = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + "…" : s || "");
 const fmtMs = (ms) => {
@@ -8,30 +9,37 @@ const fmtMs = (ms) => {
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)} วิ`;
   return `${Math.floor(ms / 60_000)} นาที ${Math.round((ms % 60_000) / 1000)} วิ`;
 };
-const fmtUsd = (v) => `$${(v || 0).toFixed(4)}`;
+// ต้นทุนแสดง 2 ตำแหน่ง (ค่าเต็ม 4 ตำแหน่งอยู่ใน title) — น้อยกว่า 1 เซนต์แต่ไม่ใช่ศูนย์ → "<$0.01"
+const fmtUsd = (v) => { const n = Number(v) || 0; return n > 0 && n < 0.005 ? "<$0.01" : `$${n.toFixed(2)}`; };
+const fmtUsdFull = (v) => `$${(Number(v) || 0).toFixed(4)}`;
+const usd = (v) => `<span class="num" title="${fmtUsdFull(v)}">${fmtUsd(v)}</span>`;
 const fmtK = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n || 0)));
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString("th-TH", { hour12: false });
 const pct = (v) => `${Math.round((v || 0) * 100)}%`;
+const pctN = (v) => Math.round((v || 0) * 100);
+const icon = (name, cls = "") => `<svg class="i${cls ? " " + cls : ""}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const STATUS_TH = {
   queued: "รอคิว", assigned: "มอบหมายแล้ว", running: "กำลังทำ", done: "เสร็จ", failed: "ล้มเหลว", cancelled: "ยกเลิก",
   planning: "วางแผน", synthesizing: "รวบรวมผล", idle: "ว่าง", working: "กำลังทำงาน", paused: "หยุดชั่วคราว",
 };
 const ROLE_FALLBACK = { label: "ทีม", color: "#8b97ad", emoji: "👤" };
-// ไอคอน/ป้ายของเครื่องมือ (server tools ของ Claude) — key ตรงกับ name ใน block server_tool_use
+// ไอคอน/ป้ายของเครื่องมือ (server tools ของ Claude + client tool generate_image) — key ตรงกับ name ใน block server_tool_use
 const TOOL_UI = {
-  web_search: { icon: "🔎", label: "ค้นเว็บ" },
-  web_fetch: { icon: "🌐", label: "อ่านเว็บ" },
-  code_execution: { icon: "⚙️", label: "รันโค้ด" },
-  bash_code_execution: { icon: "⚙️", label: "รันโค้ด" },
-  text_editor_code_execution: { icon: "📝", label: "แก้ไฟล์" },
-  claude_code: { icon: "🛠️", label: "Claude Code" },
-  generate_image: { icon: "🎨", label: "สร้างภาพ" }, // client tool ของเรา (server/adapters/image.js) → ไฟล์ใน files/ ของโจทย์
+  web_search: { icon: "search", label: "ค้นเว็บ" },
+  web_fetch: { icon: "world", label: "อ่านเว็บ" },
+  code_execution: { icon: "terminal", label: "รันโค้ด" },
+  bash_code_execution: { icon: "terminal", label: "รันโค้ด" },
+  text_editor_code_execution: { icon: "file-text", label: "แก้ไฟล์" },
+  claude_code: { icon: "tool", label: "Claude Code" },
+  generate_image: { icon: "photo", label: "สร้างภาพ" },
 };
-const toolUi = (name) => (name ? TOOL_UI[name] || { icon: "🔧", label: name } : null);
-const toolChip = (name) => { const t = toolUi(name); return t ? `${t.icon} ${esc(t.label)}` : ""; };
+const toolUi = (name) => (name ? TOOL_UI[name] || { icon: "tool", label: name } : null);
+const toolChip = (name) => { const t = toolUi(name); return t ? `${icon(t.icon)} ${esc(t.label)}` : ""; };
+const toolIcons = (names) => (names || []).map((n) => `<span title="${esc(toolUi(n).label)}">${icon(toolUi(n).icon)}</span>`).join("");
 
-// ไฟล์ผลงานที่เครื่องมือสร้าง (ภาพจาก generate_image): thumbnail + เปิด/ดาวน์โหลดผ่าน GET /api/jobs/:id/files/<path> (ผ่านล็อกอินเหมือน API อื่น)
+// ไฟล์ผลงานที่เครื่องมือสร้าง (ภาพจาก generate_image): thumbnail + เปิด/ดาวน์โหลดผ่าน GET /api/jobs/:id/files/<path>
 const fmtKb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round((n || 0) / 1024)} KB`);
 function fileThumbs(files, { size = 120 } = {}) {
   const list = (files || []).filter((f) => f && f.url);
@@ -40,9 +48,9 @@ function fileThumbs(files, { size = 120 } = {}) {
     const img = f.kind === "image" || /^image\//.test(f.mime || "");
     const title = `${f.path}${f.prompt ? ` — ${f.prompt}` : ""}`;
     return `<figure class="thumb" style="--thumb:${size}px">
-      <a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(title)}">${img ? `<img src="${esc(f.url)}" alt="${esc(f.name || f.path)}" loading="lazy" width="${size}" height="${size}">` : `<div class="thumb-doc">📄</div>`}</a>
+      <a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(title)}">${img ? `<img src="${esc(f.url)}" alt="${esc(f.name || f.path)}" loading="lazy" width="${size}" height="${size}">` : `<div class="thumb-doc">${icon("file-text", "lg")}</div>`}</a>
       <figcaption><span class="fn" title="${esc(f.path)}">${esc(f.name || f.path)}</span><span class="r-sub">${f.width && f.height ? `${f.width}×${f.height} · ` : ""}${fmtKb(f.bytes)}${f.placeholder ? " · sim" : f.provider ? ` · ${esc(f.provider)}` : ""}${f.costUsd ? ` · ${fmtUsd(f.costUsd)}` : ""}</span>
-        <a class="dl" href="${esc(f.url)}?download=1" title="ดาวน์โหลด ${esc(f.name || "")}" download>⬇ ดาวน์โหลด</a></figcaption>
+        <a class="dl" href="${esc(f.url)}?download=1" title="ดาวน์โหลด ${esc(f.name || "")}" download>${icon("download", "sm")} ดาวน์โหลด</a></figcaption>
     </figure>`;
   }).join("")}</div>`;
 }
@@ -50,14 +58,14 @@ function fileThumbs(files, { size = 120 } = {}) {
 // patch ของงาน "แก้ไฟล์จริง" (Developer ผ่าน Claude Code headless) — รอผู้ควบคุมกด apply/ปฏิเสธ
 const PATCH_TH = { pending: "รออนุมัติ", applied: "apply แล้ว", rejected: "ปฏิเสธแล้ว", superseded: "ตกไป (ทำรอบใหม่)", error: "ผิดพลาด" };
 const KIND_TH = { added: "เพิ่ม", modified: "แก้", deleted: "ลบ" };
-const patchChip = (t) => (t.patch ? `<span class="chip patch ${esc(t.patch.status)}">🩹 ${esc(PATCH_TH[t.patch.status] || t.patch.status)}</span>` : "");
+const patchChip = (t) => (t.patch ? `<span class="chip patch ${esc(t.patch.status)}">${icon("code")} ${esc(PATCH_TH[t.patch.status] || t.patch.status)}</span>` : "");
 const pendingPatches = () => [...S.tasks.values()].filter((t) => t.patch?.status === "pending").length;
 function patchControls(t) {
   if (!t.patch || t.patch.status !== "pending") return "";
   return `<div class="controls patch-controls" data-patch="${t.id}">
-    <input type="text" class="note" placeholder="หมายเหตุ/เหตุผล (ไม่บังคับ)" />
-    <button class="btn small ok" data-apply="${t.id}">✅ Apply เข้าโปรเจกต์</button>
-    <button class="btn small danger" data-rejectpatch="${t.id}">✖ ปฏิเสธ</button>
+    <input type="text" class="note" placeholder="หมายเหตุ/เหตุผล (ไม่บังคับ)" aria-label="หมายเหตุสำหรับ patch" />
+    <button type="button" class="btn small ok" data-apply="${t.id}">${icon("check")} Apply เข้าโปรเจกต์</button>
+    <button type="button" class="btn small danger" data-rejectpatch="${t.id}">${icon("x")} ปฏิเสธ</button>
   </div>`;
 }
 function diffHtml(text) {
@@ -70,12 +78,12 @@ function patchSection(t) {
   const p = t.patch;
   if (!p) return "";
   const files = (p.files || []).map((f) => `<div class="pf"><span class="k ${esc(f.kind)}">${esc(KIND_TH[f.kind] || f.kind)}</span><span class="p" title="${esc(f.path)}">${esc(f.path)}</span><span class="n">+${f.add} −${f.del}</span></div>`).join("");
-  const rejected = (p.rejected || []).length ? `<div class="r-line2" style="margin-top:6px;color:var(--warn)">ตัดออกเพราะนอกสิทธิ์: ${p.rejected.map((r) => `${esc(r.path)} (${esc(r.reason)})`).join(", ")}</div>` : "";
-  const decided = p.status !== "pending" ? `<div class="r-line2" style="margin-top:6px">${esc(PATCH_TH[p.status] || p.status)}${p.decidedAt ? ` · ${fmtTime(p.decidedAt)}` : ""}${p.note ? ` — ${esc(p.note)}` : ""}</div>` : `<div class="r-line2" style="margin-top:6px">ไฟล์ในโปรเจกต์ยังไม่ถูกแตะ — ตรวจ diff แล้วกด Apply (git apply --check ก่อนจริง) หรือปฏิเสธ</div>`;
-  const err = p.lastError ? `<div class="r-line2" style="color:var(--bad);margin-top:6px">⚠️ ${esc(p.lastError)}</div>` : "";
-  return `<div class="section"><h3>🩹 Patch (แก้ไฟล์จริง) ${patchChip(t)}</h3>
+  const rejected = (p.rejected || []).length ? `<div class="r-line2" style="margin-top:6px;color:var(--warn-text)">ตัดออกเพราะนอกสิทธิ์: ${p.rejected.map((r) => `${esc(r.path)} (${esc(r.reason)})`).join(", ")}</div>` : "";
+  const decided = p.status !== "pending" ? `<div class="r-line2" style="margin-top:6px">${esc(PATCH_TH[p.status] || p.status)}${p.decidedAt ? ` · ${fmtTime(p.decidedAt)}` : ""}${p.note ? ` — ${esc(p.note)}` : ""}</div>` : `<div class="r-line2" style="margin-top:6px">ไฟล์ในโปรเจกต์ยังไม่ถูกแตะ — ตรวจ diff แล้วกด Apply (ระบบรัน git apply --check ก่อนเขียนจริง) หรือปฏิเสธ</div>`;
+  const err = p.lastError ? `<div class="r-line2" style="color:var(--bad-text);margin-top:6px">${icon("alert", "sm")} ${esc(p.lastError)}</div>` : "";
+  return `<div class="section"><h3>${icon("code")} Patch (แก้ไฟล์จริง) ${patchChip(t)}</h3>
     <div class="patch-box">
-      <div class="r-line2">${esc(p.rel)} · ${(p.files || []).length} ไฟล์ · +${p.stats?.add ?? 0} −${p.stats?.del ?? 0} · ${p.mode === "sim" ? "จำลอง (sim)" : "Claude Code"}${p.cli?.costUsd != null ? ` · $${Number(p.cli.costUsd).toFixed(4)}` : ""} <button class="btn small ghost" data-copytext="${esc(p.path)}">คัดลอกพาธ</button></div>
+      <div class="r-line2">${esc(p.rel)} · ${(p.files || []).length} ไฟล์ · +${p.stats?.add ?? 0} −${p.stats?.del ?? 0} · ${p.mode === "sim" ? "จำลอง (sim)" : "Claude Code"}${p.cli?.costUsd != null ? ` · ${fmtUsd(p.cli.costUsd)}` : ""} <button type="button" class="btn small ghost" data-copytext="${esc(p.path)}">${icon("copy", "sm")} คัดลอกพาธ</button></div>
       <div class="patch-files">${files}</div>${rejected}${decided}${err}
       ${patchControls(t)}
       <pre class="stream diff">${diffHtml(p.preview)}</pre>
@@ -88,28 +96,46 @@ function patchSection(t) {
 const S = {
   mode: "sim",
   sceneSel: null, // พนักงานที่ถูกเลือกอยู่ในฉาก 3 มิติ (กันคำสั่ง select ส่งวนไปมาระหว่างหน้าแม่กับ iframe)
-  screen: null, // agentId ที่เปิด "หน้าจอการทำงานจริง" อยู่ (popup)
-  toolLog: new Map(), // taskId -> [{t, tool, input, result, ok}] จาก task.progress.toolStep (คำค้น/URL/คำสั่ง + ผล)
+  screen: null, // agentId ที่เปิด "หน้าจอการทำงานจริง" อยู่
+  toolLog: new Map(), // taskId -> [{t, tool, input, result, ok, file}] จาก task.progress.toolStep
   settings: { speed: 1 },
   agents: new Map(),
   tasks: new Map(),
   jobs: new Map(),
   totals: {},
   logs: [],
+  logFilter: "",
   live: new Map(), // agentId -> ข้อความสดล่าสุด
   selected: null, // { type: "agent" | "task", id }
   tab: "tasks",
   collapsed: new Set(),
   expandedResults: new Set(),
+  spark: [], // ตัวอย่างต้นทุนวันนี้ย้อนหลัง [{t, v}] 1 จุดต่อนาที (เก็บใน localStorage)
+  returnFocus: null, // ปุ่มที่เปิด drawer — คืนโฟกัสให้เมื่อปิด
 };
 const dirty = new Set();
-const mark = (...kinds) => kinds.forEach((k) => dirty.add(k));
+// รวมการวาด DOM ที่ค้างไว้ไปทำครั้งเดียว: rAF เมื่อหน้ามองเห็น, setTimeout สำรองเมื่อแท็บอยู่เบื้องหลัง (rAF หยุด)
+let flushScheduled = false;
+function scheduleFlush() {
+  if (flushScheduled) return;
+  flushScheduled = true;
+  let timer = 0;
+  const run = () => { if (!flushScheduled) return; flushScheduled = false; clearTimeout(timer); if (dirty.size) flush(); };
+  timer = setTimeout(run, 60);
+  requestAnimationFrame(run);
+}
+const mark = (...kinds) => { kinds.forEach((k) => dirty.add(k)); scheduleFlush(); };
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage เต็ม/ถูกปิด */ } },
+};
 
 const roleInfo = (role) => {
   for (const a of S.agents.values()) if (a.role === role) return { label: a.roleLabel, color: a.color, emoji: a.emoji };
   return ROLE_FALLBACK;
 };
 const agentName = (id) => S.agents.get(id)?.name || (id === "captain" ? "กัปตัน" : "—");
+const sortedAgents = () => [...S.agents.values()].sort((a, b) => (a.role === "captain" ? -1 : b.role === "captain" ? 1 : a.id.localeCompare(b.id)));
 
 // ---------------------------------------------------------------------------
 // API
@@ -117,7 +143,7 @@ const agentName = (id) => S.agents.get(id)?.name || (id === "captain" ? "กั�
 async function api(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(data.error || (res.status === 401 ? "เซสชันหมดอายุ — เข้าสู่ระบบใหม่" : res.status >= 500 ? `เซิร์ฟเวอร์ตอบผิดพลาด (HTTP ${res.status}) — ลองใหม่อีกครั้ง` : `คำขอไม่สำเร็จ (HTTP ${res.status})`));
   return data;
 }
 const act = (p, fn) => p.then(fn).catch((e) => toast(e.message, "bad"));
@@ -137,7 +163,7 @@ function connect() {
 function setConn(on) {
   const b = $("#connBadge");
   b.textContent = on ? "เชื่อมต่อแล้ว" : "หลุดการเชื่อมต่อ — กำลังต่อใหม่…";
-  b.className = `badge conn ${on ? "on" : "off"}`;
+  b.className = `pill conn ${on ? "on" : "off"}`;
 }
 
 function upsertTask(t) { S.tasks.set(t.id, t); }
@@ -155,7 +181,7 @@ function handle(ev) {
       S.tasks = new Map(d.tasks.map((t) => [t.id, t]));
       S.jobs = new Map(d.jobs.map((j) => [j.id, j]));
       S.allowedModels = d.allowedModels || [];
-      mark("kpis", "tasks", "metrics", "results", "drawer", "mode", "roster", "strip", "projects");
+      mark("kpis", "tasks", "metrics", "results", "drawer", "mode", "roster", "projects");
       break;
     case "log.history":
       S.logs = (d.events || []).slice().reverse();
@@ -166,49 +192,47 @@ function handle(ev) {
       if (S.logs.length > 400) S.logs.length = 400;
       mark("log");
       break;
-    case "agent.updated": // รวมกรณีเปลี่ยนชื่อจาก ⚙ ตั้งค่า AI → การ์ดงาน/การ์ดล่าสุด/roster/drawer/หน้าจอ ใช้ชื่อใหม่ทันที
+    case "agent.updated": // รวมกรณีเปลี่ยนชื่อจากตั้งค่า AI → ตาราง/roster/drawer/หน้าจอ ใช้ชื่อใหม่ทันที
       S.agents.set(d.agent.id, d.agent);
-      mark("metrics", "drawer", "roster", "screen", "tasks", "strip");
+      mark("metrics", "drawer", "roster", "screen", "tasks", "kpis");
       break;
     case "task.created": case "task.started": case "task.updated":
-      upsertTask(d.task); mark("tasks", "kpis", "drawer", "strip", "roster", "screen");
+      upsertTask(d.task); mark("tasks", "kpis", "drawer", "roster", "screen");
       break;
-    case "task.review": {
-      upsertTask(d.task); mark("tasks", "kpis", "drawer", "strip", "screen");
+    case "task.review":
+      upsertTask(d.task); mark("tasks", "kpis", "drawer", "screen");
       break;
-    }
-    case "task.failed": {
-      upsertTask(d.task); mark("tasks", "kpis", "drawer", "strip", "roster", "screen");
-      if (!d.retry) toast(`❌ งาน "${trunc(d.task.title, 40)}" ล้มเหลว: ${d.error || ""}`, "bad");
+    case "task.failed":
+      upsertTask(d.task); mark("tasks", "kpis", "drawer", "roster", "screen");
+      if (!d.retry) toast(`งาน "${trunc(d.task.title, 40)}" ล้มเหลว: ${d.error || "ไม่ทราบสาเหตุ"} — เปิดงานเพื่อสั่งทำใหม่`, "bad");
       break;
-    }
     case "task.assigned":
       upsertTask(d.task); // การเดิน/บับเบิลอยู่ในฉาก 3 มิติ (office3d/bridge.js ฟัง SSE เอง)
-      mark("tasks", "kpis", "drawer", "strip", "roster");
+      mark("tasks", "kpis", "drawer", "roster");
       break;
     case "task.handoff":
       upsertTask(d.task);
-      toast(`🔁 ส่งต่อ "${trunc(d.task.title, 36)}" จาก ${agentName(d.from)} → ${agentName(d.to)}${d.score != null ? ` (QA ${d.score}/100)` : ""}`, "warn");
-      mark("tasks", "drawer", "strip");
+      toast(`ส่งต่อ "${trunc(d.task.title, 36)}" จาก ${agentName(d.from)} → ${agentName(d.to)}${d.score != null ? ` (QA ${d.score}/100)` : ""}`, "warn");
+      mark("tasks", "drawer");
       break;
     case "task.patch": {
-      upsertTask(d.task); mark("tasks", "kpis", "drawer", "strip");
+      upsertTask(d.task); mark("tasks", "kpis", "drawer");
       const t = d.task, n = (t.patch?.files || []).length, who = t.patch?.agentName || agentName(lastAgentOf(t));
-      if (d.action === "pending") { toast(`🩹 ${who} ส่ง patch ${n} ไฟล์ รออนุมัติ: "${trunc(t.title, 36)}" — เปิดการ์ดงานเพื่อ Apply/ปฏิเสธ`, "warn"); }
-      else if (d.action === "applied") toast(`✅ Apply patch "${trunc(t.title, 36)}" เข้าโปรเจกต์แล้ว (${(d.files || []).length} ไฟล์)`, "ok");
-      else if (d.action === "rejected") toast(`🚫 ปฏิเสธ patch "${trunc(t.title, 36)}" — ไฟล์ไม่ถูกแตะ`, "warn");
-      else if (d.action === "error") toast(`⚠️ Apply patch ไม่สำเร็จ: ${d.error || ""}`, "bad");
+      if (d.action === "pending") toast(`${who} ส่ง patch ${n} ไฟล์ รออนุมัติ: "${trunc(t.title, 36)}" — ดูที่แท็บงานเพื่อ Apply/ปฏิเสธ`, "warn", 8000);
+      else if (d.action === "applied") toast(`Apply patch "${trunc(t.title, 36)}" เข้าโปรเจกต์แล้ว (${(d.files || []).length} ไฟล์)`, "ok");
+      else if (d.action === "rejected") toast(`ปฏิเสธ patch "${trunc(t.title, 36)}" — ไฟล์ไม่ถูกแตะ`, "warn");
+      else if (d.action === "error") toast(`Apply patch ไม่สำเร็จ: ${d.error || ""}`, "bad", 8000);
       break;
     }
     case "task.completed":
       upsertTask(d.task);
-      mark("tasks", "kpis", "drawer", "strip", "roster", "screen");
+      mark("tasks", "kpis", "drawer", "roster", "screen");
       break;
     case "task.progress": {
       const t = S.tasks.get(d.taskId);
       if (t) {
         t.progress = d.progress; t.phase = d.phase; if ("tool" in d) t.activeTool = d.tool; if (d.toolCalls != null) t.toolCalls = d.toolCalls;
-        if (d.toolFile) { t.deliverables = [...(t.deliverables || []).filter((f) => f.path !== d.toolFile.path), d.toolFile]; mark("tasks", "drawer", "results"); } // ภาพที่เพิ่งสร้าง (task.updated/job.updated ตามมาด้วย)
+        if (d.toolFile) { t.deliverables = [...(t.deliverables || []).filter((f) => f.path !== d.toolFile.path), d.toolFile]; mark("tasks", "drawer", "results"); }
       }
       const a = S.agents.get(d.agentId);
       if (a) { a.phase = d.phase; if ("tool" in d) a.activeTool = d.tool; if (d.agentToolCalls != null && a.metrics) a.metrics.toolCalls = d.agentToolCalls; }
@@ -219,32 +243,32 @@ function handle(ev) {
       break;
     }
     case "job.created": case "job.planned": case "job.updated":
-      upsertJob(d.job); mark("tasks", "results", "kpis", "strip", "screen");
+      upsertJob(d.job); mark("tasks", "results", "kpis", "screen");
       break;
     case "job.completed":
       upsertJob(d.job); mark("screen");
-      toast(`🎉 งานเสร็จสมบูรณ์: "${trunc(d.job.goal, 50)}" ใช้เวลา ${fmtMs(d.job.durationMs)} ต้นทุน ${fmtUsd(d.job.costUsd)}`, "ok");
-      mark("tasks", "results", "kpis", "strip");
+      toast(`โจทย์เสร็จสมบูรณ์: "${trunc(d.job.goal, 50)}" ใช้เวลา ${fmtMs(d.job.durationMs)} ต้นทุน ${fmtUsd(d.job.costUsd)} — ดูที่แท็บผลงาน`, "ok", 8000);
+      mark("tasks", "results", "kpis");
       break;
     case "job.failed":
-      upsertJob(d.job); toast(`❌ งาน "${trunc(d.job.goal, 50)}" ล้มเหลว`, "bad"); mark("tasks", "results", "kpis", "strip");
+      upsertJob(d.job); toast(`โจทย์ "${trunc(d.job.goal, 50)}" ล้มเหลว${d.job.error ? `: ${d.job.error}` : ""}`, "bad", 8000); mark("tasks", "results", "kpis");
       break;
-    case "job.webhook": // ผลการส่ง webhook แจ้งผลไปยังระบบภายนอก (Hermes/Telegram)
+    case "job.webhook":
       upsertJob(d.job); mark("tasks", "results");
-      if (!d.ok) toast(`📡 ส่ง webhook ของ "${trunc(d.job.goal, 40)}" ไม่สำเร็จ`, "bad");
+      if (!d.ok) toast(`ส่ง webhook ของ "${trunc(d.job.goal, 40)}" ไม่สำเร็จ`, "bad");
       break;
-    case "job.storage": // ผลการเก็บผลงานขึ้นคลาวด์ (storage.js): ok = null กำลังอัปโหลด, true/false = จบแล้ว
+    case "job.storage":
       upsertJob(d.job); mark("tasks", "results");
-      if (d.ok === true) toast(`☁️ เก็บผลงาน "${trunc(d.job.goal, 40)}" บนคลาวด์แล้ว (${d.job.storage?.files || 0} ไฟล์)`, "ok");
-      else if (d.ok === false) toast(`☁️ อัปโหลดผลงาน "${trunc(d.job.goal, 40)}" ไม่สำเร็จ: ${d.job.storage?.error || ""}`, "bad");
+      if (d.ok === true) toast(`เก็บผลงาน "${trunc(d.job.goal, 40)}" บนคลาวด์แล้ว (${d.job.storage?.files || 0} ไฟล์)`, "ok");
+      else if (d.ok === false) toast(`อัปโหลดผลงาน "${trunc(d.job.goal, 40)}" ไม่สำเร็จ: ${d.job.storage?.error || ""}`, "bad", 8000);
       break;
-    case "job.git": { // push branch ขึ้น remote (gitpush.js): pending → รออนุมัติ, pushing, pushed, failed, rejected, skipped
+    case "job.git": {
       upsertJob(d.job); mark("tasks", "results", "kpis");
       const g = d.job.git || {};
-      if (d.action === "pending") toast(`📤 ผลงาน "${trunc(d.job.goal, 36)}" พร้อม push เป็น ${g.branch} — เปิดแท็บผลงานเพื่ออนุมัติ`, "warn");
-      else if (d.action === "pushed") toast(`✅ push ${g.branch} ไป ${g.remote} แล้ว`, "ok");
-      else if (d.action === "failed") toast(`❌ push ${g.branch} ไม่สำเร็จ: ${g.error || ""}`, "bad");
-      else if (d.action === "skipped") toast(`📤 push ไม่ได้: ${g.error || ""}`, "warn");
+      if (d.action === "pending") toast(`ผลงาน "${trunc(d.job.goal, 36)}" พร้อม push เป็น ${g.branch} — เปิดแท็บผลงานเพื่ออนุมัติ`, "warn", 8000);
+      else if (d.action === "pushed") toast(`push ${g.branch} ไป ${g.remote} แล้ว`, "ok");
+      else if (d.action === "failed") toast(`push ${g.branch} ไม่สำเร็จ: ${g.error || ""}`, "bad", 8000);
+      else if (d.action === "skipped") toast(`push ไม่ได้: ${g.error || ""}`, "warn");
       break;
     }
     case "metrics.updated":
@@ -278,127 +302,211 @@ function flush() {
   if (dirty.has("drawer")) renderDrawer();
   if (dirty.has("screen")) renderScreen();
   if (dirty.has("roster")) renderRoster();
-  if (dirty.has("strip")) renderStrip();
   dirty.clear();
 }
 
 /** รายการโปรเจกต์ (Project Pack) ในช่องเลือกข้างช่องโจทย์ — จำตัวเลือกล่าสุดไว้ในเบราว์เซอร์ */
 function renderProjects() {
   const sel = $("#projectSelect"); if (!sel) return;
-  let remembered = "";
-  try { remembered = localStorage.getItem("grock.project") || ""; } catch {}
-  const first = !sel.dataset.ready; // ใช้ค่าที่จำไว้เฉพาะครั้งแรก — หลังจากนั้นเคารพสิ่งที่ผู้ใช้เลือกอยู่ (รวม "ไม่ระบุโปรเจกต์")
+  const first = !sel.dataset.ready; // ใช้ค่าที่จำไว้เฉพาะครั้งแรก — หลังจากนั้นเคารพสิ่งที่ผู้ใช้เลือกอยู่
   sel.dataset.ready = "1";
-  const current = first ? remembered : sel.value;
+  const current = first ? store.get("grock.project", "") : sel.value;
   const list = S.projects || [];
-  sel.innerHTML = `<option value="">ไม่ระบุโปรเจกต์</option>` + list.map((p) => `<option value="${esc(p.id)}"${p.ok ? "" : " disabled"}>📁 ${esc(p.name || p.id)}${p.ok ? "" : " (ไม่พบโฟลเดอร์)"}</option>`).join("");
+  sel.innerHTML = `<option value="">ไม่ระบุโปรเจกต์</option>` + list.map((p) => `<option value="${esc(p.id)}"${p.ok ? "" : " disabled"}>${esc(p.name || p.id)}${p.ok ? "" : " (ไม่พบโฟลเดอร์)"}</option>`).join("");
   if (current && list.some((p) => p.id === current && p.ok)) sel.value = current;
   sel.classList.toggle("hidden", !list.length);
 }
 function selectedProject() {
   const v = $("#projectSelect")?.value || "";
-  try { localStorage.setItem("grock.project", v); } catch {}
+  store.set("grock.project", v);
   return v || null;
 }
 
 function renderMode() {
   const b = $("#modeBadge");
-  b.textContent = S.mode === "live" ? "LIVE · Claude" : "SIM · จำลอง";
-  b.className = `badge mode ${S.mode}`;
+  b.innerHTML = S.mode === "live" ? `${icon("bolt", "sm")} LIVE · Claude` : `${icon("flask", "sm")} SIM · จำลอง`;
+  b.className = `pill mode ${S.mode}`;
   $("#speedCtl").classList.toggle("hidden", S.mode === "live");
-  $("#speedRange").value = S.settings.speed;
-  $("#speedVal").textContent = `${S.settings.speed}×`;
+  const sr = $("#speedRange");
+  const v = String(S.settings.speed);
+  if (![...sr.options].some((o) => o.value === v)) sr.add(new Option(`${v}×`, v));
+  sr.value = v;
+  syncModeSwitch();
 }
 
+// ---------------------------------------------------------------------------
+// KPI 3 ตัวที่ต้องเห็นก่อน: รอการอนุมัติของคุณ / กำลังทำ / ต้นทุนวันนี้ (+ กราฟย้อนหลัง)
+// ---------------------------------------------------------------------------
+const startOfToday = () => { const t0 = new Date(); t0.setHours(0, 0, 0, 0); return t0.getTime(); };
+function jobCost(j) { return j.costUsd || (j.taskIds || []).reduce((s, id) => s + (S.tasks.get(id)?.usage?.costUsd || 0), 0); }
+function todayCost() { const t0 = startOfToday(); return [...S.jobs.values()].filter((j) => (j.createdAt || 0) >= t0).reduce((s, j) => s + jobCost(j), 0); }
+const SPARK_KEY = "grock.costSpark.v1";
+/** เก็บตัวอย่างต้นทุนวันนี้ 1 จุดต่อนาที (สูงสุด 180 จุด = 3 ชั่วโมง) — ข้อมูลจากฝั่ง client เท่านั้น เซิร์ฟเวอร์ไม่มีประวัติรายนาที */
+function sampleCost(v) {
+  const t0 = startOfToday();
+  if (!S.spark.length) S.spark = (store.get(SPARK_KEY, []) || []).filter((p) => p && p.t >= t0);
+  const bucket = Math.floor(Date.now() / 60_000) * 60_000;
+  const last = S.spark[S.spark.length - 1];
+  if (last && last.t === bucket) last.v = v; else S.spark.push({ t: bucket, v });
+  if (S.spark.length > 180) S.spark.splice(0, S.spark.length - 180);
+  store.set(SPARK_KEY, S.spark);
+}
+function sparkline(points) {
+  if (points.length < 2) return "";
+  const w = 112, h = 32, pad = 2;
+  const vs = points.map((p) => p.v), min = Math.min(...vs), max = Math.max(...vs), span = max - min || 1;
+  const xy = points.map((p, i) => [pad + (i / (points.length - 1)) * (w - pad * 2), h - pad - ((p.v - min) / span) * (h - pad * 2)]);
+  const line = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const area = `${xy[0][0].toFixed(1)},${h} ${line} ${xy[xy.length - 1][0].toFixed(1)},${h}`;
+  const [lx, ly] = xy[xy.length - 1];
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polygon points="${area}"/><polyline points="${line}"/><circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="2.5"/></svg>`;
+}
 function renderKpis() {
   const t = S.totals || {};
-  const items = [
-    [`${t.workersBusy ?? 0}/${t.workersTotal ?? 0}`, "พนักงานกำลังทำ"],
-    [t.queued ?? 0, "รอคิว"],
-    [t.running ?? 0, "กำลังทำ"],
-    [t.done ?? 0, "งานเสร็จ"],
-    [t.jobsDone ?? 0, "โจทย์สำเร็จ"],
-    [t.toolCalls ?? 0, "ใช้เครื่องมือ"],
-    [fmtUsd(t.costUsd), "ต้นทุนรวม"],
-  ];
-  $("#kpis").innerHTML = items.map(([v, l]) => `<div class="kpi"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`).join("");
-  const pend = pendingPatches();
-  $("#cntTasks").innerHTML = (S.tasks.size ? `(${S.tasks.size})` : "") + (pend ? ` <span class="pending-badge" title="patch ของ Developer ที่รอคุณอนุมัติ">🩹${pend}</span>` : "");
-  const pushes = pendingPushes();
-  $("#cntResults").innerHTML = ([...S.jobs.values()].filter((j) => j.status === "done").length || "") + (pushes ? ` <span class="pending-badge" title="ผลงานที่รอคุณอนุมัติ push ขึ้น remote">📤${pushes}</span>` : "");
+  const patches = pendingPatches(), pushes = pendingPushes(), failedJobs = [...S.jobs.values()].filter((j) => j.status === "failed").length;
+  const waiting = patches + pushes;
+  const cost = todayCost();
+  sampleCost(cost);
+  const spanMin = S.spark.length > 1 ? Math.round((S.spark[S.spark.length - 1].t - S.spark[0].t) / 60_000) : 0;
+  const freeWorkers = (t.workersTotal ?? 0) - (t.workersBusy ?? 0);
+  const waitParts = [patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
+  $("#kpis").innerHTML = `
+    <button type="button" class="card kpi${waiting ? " attention" : ""}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
+      <div class="l">รอการอนุมัติของคุณ</div>
+      <div class="v">${waiting}</div>
+      <span class="ic">${icon("inbox")}</span>
+      <div class="d">${waiting ? waitParts.join(" · ") : "ไม่มีอะไรรอคุณตอนนี้"}${failedJobs ? ` · <span style="color:var(--bad-text)">โจทย์ล้มเหลว ${failedJobs}</span>` : ""}</div>
+    </button>
+    <button type="button" class="card kpi${t.running ? " busy" : ""}" data-kpi="running" title="ไปยังแท็บงาน">
+      <div class="l">กำลังทำ</div>
+      <div class="v">${t.running ?? 0}<span class="unit">งาน</span></div>
+      <span class="ic">${icon("activity")}</span>
+      <div class="d">รอคิว ${t.queued ?? 0} · ว่าง ${freeWorkers}/${t.workersTotal ?? 0} คน · เสร็จแล้ว ${t.done ?? 0}</div>
+    </button>
+    <div class="card kpi">
+      <div class="l">ต้นทุนวันนี้</div>
+      <div class="v"><span title="${fmtUsdFull(cost)}">${fmtUsd(cost)}</span></div>
+      ${S.spark.length > 1 ? sparkline(S.spark) : `<span class="ic">${icon("coin")}</span>`}
+      <div class="d">${spanMin >= 2 ? `ย้อนหลัง ${spanMin} นาที · ` : ""}รวมทั้งหมด ${usd(t.costUsd)} · ${S.mode === "live" ? "เรียก Claude จริง" : "โหมดจำลอง ไม่คิดเงินจริง"}</div>
+    </div>`;
+  $("#cntTasks").innerHTML = (S.tasks.size ? String(S.tasks.size) : "") + (patches ? ` <span class="pending-badge" title="patch ของ Developer ที่รอคุณอนุมัติ">${patches} รออนุมัติ</span>` : "");
+  const doneJobs = [...S.jobs.values()].filter((j) => j.status === "done").length;
+  $("#cntResults").innerHTML = (doneJobs ? String(doneJobs) : "") + (pushes ? ` <span class="pending-badge" title="ผลงานที่รอคุณอนุมัติ push ขึ้น remote">${pushes} รอ push</span>` : "");
+  $("#demoBtn")?.classList.toggle("hidden", S.jobs.size > 0);
 }
 
-function taskCard(t, compact = false) {
+// ---------------------------------------------------------------------------
+// Roster (แผงรายชื่อซ้าย / ชิปแนวนอนบนจอแคบ) — ทุกแถวเป็นปุ่มจริง
+// ---------------------------------------------------------------------------
+function highlightRoster(id) {
+  $$("#roster .roster-row").forEach((r) => r.classList.toggle("hl", r.dataset.agent === id));
+}
+function renderRoster() {
+  const root = $("#roster"); if (!root) return;
+  const agents = sortedAgents();
+  const todayMs = startOfToday();
+  const selId = S.selected?.type === "agent" ? S.selected.id : null;
+  root.innerHTML = `<div class="roster-head">${icon("users")} ทีม AI <span class="count">${agents.length}</span><span class="r-sub">${S.totals.workersBusy ?? 0} กำลังทำ · ${S.totals.queued ?? 0} รอคิว</span></div>` +
+    agents.map((a) => {
+      const task = a.currentTaskId ? S.tasks.get(a.currentTaskId) : null;
+      const doneToday = [...S.tasks.values()].filter((t) => t.assignedTo === a.id && t.status === "done" && (t.finishedAt || 0) >= todayMs).length;
+      const st = a.status === "working" ? `กำลังทำ ${pct(task?.progress)}` : a.status === "paused" ? "หยุดพัก" : "ว่าง";
+      const stCls = a.status === "working" ? "running" : a.status === "paused" ? "paused" : "idle";
+      return `<button type="button" class="roster-row ${a.status}" data-agent="${a.id}"${selId === a.id ? ' aria-current="true"' : ""} aria-label="${esc(a.name)} · ${esc(a.roleLabel)} · ${esc(st)}${task ? ` · ${esc(task.title)}` : ""}">
+        <span class="r-avatar">${avatarHtml(a, 36)}<i class="r-dot" aria-hidden="true"></i></span>
+        <span class="r-body">
+          <span class="r-line1"><b>${esc(a.name)}</b><span class="chip ${stCls}" data-rchip>${esc(st)}</span></span>
+          <span class="r-line2">${esc(a.roleLabel)}${a.nick && a.nick !== a.name ? ` · ${esc(a.nick)}` : ""}</span>
+          ${task ? `<span class="r-task"><span class="t">${esc(trunc(task.title, 40))}</span>${a.activeTool ? `<span class="tool-chip" data-toolchip>${toolChip(a.activeTool)}</span>` : ""}</span>`
+            : `<span class="r-line2">เสร็จวันนี้ ${doneToday} งาน${a.metrics?.toolCalls ? ` · ใช้เครื่องมือ ${a.metrics.toolCalls}` : ""}</span>`}
+        </span></button>`;
+    }).join("");
+}
+
+// ---------------------------------------------------------------------------
+// ตารางงาน (Planner): แถวหัวโจทย์ → แถวงาน แต่ละแถวพกไทม์ไลน์ 5 ขั้น + ความคืบหน้า
+// ---------------------------------------------------------------------------
+const STEPS = ["สั่งงาน", "รับงาน", "กำลังทำ", "ตรวจ QA", "เสร็จ"];
+function stepOf(t) {
+  const types = new Set((t.history || []).map((h) => h.type));
+  let reached = types.has("created") ? 1 : 0;
+  if (types.has("assigned")) reached = 2;
+  if (types.has("started")) reached = 3;
+  if (t.review || (t.role === "reviewer" && t.status === "done")) reached = 4;
+  if (t.status === "done") reached = 5;
+  return reached;
+}
+function timelineHtml(t) {
+  const reached = stepOf(t);
+  const bad = t.status === "failed" || t.status === "cancelled";
+  const label = bad ? STATUS_TH[t.status] : STEPS[reached - 1] || "ยังไม่เริ่ม";
+  return `<span class="tl" role="img" aria-label="ไทม์ไลน์ ขั้น ${reached}/5: ${esc(label)}">${STEPS.map((s, i) => `<i class="tl-dot${i < reached ? " on" : ""}${i === reached - 1 && !bad && t.status !== "done" ? " now" : ""}${bad && i === reached - 1 ? " bad" : ""}" title="${s}"></i>`).join("")}<span class="tl-label${bad ? " bad" : t.status === "done" ? " done" : ""}">${esc(label)}</span></span>`;
+}
+function progressHtml(t, who) {
+  const active = t.status === "running" || t.status === "assigned";
+  if (active) {
+    const p = pctN(t.progress);
+    return `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="ความคืบหน้า ${esc(t.title)}"><i style="width:${p}%"></i></div>
+      <div class="prog-meta"><span class="pct">${p}%</span><span class="tool-chip${t.activeTool ? "" : " hidden"}" data-toolchip>${toolChip(t.activeTool)}</span><span class="phase">${esc(t.phase || (who ? `${who.name} กำลังเริ่ม…` : "รอรับงาน"))}</span></div>`;
+  }
+  if (t.status === "done") return `<span class="done-mark">${icon("circle-check")} เสร็จใน ${fmtMs(t.durationMs)}</span>`;
+  if (t.status === "failed") return `<span class="done-mark" style="color:var(--bad-text)">${icon("circle-x")} ${esc(trunc(t.error || "ล้มเหลว", 48))}</span>`;
+  if (t.status === "cancelled") return `<span class="wait-mark">ยกเลิกโดยผู้ควบคุม</span>`;
+  const deps = (t.dependsOn || []).map((d) => S.tasks.get(d)).filter((d) => d && d.status !== "done");
+  return `<span class="wait-mark">${deps.length ? `รอผลจาก ${esc(trunc(deps[0].title, 30))}${deps.length > 1 ? ` +${deps.length - 1}` : ""}` : t.preferredAgentId ? `รอ ${esc(agentName(t.preferredAgentId))} ว่าง` : "รอคิว"}</span>`;
+}
+function whoHtml(t) {
+  const who = t.assignedTo ? S.agents.get(t.assignedTo) : null;
+  const ri = roleInfo(t.role);
+  if (who) return `<span class="who">${avatarHtml(who, 24)}<b>${esc(who.name)}</b></span>`;
+  const pinned = t.pinnedAgentId ? S.agents.get(t.pinnedAgentId) : t.preferredAgentId ? S.agents.get(t.preferredAgentId) : null;
+  if (pinned) return `<span class="who">${avatarHtml(pinned, 24)}<b class="muted">${esc(pinned.name)}</b></span>`;
+  return `<span class="who"><span class="avatar-emoji" style="border-color:${ri.color}">${ri.emoji}</span><span class="muted">${esc(ri.label)}</span></span>`;
+}
+function taskRow(t) {
   const ri = roleInfo(t.role);
   const who = t.assignedTo ? S.agents.get(t.assignedTo) : null;
-  const active = t.status === "running" || t.status === "assigned";
-  const sub = [
-    `${ri.emoji} ${ri.label}`,
-    who ? `ผู้รับ: ${who.name}` : t.pinnedAgentId ? `รอ: ${agentName(t.pinnedAgentId)}` : t.preferredAgentId ? `กัปตันเลือก: ${agentName(t.preferredAgentId)}` : "",
-    t.attempts > 1 ? `รอบที่ ${t.attempts}` : "",
-    t.status === "done" ? fmtMs(t.durationMs) : "",
-    t.review ? `QA ${t.review.score}/100${t.review.approved ? " ✓" : ""}` : "",
-    t.toolCalls ? `🔧 เครื่องมือ ${t.toolCalls} ครั้ง` : "",
-    t.patch ? `🩹 patch ${(t.patch.files || []).length} ไฟล์` : "",
-    (t.deliverables || []).length ? `🎨 ภาพ ${t.deliverables.length} ไฟล์` : "",
-  ].filter(Boolean);
-  return `<div class="task" data-task="${t.id}" style="border-left-color:${ri.color}">
-    <div class="row"><span class="title" title="${esc(t.title)}">${esc(t.title)}</span>${t.patch?.status === "pending" ? patchChip(t) : ""}<span class="chip ${t.status}">${STATUS_TH[t.status] || t.status}</span></div>
-    ${compact ? "" : `<div class="sub">${sub.map(esc).join(" · ")}</div>`}
-    ${active ? `<div class="bar"><i style="width:${Math.round((t.progress || 0) * 100)}%;background:${ri.color}"></i></div><div class="sub"><span class="tool-chip${t.activeTool ? "" : " hidden"}" data-toolchip>${toolChip(t.activeTool)}</span><span class="phase">${esc(t.phase || "")}</span></div>` : ""}
-    ${compact ? "" : patchControls(t)}
-  </div>`;
+  const selected = S.selected?.type === "task" && S.selected.id === t.id;
+  const sub = [esc(ri.label), t.attempts > 1 ? `รอบที่ ${t.attempts}` : "", t.patch ? patchChip(t) : "", (t.deliverables || []).length ? `${icon("photo", "sm")} ${t.deliverables.length} ไฟล์` : ""].filter(Boolean);
+  const meta = [
+    t.review ? `<span class="qa${t.review.approved ? "" : " low"}" title="คะแนน QA">QA ${t.review.score}</span>` : "",
+    t.toolCalls ? `<span title="ใช้เครื่องมือ ${t.toolCalls} ครั้ง">${icon("tool", "sm")} ${t.toolCalls}</span>` : "",
+    t.usage?.costUsd ? usd(t.usage.costUsd) : "",
+  ].filter(Boolean).join(" · ");
+  return `<tr class="task-row" data-task="${t.id}"${selected ? ' aria-selected="true"' : ""}>
+      <td class="c-title"><button type="button" class="row-btn" data-open-task="${t.id}" title="${esc(t.title)}">${esc(t.title)}</button><div class="sub">${sub.join(" · ")}</div></td>
+      <td class="c-who">${whoHtml(t)}</td>
+      <td class="c-status"><span class="chip ${esc(t.status)}">${esc(STATUS_TH[t.status] || t.status)}</span></td>
+      <td class="c-tl">${timelineHtml(t)}</td>
+      <td class="c-prog" data-prog>${progressHtml(t, who)}</td>
+      <td class="c-meta">${meta || "—"}</td>
+    </tr>${t.patch?.status === "pending" ? `<tr class="patch-row"><td colspan="6"><div class="patch-inline"><span class="msg">${icon("code")} patch ${(t.patch.files || []).length} ไฟล์ รอคุณอนุมัติ — ไฟล์จริงยังไม่ถูกแตะ (ดู diff ในรายละเอียดงาน)</span>${patchControls(t)}</div></td></tr>` : ""}`;
 }
 
-/** ชิปบอกว่าใครสั่งโจทย์ (ระบบภายนอกผ่านโทเคน เช่น hermes), ผู้ขอ (requestedBy เช่น telegram:@user), แผนจากภายนอก, ผลส่ง webhook */
+/** ชิปบอกว่าใครสั่งโจทย์ (ระบบภายนอกผ่านโทเคน), ผู้ขอ, แผนจากภายนอก, ผลส่ง webhook, คลาวด์, push */
 function originChips(j) {
   const parts = [];
-  if (j.source && j.source !== "local") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">🔗 ${esc(j.source)}</span>`);
-  if (j.requestedBy) parts.push(`<span class="chip src" title="ผู้ขอ">👤 ${esc(j.requestedBy)}</span>`);
-  if (j.planSource === "external") parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">📋 แผนจากภายนอก</span>`);
-  if (j.webhook) parts.push(`<span class="chip ${j.webhook.status === "sent" ? "done" : j.webhook.status === "failed" ? "failed" : "running"}" title="${esc(j.webhook.url)}${j.webhook.error ? ` — ${esc(j.webhook.error)}` : ""}">📡 ${j.webhook.status === "sent" ? "แจ้งผลแล้ว" : j.webhook.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
-  if (j.restored?.from && j.restored.from !== "done") parts.push(`<span class="chip src" title="โจทย์นี้ถูกโหลดกลับมาจากฐานข้อมูลหลังรีสตาร์ต (สถานะเดิม: ${esc(j.restored.from)})">💾 หลังรีสตาร์ต</span>`);
+  if (j.source && j.source !== "local") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
+  if (j.requestedBy) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
+  if (j.planSource === "external") parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">${icon("clipboard-list", "sm")} แผนจากภายนอก</span>`);
+  if (j.webhook) parts.push(`<span class="chip ${j.webhook.status === "sent" ? "done" : j.webhook.status === "failed" ? "failed" : "running"}" title="${esc(j.webhook.url)}${j.webhook.error ? ` — ${esc(j.webhook.error)}` : ""}">${icon("broadcast", "sm")} ${j.webhook.status === "sent" ? "แจ้งผลแล้ว" : j.webhook.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
+  if (j.restored?.from && j.restored.from !== "done") parts.push(`<span class="chip src" title="โจทย์นี้ถูกโหลดกลับมาจากฐานข้อมูลหลังรีสตาร์ต (สถานะเดิม: ${esc(j.restored.from)})">${icon("database", "sm")} หลังรีสตาร์ต</span>`);
   parts.push(storageChip(j), gitChip(j));
-  const list = parts.filter(Boolean);
-  return list.length ? ` · ${list.join(" ")}` : "";
+  return parts.filter(Boolean).join(" ");
 }
-// ---------- คลาวด์ (storage.js) + push branch (gitpush.js) ----------
 const STORAGE_TH = { uploading: "กำลังอัปโหลดขึ้นคลาวด์…", uploaded: "เก็บบนคลาวด์แล้ว", failed: "อัปโหลดคลาวด์ไม่สำเร็จ" };
 function storageChip(j) {
   const s = j.storage; if (!s) return "";
   const cls = s.status === "uploaded" ? "done" : s.status === "failed" ? "failed" : "running";
   const title = `${esc(s.bucket || "")}/${esc(s.keyPrefix || "")}${s.files ? ` · ${s.files} ไฟล์ ${(s.bytes / 1024).toFixed(1)} KB` : ""}${s.error ? ` — ${esc(s.error)}` : ""}`;
-  return `<span class="chip cloud ${cls}" title="${title}">☁️ ${STORAGE_TH[s.status] || esc(s.status)}</span>`;
+  return `<span class="chip cloud ${cls}" title="${title}">${icon("cloud", "sm")} ${STORAGE_TH[s.status] || esc(s.status)}</span>`;
 }
 const GIT_TH = { pending: "รออนุมัติ push", pushing: "กำลัง push…", pushed: "push แล้ว", failed: "push ไม่สำเร็จ", rejected: "ไม่ push", skipped: "push ไม่ได้" };
 function gitChip(j) {
   const g = j.git; if (!g) return "";
   const cls = g.status === "pushed" ? "done" : g.status === "failed" ? "failed" : g.status === "pending" ? "pending" : g.status === "pushing" ? "running" : "muted";
   const title = `${esc(g.branch)} → ${esc(g.remote)}${g.remoteHost ? ` (${esc(g.remoteHost)})` : ""}${g.commit ? ` · ${esc(g.commit.slice(0, 7))}` : ""}${g.error ? ` — ${esc(g.error)}` : ""}`;
-  return `<span class="chip git ${cls}" title="${title}">📤 ${GIT_TH[g.status] || esc(g.status)}</span>`;
-}
-/** ส่วนคลาวด์/push ของการ์ดผลงาน: ลิงก์บนคลาวด์ + ปุ่มอนุมัติ push */
-function onlineSection(j) {
-  const rows = [];
-  const s = j.storage;
-  if (s) {
-    if (s.status === "uploaded") rows.push(`<div class="outdir">☁️ <a href="${esc(s.url)}" target="_blank" rel="noopener" title="เปิดได้เมื่อ bucket เป็นสาธารณะหรือตั้ง S3_PUBLIC_URL">${esc(s.bucket)}/${esc(s.keyPrefix)}/</a> <span class="r-sub">${s.files} ไฟล์ · ${(s.bytes / 1024).toFixed(1)} KB${(s.skipped || []).length ? ` · ข้าม ${s.skipped.length}` : ""}</span> <button class="btn small ghost" data-copytext="${esc(s.resultUrl || s.url)}">คัดลอกลิงก์ result.md</button></div>`);
-    else if (s.status === "failed") rows.push(`<div class="outdir" style="color:var(--bad)">☁️ ${esc(s.error || "อัปโหลดไม่สำเร็จ")}</div>`);
-    else rows.push(`<div class="outdir">☁️ กำลังอัปโหลดขึ้น ${esc(s.bucket)}/${esc(s.keyPrefix)}/ …</div>`);
-  }
-  const g = j.git;
-  if (g) {
-    const where = `${esc(g.branch)} → ${esc(g.remote)}${g.remoteHost ? ` (${esc(g.remoteHost)})` : ""}`;
-    if (g.status === "pending" || g.status === "failed") rows.push(`<div class="outdir push-controls" data-push-box="${j.id}">📤 ${where}${g.status === "failed" ? ` <span style="color:var(--bad)">— ${esc(g.error || "ไม่สำเร็จ")}</span>` : ""}
-      <input type="text" class="note" placeholder="หมายเหตุ (ไม่บังคับ)" />
-      <button class="btn small ok" data-push="${j.id}">📤 ${g.status === "failed" ? "ลอง push ใหม่" : `Push ไป ${esc(g.remote)}`}</button>
-      <button class="btn small danger" data-nopush="${j.id}">✖ ไม่ push</button></div>`);
-    else if (g.status === "pushed") rows.push(`<div class="outdir">📤 ${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${where}</a>` : where} <span class="r-sub">${esc((g.commit || "").slice(0, 7))} · ${g.mode === "patch" ? "HEAD + patch + ผลงาน" : "เฉพาะผลงาน"}</span> <button class="btn small ghost" data-copytext="${esc(g.url || g.branch)}">คัดลอก</button></div>`);
-    else if (g.status === "pushing") rows.push(`<div class="outdir">📤 กำลัง push ${where} …</div>`);
-    else if (g.status === "rejected") rows.push(`<div class="outdir">📤 ไม่ push ${where}${g.note ? ` — ${esc(g.note)}` : ""}</div>`);
-    else if (g.status === "skipped") rows.push(`<div class="outdir" style="color:var(--warn)">📤 push ไม่ได้: ${esc(g.error || "")}</div>`);
-  }
-  return rows.join("");
+  return `<span class="chip git ${cls}" title="${title}">${icon("git-branch", "sm")} ${GIT_TH[g.status] || esc(g.status)}</span>`;
 }
 const pendingPushes = () => [...S.jobs.values()].filter((j) => j.git?.status === "pending").length;
 
@@ -406,157 +514,258 @@ function renderTasks() {
   const root = $("#tab-tasks");
   const jobs = [...S.jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
   if (!jobs.length) {
-    root.innerHTML = `<div class="empty">ยังไม่มีงาน — พิมพ์โจทย์ด้านบนแล้วกด "มอบหมายงาน" หรือกด "ลองงานตัวอย่าง"</div>`;
+    root.innerHTML = `<div class="empty">${icon("inbox")}<div><b>ยังไม่มีโจทย์</b><br>พิมพ์โจทย์ในช่องด้านบนแล้วกด “มอบหมายงาน” — หรือลองโจทย์ตัวอย่างเพื่อดูทีมทำงาน</div><button type="button" class="btn" data-demo>ลองงานตัวอย่าง</button></div>`;
     return;
   }
-  root.innerHTML = jobs.map((j) => {
-    const tasks = j.taskIds.map((id) => S.tasks.get(id)).filter(Boolean).sort((a, b) => a.seq - b.seq);
-    const done = tasks.filter((t) => t.status === "done").length;
-    const collapsed = S.collapsed.has(j.id);
-    const dur = j.finishedAt ? fmtMs(j.durationMs || j.finishedAt - j.createdAt) : fmtMs(Date.now() - j.createdAt);
-    return `<div class="job">
-      <div class="job-head" data-job="${j.id}">
-        <div style="flex:1;min-width:0"><div class="goal">${esc(j.goal)}</div>
-          <div class="meta">${done}/${tasks.length} งาน · ${dur} · ${fmtUsd(j.costUsd || tasks.reduce((s, t) => s + (t.usage?.costUsd || 0), 0))}${j.project ? ` · <span class="chip proj">📁 ${esc(j.project)}</span>` : ""}${originChips(j)}</div></div>
-        <span class="chip ${j.status}">${STATUS_TH[j.status] || j.status}</span>
-        <span style="color:var(--muted)">${collapsed ? "▸" : "▾"}</span>
-      </div>
-      ${collapsed ? "" : `<div class="job-body">${tasks.length ? tasks.map((t) => taskCard(t)).join("") : `<div class="empty" style="padding:10px">กัปตันกำลังวางแผน…</div>`}</div>`}
-    </div>`;
-  }).join("");
+  root.innerHTML = `<table class="ttable tasks-table"><thead><tr>
+      <th scope="col">งาน</th><th scope="col">ผู้รับ</th><th scope="col">สถานะ</th>
+      <th scope="col">ไทม์ไลน์<span class="th-legend">สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ</span></th>
+      <th scope="col">ความคืบหน้า</th><th scope="col">QA · เครื่องมือ · ต้นทุน</th>
+    </tr></thead><tbody>${jobs.map((j) => {
+      const tasks = j.taskIds.map((id) => S.tasks.get(id)).filter(Boolean).sort((a, b) => a.seq - b.seq);
+      const done = tasks.filter((t) => t.status === "done").length;
+      const collapsed = S.collapsed.has(j.id);
+      const dur = j.finishedAt ? fmtMs(j.durationMs || j.finishedAt - j.createdAt) : fmtMs(Date.now() - j.createdAt);
+      return `<tr class="job-row" data-jobrow="${j.id}"><td colspan="6"><div class="job-head">
+          <button type="button" class="job-toggle" data-job="${j.id}" aria-expanded="${collapsed ? "false" : "true"}" aria-controls="jobgroup-${j.id}">${icon("chevron-down")}<span class="job-goal" title="${esc(j.goal)}">${esc(j.goal)}</span></button>
+          <div class="job-meta"><span class="num">${done}/${tasks.length} งาน</span><span class="sep">·</span><span class="num">${dur}</span><span class="sep">·</span>${usd(jobCost(j))}${j.project ? `<span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""}${originChips(j)}<span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status] || j.status)}</span></div>
+        </div></td></tr>` + (collapsed ? "" : tasks.length ? tasks.map(taskRow).join("") : `<tr><td colspan="6" class="muted" style="padding:10px 12px 10px 48px">กัปตันกำลังวางแผน…</td></tr>`);
+    }).join("")}</tbody></table>`;
 }
 
+// ---------------------------------------------------------------------------
+// ตัวชี้วัด: สรุปรวม + ตารางรายคน (คลิกแถว → รายละเอียด)
+// ---------------------------------------------------------------------------
 function renderMetrics() {
   const root = $("#tab-metrics");
   const tasks = [...S.tasks.values()];
   const done = tasks.filter((t) => t.status === "done");
   const avg = done.length ? done.reduce((s, t) => s + t.durationMs, 0) / done.length : 0;
-  const agents = [...S.agents.values()].sort((a, b) => (a.role === "captain" ? -1 : b.role === "captain" ? 1 : a.id.localeCompare(b.id)));
+  const agents = sortedAgents();
   const scores = agents.flatMap((a) => a.metrics?.qualityScores || []);
   const avgQ = scores.length ? Math.round(scores.reduce((s, v) => s + v, 0) / scores.length) : "—";
   root.innerHTML = `<div class="summary">
       <div class="sum"><div class="v">${tasks.length}</div><div class="l">งานทั้งหมด</div></div>
       <div class="sum"><div class="v">${done.length}</div><div class="l">งานเสร็จ</div></div>
-      <div class="sum"><div class="v">${S.totals.toolCalls ?? 0}</div><div class="l">ใช้เครื่องมือ</div></div>
-      <div class="sum"><div class="v">${fmtUsd(S.totals.costUsd)}</div><div class="l">ต้นทุนรวม</div></div>
+      <div class="sum"><div class="v">${S.totals.jobsDone ?? 0}</div><div class="l">โจทย์สำเร็จ</div></div>
+      <div class="sum"><div class="v">${S.totals.toolCalls ?? 0}</div><div class="l">ใช้เครื่องมือ (ครั้ง)</div></div>
+      <div class="sum"><div class="v">${usd(S.totals.costUsd)}</div><div class="l">ต้นทุนรวมทุกวัน</div></div>
       <div class="sum"><div class="v">${fmtMs(avg)}</div><div class="l">เวลาเฉลี่ยต่องาน</div></div>
-      <div class="sum"><div class="v">${avgQ}</div><div class="l">คุณภาพเฉลี่ย (QA)</div></div>
-    </div>` + agents.map((a) => {
-      const m = a.metrics, c = a.computed || {};
-      const toolIcons = (a.tools || []).map((n) => toolUi(n).icon).join("");
-      return `<div class="agent-card" data-agent="${a.id}">
-        <div class="head"><div class="avatar" style="border-color:${a.color}">${avatarHtml(a, 30)}</div>
-          <div style="flex:1"><div class="name">${esc(a.name)}</div><div class="role">${esc(a.roleLabel)} · ${esc(a.model)}${toolIcons ? ` · <span title="เครื่องมือประจำตำแหน่ง">${toolIcons}</span>` : ""}</div></div>
-          <span class="chip ${a.status === "working" ? "running" : a.status === "paused" ? "review" : ""}">${STATUS_TH[a.status]}</span></div>
-        <div class="stat-grid">
-          <div class="stat"><div class="v">${m.tasksDone}</div><div class="l">งานเสร็จ</div></div>
-          <div class="stat"><div class="v">${m.tasksFailed}</div><div class="l">ล้มเหลว</div></div>
-          <div class="stat"><div class="v">${fmtMs(c.avgDurationMs)}</div><div class="l">เวลาเฉลี่ย</div></div>
-          <div class="stat"><div class="v">${fmtK(m.inputTokens)}</div><div class="l">โทเคนเข้า${m.cacheReadTokens ? ` · แคช ${pct(m.cacheReadTokens / Math.max(1, m.inputTokens))}` : ""}</div></div>
-          <div class="stat"><div class="v">${fmtK(m.outputTokens)}</div><div class="l">โทเคนออก</div></div>
-          <div class="stat"><div class="v">${fmtUsd(m.costUsd)}</div><div class="l">ต้นทุน</div></div>
-          <div class="stat"><div class="v">${c.avgQuality ?? "—"}</div><div class="l">คุณภาพ (QA)</div></div>
-          <div class="stat"><div class="v">${m.handoffsIn} / ${m.handoffsOut}</div><div class="l">ส่งต่อ เข้า/ออก</div></div>
-          <div class="stat"><div class="v">${m.toolCalls || 0}${a.activeTool ? ` <span class="tool-chip">${toolChip(a.activeTool)}</span>` : ""}</div><div class="l">ใช้เครื่องมือ</div></div>
-          <div class="stat"><div class="v">${c.successRate == null ? "—" : pct(c.successRate)}</div><div class="l">สำเร็จ</div></div>
-          <div class="stat"><div class="v">${pct(c.utilization)}</div><div class="l">อัตราใช้งาน</div></div>
-          <div class="stat"><div class="v">${fmtMs(m.busyMs)}</div><div class="l">เวลาทำงานรวม</div></div>
-        </div>
-        <div class="util"><i style="width:${Math.round((c.utilization || 0) * 100)}%;background:${a.color}"></i></div>
-      </div>`;
-    }).join("");
+      <div class="sum"><div class="v">${avgQ}</div><div class="l">คุณภาพเฉลี่ย (QA /100)</div></div>
+    </div>
+    <div style="overflow:auto"><table class="ttable agent-table"><thead><tr>
+      <th scope="col">พนักงาน</th><th scope="col">สถานะ</th><th scope="col">เสร็จ / ล้ม</th><th scope="col">เวลาเฉลี่ย</th><th scope="col">อัตราใช้งาน</th>
+      <th scope="col">โทเคน เข้า / ออก</th><th scope="col">ต้นทุน</th><th scope="col">QA</th><th scope="col">ส่งต่อ เข้า / ออก</th><th scope="col">เครื่องมือ</th><th scope="col">สำเร็จ</th>
+    </tr></thead><tbody>${agents.map((a) => {
+      const m = a.metrics || {}, c = a.computed || {};
+      return `<tr class="task-row" data-open-agent="${a.id}">
+        <td><button type="button" class="row-btn" data-open-agent="${a.id}"><span class="who">${avatarHtml(a, 30)}<span><b>${esc(a.name)}</b><br><span class="muted">${esc(a.roleLabel)} · ${esc(a.model)}</span></span></span></button></td>
+        <td><span class="chip ${a.status === "working" ? "running" : a.status === "paused" ? "paused" : "idle"}">${STATUS_TH[a.status]}</span></td>
+        <td class="num">${m.tasksDone ?? 0} / ${m.tasksFailed ?? 0}</td>
+        <td class="num">${fmtMs(c.avgDurationMs)}</td>
+        <td><span class="util"><i style="width:${pctN(c.utilization)}%;background:${a.color}"></i></span><span class="num">${pct(c.utilization)}</span></td>
+        <td class="num">${fmtK(m.inputTokens)} / ${fmtK(m.outputTokens)}${m.cacheReadTokens ? `<br><span class="muted">แคช ${pct(m.cacheReadTokens / Math.max(1, m.inputTokens))}</span>` : ""}</td>
+        <td class="num">${usd(m.costUsd)}</td>
+        <td class="num">${c.avgQuality ?? "—"}</td>
+        <td class="num">${m.handoffsIn ?? 0} / ${m.handoffsOut ?? 0}</td>
+        <td class="num">${m.toolCalls || 0}${a.activeTool ? ` <span class="tool-chip">${toolChip(a.activeTool)}</span>` : ""}${(a.tools || []).length ? `<br><span class="muted" title="เครื่องมือประจำตำแหน่ง">${toolIcons(a.tools)}</span>` : ""}</td>
+        <td class="num">${c.successRate == null ? "—" : pct(c.successRate)}</td>
+      </tr>`;
+    }).join("")}</tbody></table></div>`;
 }
 
+// ---------------------------------------------------------------------------
+// บันทึกเหตุการณ์ (ค้นหาได้)
+// ---------------------------------------------------------------------------
 function renderLog() {
-  $("#tab-log").innerHTML = S.logs.length
-    ? S.logs.map((e) => `<div class="log-item ${esc(e.data?.level || "")}"><time>${fmtTime(e.ts)}</time><div>${esc(e.data?.message)}</div></div>`).join("")
-    : `<div class="empty">ยังไม่มีบันทึกเหตุการณ์</div>`;
+  const root = $("#tab-log");
+  if (!root.querySelector(".log-filter")) root.innerHTML = `<div class="log-filter">${icon("filter")}<input type="search" id="logFilter" placeholder="ค้นในบันทึก…" aria-label="ค้นในบันทึกเหตุการณ์" /><span class="r-sub" id="logCount"></span></div><div class="log-list" id="logList"></div>`;
+  const q = S.logFilter.trim().toLowerCase();
+  const list = q ? S.logs.filter((e) => String(e.data?.message || "").toLowerCase().includes(q)) : S.logs;
+  $("#logCount").textContent = q ? `${list.length}/${S.logs.length}` : S.logs.length ? `${S.logs.length} รายการ` : "";
+  $("#logList").innerHTML = list.length
+    ? list.map((e) => `<div class="log-item ${esc(e.data?.level || "")}"><time>${fmtTime(e.ts)}</time><div>${esc(e.data?.message)}</div></div>`).join("")
+    : `<div class="empty">${S.logs.length ? "ไม่พบบันทึกที่ตรงกับคำค้น" : "ยังไม่มีบันทึกเหตุการณ์"}</div>`;
 }
 
+// ---------------------------------------------------------------------------
+// ผลงาน: render markdown เบื้องต้น + ดาวน์โหลด .md (ไฟล์ภาพของโจทย์อ้างด้วย files/… → /api/jobs/:id/files/…)
+// ---------------------------------------------------------------------------
+const safeUrl = (u, jobId) => {
+  const s = String(u || "").trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^files\/[\w./-]+$/.test(s) && jobId) return `/api/jobs/${encodeURIComponent(jobId)}/files/${s.replace(/^files\//, "files/")}`;
+  return null;
+};
+function mdInline(s, jobId) { // s ถูก escape แล้ว
+  return s
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => { const u = safeUrl(src, jobId); return u ? `<img src="${esc(u)}" alt="${alt}" loading="lazy">` : m; })
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => { const u = safeUrl(href, jobId); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${text}</a>` : m; })
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
+}
+function mdToHtml(text, jobId) {
+  const lines = esc(text || "").split("\n");
+  const out = [];
+  let i = 0, para = [], list = null;
+  const flushPara = () => { if (para.length) { out.push(`<p>${para.join("<br>")}</p>`); para = []; } };
+  const flushList = () => { if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${x}</li>`).join("")}</${list.tag}>`); list = null; } };
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line)) { flushPara(); flushList(); const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre><code>${buf.join("\n")}</code></pre>`); continue; }
+    if (/^\|/.test(line)) { flushPara(); flushList(); const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]); const cells = (r) => r.replace(/^\||\|$/g, "").split("|").map((c) => mdInline(c.trim(), jobId)); const body = rows.filter((r) => !/^\|\s*:?-{2,}/.test(r)); out.push(`<table>${body.map((r, k) => `<tr>${cells(r).map((c) => (k === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join("")}</tr>`).join("")}</table>`); continue; }
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) { flushPara(); flushList(); const lv = Math.min(5, h[1].length + 2); out.push(`<h${lv}>${mdInline(h[2], jobId)}</h${lv}>`); i++; continue; }
+    if (/^(-{3,}|\*{3,})\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); i++; continue; }
+    const li = /^\s*([-*•]|\d+[.)])\s+(.*)$/.exec(line);
+    if (li) { flushPara(); const tag = /\d/.test(li[1]) ? "ol" : "ul"; if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; } list.items.push(mdInline(li[2], jobId)); i++; continue; }
+    if (/^>\s?/.test(line)) { flushPara(); flushList(); out.push(`<blockquote>${mdInline(line.replace(/^>\s?/, ""), jobId)}</blockquote>`); i++; continue; }
+    if (!line.trim()) { flushPara(); flushList(); i++; continue; }
+    flushList(); para.push(mdInline(line, jobId)); i++;
+  }
+  flushPara(); flushList();
+  return out.join("");
+}
+function downloadText(name, text, type = "text/markdown") {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+/** ส่วนคลาวด์/push ของการ์ดผลงาน: ลิงก์บนคลาวด์ + ปุ่มอนุมัติ push */
+function onlineSection(j) {
+  const rows = [];
+  const s = j.storage;
+  if (s) {
+    if (s.status === "uploaded") rows.push(`<div class="outdir">${icon("cloud")} <a href="${esc(s.url)}" target="_blank" rel="noopener" title="เปิดได้เมื่อ bucket เป็นสาธารณะหรือตั้ง S3_PUBLIC_URL">${esc(s.bucket)}/${esc(s.keyPrefix)}/</a> <span class="r-sub">${s.files} ไฟล์ · ${(s.bytes / 1024).toFixed(1)} KB${(s.skipped || []).length ? ` · ข้าม ${s.skipped.length}` : ""}</span> <button type="button" class="btn small ghost" data-copytext="${esc(s.resultUrl || s.url)}">${icon("copy", "sm")} คัดลอกลิงก์ result.md</button></div>`);
+    else if (s.status === "failed") rows.push(`<div class="outdir" style="color:var(--bad-text)">${icon("cloud")} ${esc(s.error || "อัปโหลดไม่สำเร็จ")}</div>`);
+    else rows.push(`<div class="outdir">${icon("cloud")} กำลังอัปโหลดขึ้น ${esc(s.bucket)}/${esc(s.keyPrefix)}/ …</div>`);
+  }
+  const g = j.git;
+  if (g) {
+    const where = `${esc(g.branch)} → ${esc(g.remote)}${g.remoteHost ? ` (${esc(g.remoteHost)})` : ""}`;
+    if (g.status === "pending" || g.status === "failed") rows.push(`<div class="outdir push-controls" data-push-box="${j.id}">${icon("git-branch")} ${where}${g.status === "failed" ? ` <span style="color:var(--bad-text)">— ${esc(g.error || "ไม่สำเร็จ")}</span>` : ""}
+      <input type="text" class="note" placeholder="หมายเหตุ (ไม่บังคับ)" aria-label="หมายเหตุสำหรับ push" />
+      <button type="button" class="btn small ok" data-push="${j.id}">${icon("upload", "sm")} ${g.status === "failed" ? "ลอง push ใหม่" : `Push ไป ${esc(g.remote)}`}</button>
+      <button type="button" class="btn small danger" data-nopush="${j.id}">${icon("x", "sm")} ไม่ push</button></div>`);
+    else if (g.status === "pushed") rows.push(`<div class="outdir">${icon("git-branch")} ${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${where}</a>` : where} <span class="r-sub">${esc((g.commit || "").slice(0, 7))} · ${g.mode === "patch" ? "HEAD + patch + ผลงาน" : "เฉพาะผลงาน"}</span> <button type="button" class="btn small ghost" data-copytext="${esc(g.url || g.branch)}">${icon("copy", "sm")} คัดลอก</button></div>`);
+    else if (g.status === "pushing") rows.push(`<div class="outdir">${icon("git-branch")} กำลัง push ${where} …</div>`);
+    else if (g.status === "rejected") rows.push(`<div class="outdir">${icon("git-branch")} ไม่ push ${where}${g.note ? ` — ${esc(g.note)}` : ""}</div>`);
+    else if (g.status === "skipped") rows.push(`<div class="outdir" style="color:var(--warn-text)">${icon("git-branch")} push ไม่ได้: ${esc(g.error || "")}</div>`);
+  }
+  return rows.join("");
+}
 function renderResults() {
   const jobs = [...S.jobs.values()].filter((j) => j.status === "done" || j.status === "failed").sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
   $("#tab-results").innerHTML = jobs.length
-    ? jobs.map((j) => `<div class="result">
-        <div class="head" data-result="${j.id}"><div class="goal">${esc(j.goal)}</div><span class="chip ${j.status}">${STATUS_TH[j.status]}</span></div>
-        <div class="meta" style="padding:0 12px 10px;color:var(--muted);font-size:11px">${fmtMs(j.durationMs)} · ${fmtUsd(j.costUsd)} · ${j.taskIds.length} งานย่อย${originChips(j)}
-          <button class="btn small ghost" data-copy="${j.id}" style="margin-left:8px">คัดลอกผลลัพธ์</button></div>
-        ${j.outputDir ? `<div class="outdir">📁 ${esc(j.outputDir)} <button class="btn small ghost" data-copytext="${esc(j.outputDir)}">คัดลอกพาธ</button></div>` : ""}
+    ? jobs.map((j) => { const open = S.expandedResults.has(j.id); return `<div class="result">
+        <button type="button" class="head" data-result="${j.id}" aria-expanded="${open ? "true" : "false"}" aria-controls="result-${j.id}">${icon("chevron-down", "chev")}<span class="goal">${esc(j.goal)}</span><span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status])}</span></button>
+        <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย${j.project ? ` <span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""} ${originChips(j)}</div>
+        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}</div>
         ${onlineSection(j)}
-        ${(j.deliverables || []).length ? `<div class="outdir">🎨 ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม · ⬇ ดาวน์โหลด)</span></div>${fileThumbs(j.deliverables)}` : ""}
-        ${S.expandedResults.has(j.id) ? `<pre>${esc(j.result || "(ไม่มีผลลัพธ์)")}</pre>` : ""}
-      </div>`).join("")
-    : `<div class="empty">ยังไม่มีผลงานที่เสร็จ</div>`;
+        ${(j.deliverables || []).length ? `<div class="outdir">${icon("photo")} ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม)</span></div>${fileThumbs(j.deliverables)}` : ""}
+        <div id="result-${j.id}"${open ? "" : " hidden"}>${open ? `<div class="md">${j.result ? mdToHtml(j.result, j.id) : `<p class="muted">${j.status === "failed" ? `โจทย์ล้มเหลว${j.error ? `: ${esc(j.error)}` : ""} — ผลงานที่เสร็จแล้วยังอยู่ในโฟลเดอร์ผลงาน` : "(ไม่มีผลลัพธ์)"}</p>`}</div>` : ""}</div>
+      </div>`; }).join("")
+    : `<div class="empty">${icon("file-text")}<div>ยังไม่มีผลงานที่เสร็จ — โจทย์ที่เสร็จหรือล้มเหลวจะมาอยู่ที่นี่พร้อมปุ่มดาวน์โหลด</div></div>`;
 }
 
 // ---------------------------------------------------------------------------
-// Drawer (รายละเอียด + ควบคุม)
+// Drawer (รายละเอียด + ควบคุม) — role=dialog ไม่ modal: ย้ายโฟกัสเข้า ปิดด้วย Esc คืนโฟกัสให้ปุ่มที่เปิด
 // ---------------------------------------------------------------------------
-function openDrawer(type, id) { S.selected = { type, id }; renderDrawer(); }
-function closeDrawer() {
-  S.selected = null; $("#drawer").classList.add("hidden");
-  if (S.sceneSel) { S.sceneSel = null; office.send("select", null); } // เอาวงเลือกในฉาก 3 มิติออกด้วย
+/** จำปุ่มที่เปิด drawer ไว้เป็น selector (ตาราง/รายชื่อถูกวาดใหม่ระหว่างเปิด element เดิมจึงหายไป) */
+function focusRef(el) {
+  if (!el || !(el instanceof Element)) return null;
+  for (const k of ["openTask", "agent", "openAgent", "screen"]) if (el.dataset?.[k]) return { sel: `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${el.dataset[k]}"]`, el };
+  return { sel: el.id ? `#${el.id}` : null, el };
 }
-/** เปิด drawer ของพนักงานจากแผงรายชื่อ/การ์ด — ถ้าอยู่ในมุมมอง 3 มิติ ให้วงเลือกในฉากตามไปด้วย */
-function focusAgent(id) { openDrawer("agent", id); S.sceneSel = id; office.send("select", id); }
+function restoreFocus(ref) {
+  if (!ref) return;
+  const target = (ref.sel && [...document.querySelectorAll(ref.sel)].find((e) => e.offsetParent !== null && !e.closest("[hidden]"))) || (ref.el?.isConnected ? ref.el : null);
+  target?.focus();
+}
+function openDrawer(type, id, trigger) {
+  const wasOpen = !!S.selected;
+  S.selected = { type, id };
+  if (!wasOpen) S.returnFocus = focusRef(trigger || document.activeElement);
+  renderDrawer();
+  mark("roster", "tasks");
+  if (!wasOpen) requestAnimationFrame(() => $("#drawer .close")?.focus());
+}
+function closeDrawer() {
+  if (!S.selected) return;
+  S.selected = null; $("#drawer").hidden = true; $("#drawer").innerHTML = "";
+  if (S.sceneSel) { S.sceneSel = null; office.send("select", null); } // เอาวงเลือกในฉาก 3 มิติออกด้วย
+  mark("roster", "tasks");
+  const rf = S.returnFocus; S.returnFocus = null;
+  if (rf) setTimeout(() => restoreFocus(rf), 80); // หลังตาราง/รายชื่อวาดใหม่
+}
+/** เปิดรายละเอียดพนักงานจากรายชื่อ/ตาราง — ให้วงเลือกในฉาก 3 มิติตามไปด้วย */
+function focusAgent(id, trigger) { openDrawer("agent", id, trigger); S.sceneSel = id; office.send("select", id); }
 
 function agentOptions(excludeId) {
   return [...S.agents.values()].filter((a) => a.role !== "captain" && a.id !== excludeId)
     .map((a) => `<option value="${a.id}">${esc(a.name)} · ${esc(a.roleLabel)}${a.status === "idle" ? " (ว่าง)" : a.status === "paused" ? " (หยุด)" : ""}</option>`).join("");
 }
-
 function handoffControls(task, excludeId) {
   return `<div class="controls" data-handoff="${task.id}">
-    <select class="to">${agentOptions(excludeId)}</select>
-    <input type="text" class="reason" placeholder="เหตุผล/คำแนะนำ (ไม่บังคับ)" />
-    <button class="btn small primary go">ส่งต่องาน</button>
+    <select class="to" aria-label="ส่งต่อให้">${agentOptions(excludeId)}</select>
+    <input type="text" class="reason" placeholder="เหตุผล/คำแนะนำ (ไม่บังคับ)" aria-label="เหตุผลการส่งต่อ" />
+    <button type="button" class="btn small go">${icon("exchange", "sm")} ส่งต่องาน</button>
   </div>`;
 }
-
+const reviewBox = (r) => `<div class="review-box"><div class="score ${r.approved ? "ok" : "warn"}">${r.score}/100 <span style="font-size:var(--fs)">${r.approved ? "ผ่าน" : r.acceptedWithNotes ? "รับพร้อมหมายเหตุ" : "ส่งกลับแก้"}</span></div>
+  <div style="margin-top:4px">${esc(r.summary || "")}</div>${r.feedback ? `<pre class="stream" style="margin-top:8px">${esc(r.feedback)}</pre>` : ""}</div>`;
+function miniTaskRow(t) {
+  return `<button type="button" class="mini-row" data-open-task="${t.id}"><span class="t" title="${esc(t.title)}">${esc(t.title)}</span><span class="chip ${esc(t.status)}">${esc(STATUS_TH[t.status] || t.status)}${t.status === "running" ? ` ${pct(t.progress)}` : ""}</span></button>`;
+}
 function renderDrawer() {
   const box = $("#drawer");
-  if (!S.selected) { box.classList.add("hidden"); return; }
+  if (!S.selected) { box.hidden = true; return; }
   const { type, id } = S.selected;
   // เก็บค่าที่ผู้ใช้กำลังพิมพ์/เลือกในกล่องส่งต่อไว้ ไม่ให้หายเมื่อมี event ใหม่เข้ามา
   const keep = { to: $("#drawer .controls .to")?.value, reason: $("#drawer .controls .reason")?.value, note: $("#drawer .patch-controls .note")?.value };
+  const hadFocus = box.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = hadFocus ? (hadFocus.className || "") + "|" + (hadFocus.dataset ? JSON.stringify(hadFocus.dataset) : "") : null;
   let html = "";
   if (type === "agent") {
     const a = S.agents.get(id);
     if (!a) return closeDrawer();
     const task = a.currentTaskId ? S.tasks.get(a.currentTaskId) : null;
-    const m = a.metrics, c = a.computed || {};
+    const m = a.metrics || {}, c = a.computed || {};
     const live = S.live.get(a.id) || a.lastOutput || "";
     const mine = [...S.tasks.values()].filter((t) => t.assignedTo === a.id || t.history?.some((h) => h.agentId === a.id)).sort((a2, b2) => b2.createdAt - a2.createdAt).slice(0, 6);
-    html = `<div class="d-head"><div class="avatar" style="border-color:${a.color}">${avatarHtml(a, 30)}</div>
-        <div><h2>${esc(a.name)}</h2><div class="role">${esc(a.roleLabel)}${a.nick && a.nick !== a.name ? ` (${esc(a.nick)})` : ""} · ${esc(a.model)}</div></div>
-        <span class="chip ${a.status === "working" ? "running" : a.status === "paused" ? "review" : ""}" style="margin-left:auto">${STATUS_TH[a.status]}</span>
-        <button class="btn small ghost" data-screen="${a.id}" title="ข้อความที่สตรีม เครื่องมือที่ใช้ และผลตรวจ QA ของคนนี้">🖥️ หน้าจอการทำงาน</button>
-        <button class="close" title="ปิด">×</button></div>
+    html = `<div class="d-head"><span class="avatar">${avatarHtml(a, 40)}</span>
+        <div class="d-title"><h2 id="drawerTitle">${esc(a.name)}</h2><div class="role">${esc(a.roleLabel)}${a.nick && a.nick !== a.name ? ` (${esc(a.nick)})` : ""} · ${esc(a.model)} · <span class="chip ${a.status === "working" ? "running" : a.status === "paused" ? "paused" : "idle"}">${STATUS_TH[a.status]}</span></div></div>
+        <div class="d-tools"><button type="button" class="btn small" data-screen="${a.id}" title="ข้อความที่สตรีม เครื่องมือที่ใช้ และผลตรวจ QA ของคนนี้">${icon("desktop", "sm")} หน้าจอการทำงาน</button>
+        <button type="button" class="btn ghost small icon-only close" aria-label="ปิดรายละเอียด (Esc)">${icon("x")}</button></div></div>
       <div class="d-body">
-        <div class="section"><h3>หน้าที่</h3><div class="duty">${esc(a.duties || "—")}</div><div class="r-line2" style="margin-top:4px">แก้ได้ที่ปุ่ม ⚙ ตั้งค่า AI — กัปตันใช้หน้าที่นี้เลือกคนทำงาน</div></div>
-        ${a.role === "captain" ? `<div class="section"><h3>บทบาท</h3><div>รับโจทย์ แตกงาน มอบหมาย ติดตาม และรวบรวมผลลัพธ์ — ${esc(a.currentTaskTitle || "พร้อมรับโจทย์")}</div></div>` : `
+        <div class="section"><h3>หน้าที่</h3><div class="duty">${esc(a.duties || "—")}</div><div class="r-sub" style="margin-top:4px">แก้ได้ที่ปุ่ม “ตั้งค่า AI” — กัปตันใช้หน้าที่นี้เลือกคนทำงาน</div></div>
+        ${a.role === "captain" ? `<div class="section"><h3>บทบาท</h3><div class="body">รับโจทย์ แตกงาน มอบหมาย ติดตาม และรวบรวมผลลัพธ์ — ${esc(a.currentTaskTitle || "พร้อมรับโจทย์")}</div></div>` : `
         <div class="section"><h3>การควบคุม</h3><div class="controls">
           ${a.status === "paused"
-            ? `<button class="btn small ok" data-resume="${a.id}">▶ ให้กลับมาทำงาน</button>`
-            : `<button class="btn small danger" data-pause="${a.id}">⏸ หยุดชั่วคราว${task ? " (งานกลับเข้าคิว)" : ""}</button>`}
+            ? `<button type="button" class="btn small ok" data-resume="${a.id}">${icon("play", "sm")} ให้กลับมาทำงาน</button>`
+            : `<button type="button" class="btn small danger" data-pause="${a.id}" data-name="${esc(a.name)}" data-tasktitle="${esc(task?.title || "")}">${icon("pause", "sm")} หยุดชั่วคราว</button>`}
+          <span class="r-sub">${a.status === "paused" ? "งานที่เคยทำอยู่กลับเข้าคิวแล้ว" : task ? "งานที่ทำอยู่จะกลับเข้าคิวให้คนอื่น" : "ไม่มีงานในมือ"}</span>
         </div></div>`}
         <div class="section"><h3>งานปัจจุบัน</h3>
-          ${task ? `${taskCard(task)}
-            <div class="sub" style="margin-top:6px;color:var(--muted);font-size:12px">เฟส: <span id="dPhase">${esc(task.phase || "")}</span> · <span id="dPct">${pct(task.progress)}</span></div>
-            <div style="margin-top:8px">${handoffControls(task, a.id)}</div>
-            <div class="controls" style="margin-top:6px"><button class="btn small danger" data-cancel="${task.id}">ยกเลิกงานนี้</button></div>`
-            : `<div style="color:var(--muted)">ไม่มีงานในมือ</div>`}
+          ${task ? `${miniTaskRow(task)}
+            <div class="prog" style="margin-top:8px" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctN(task.progress)}" aria-label="ความคืบหน้า ${esc(task.title)}"><i id="dBar" style="width:${pctN(task.progress)}%"></i></div>
+            <div class="prog-meta"><span class="pct" id="dPct">${pct(task.progress)}</span><span class="tool-chip${task.activeTool ? "" : " hidden"}" id="dToolChip">${toolChip(task.activeTool)}</span><span class="phase" id="dPhase">${esc(task.phase || "")}</span></div>
+            <div style="margin-top:10px">${handoffControls(task, a.id)}</div>
+            <div class="controls" style="margin-top:8px"><button type="button" class="btn small danger" data-cancel="${task.id}" data-tasktitle="${esc(task.title)}" data-name="${esc(a.name)}">${icon("stop", "sm")} ยกเลิกงานนี้</button></div>`
+            : `<div class="muted">ไม่มีงานในมือ</div>`}
         </div>
         <div class="section"><h3>สิ่งที่กำลังทำ (สด)</h3><pre class="stream ${a.status === "working" ? "live" : ""}" id="streamBox">${esc(live || (a.status === "working" ? "กำลังเริ่ม…" : "—"))}</pre></div>
         <div class="section"><h3>ตัวชี้วัด</h3><div class="kv">
-          <div>งานเสร็จ <b>${m.tasksDone}</b></div><div>ล้มเหลว <b>${m.tasksFailed}</b></div>
+          <div>งานเสร็จ <b>${m.tasksDone ?? 0}</b></div><div>ล้มเหลว <b>${m.tasksFailed ?? 0}</b></div>
           <div>เวลาเฉลี่ย <b>${fmtMs(c.avgDurationMs)}</b></div><div>อัตราใช้งาน <b>${pct(c.utilization)}</b></div>
           <div>โทเคนเข้า <b>${fmtK(m.inputTokens)}</b></div><div>โทเคนออก <b>${fmtK(m.outputTokens)}</b></div>
-          <div>ต้นทุน <b>${fmtUsd(m.costUsd)}</b></div><div>คุณภาพ QA <b>${c.avgQuality ?? "—"}</b></div>
-          <div>รับงานต่อ <b>${m.handoffsIn}</b></div><div>ส่งงานต่อ <b>${m.handoffsOut}</b></div>
-          <div>ใช้เครื่องมือ <b id="dAgentTools">${m.toolCalls || 0}</b> ครั้ง</div><div>เครื่องมือตอนนี้ <b id="dAgentTool">${toolChip(a.activeTool) || "—"}</b></div>
+          <div>ต้นทุน <b>${usd(m.costUsd)}</b></div><div>คุณภาพ QA <b>${c.avgQuality ?? "—"}</b></div>
+          <div>รับงานต่อ <b>${m.handoffsIn ?? 0}</b></div><div>ส่งงานต่อ <b>${m.handoffsOut ?? 0}</b></div>
+          <div>ใช้เครื่องมือ <b id="dAgentTools">${m.toolCalls || 0}</b></div><div>เครื่องมือตอนนี้ <b id="dAgentTool">${toolChip(a.activeTool) || "—"}</b></div>
         </div></div>
-        <div class="section"><h3>เครื่องมือประจำตำแหน่ง</h3><div>${(a.tools || []).length ? a.tools.map((n) => `<span class="tool-chip still">${toolChip(n)}</span>`).join(" ") : `<span style="color:var(--muted)">ไม่มี — ใช้ความรู้ในโมเดลอย่างเดียว</span>`}</div></div>
-        <div class="section"><h3>งานล่าสุดของคนนี้</h3><div class="mini-list">${mine.length ? mine.map((t) => taskCard(t, true)).join("") : `<div style="color:var(--muted)">—</div>`}</div></div>
+        <div class="section"><h3>เครื่องมือประจำตำแหน่ง</h3><div class="body">${(a.tools || []).length ? a.tools.map((n) => `<span class="tool-chip still">${toolChip(n)}</span>`).join(" ") : `<span class="muted">ไม่มี — ใช้ความรู้ในโมเดลอย่างเดียว</span>`}</div></div>
+        <div class="section"><h3>งานล่าสุดของคนนี้</h3><div class="mini-list">${mine.length ? mine.map(miniTaskRow).join("") : `<div class="muted">—</div>`}</div></div>
       </div>`;
   } else {
     const t = S.tasks.get(id);
@@ -566,58 +775,59 @@ function renderDrawer() {
     const who = t.assignedTo ? S.agents.get(t.assignedTo) : null;
     const active = ["queued", "assigned", "running"].includes(t.status);
     const live = t.status === "running" && who ? S.live.get(who.id) || "" : "";
-    const deps = t.dependsOn.map((d) => S.tasks.get(d)).filter(Boolean);
+    const deps = (t.dependsOn || []).map((d) => S.tasks.get(d)).filter(Boolean);
     const face = who || S.agents.get(lastAgentOf(t)); // ใบหน้าของคนที่ทำ/เคยทำงานนี้ · ยังไม่มีใคร → อีโมจิประจำตำแหน่ง
-    html = `<div class="d-head"><div class="avatar" style="border-color:${ri.color}">${face ? avatarHtml(face, 30) : ri.emoji}</div>
-        <div><h2 style="font-size:14px">${esc(t.title)}</h2><div class="role">${esc(ri.label)} · ${who ? `ผู้รับ: ${esc(who.name)}` : "ยังไม่มอบหมาย"} · รอบที่ ${t.attempts} · ใช้เครื่องมือ <span id="dTools">${t.toolCalls || 0}</span> ครั้ง</div></div>
-        <span class="chip ${t.status}" style="margin-left:auto">${STATUS_TH[t.status]}</span>
-        ${who ? `<button class="btn small ghost" data-screen="${who.id}" title="หน้าจอการทำงานของ ${esc(who.name)}">🖥️ หน้าจอ</button>` : ""}
-        <button class="close" title="ปิด">×</button></div>
+    html = `<div class="d-head"><span class="avatar">${face ? avatarHtml(face, 40) : `<span class="avatar-emoji" style="width:40px;height:40px;border-color:${ri.color}">${ri.emoji}</span>`}</span>
+        <div class="d-title"><h2 id="drawerTitle" title="${esc(t.title)}">${esc(t.title)}</h2><div class="role">${esc(ri.label)} · ${who ? `ผู้รับ: ${esc(who.name)}` : "ยังไม่มอบหมาย"} · รอบที่ ${t.attempts} · <span class="chip ${esc(t.status)}">${STATUS_TH[t.status]}</span></div></div>
+        <div class="d-tools">${who ? `<button type="button" class="btn small" data-screen="${who.id}" title="หน้าจอการทำงานของ ${esc(who.name)}">${icon("desktop", "sm")} หน้าจอ</button>` : ""}
+        <button type="button" class="btn ghost small icon-only close" aria-label="ปิดรายละเอียด (Esc)">${icon("x")}</button></div></div>
       <div class="d-body">
-        <div class="section"><h3>โจทย์หลัก</h3><div>${esc(job?.goal || "")}</div></div>
-        <div class="section"><h3>รายละเอียดงาน</h3><div>${esc(t.description)}</div>
-          ${deps.length ? `<div style="color:var(--muted);font-size:12px;margin-top:4px">รอผลจาก: ${deps.map((d) => esc(d.title)).join(", ")}</div>` : ""}</div>
-        ${t.status === "running" ? `<div class="section"><h3>ความคืบหน้า</h3><div class="bar"><i id="dBar" style="width:${Math.round(t.progress * 100)}%;background:${ri.color}"></i></div>
-          <div class="sub" style="margin-top:6px;color:var(--muted);font-size:12px"><span class="tool-chip${t.activeTool ? "" : " hidden"}" id="dToolChip">${toolChip(t.activeTool)}</span>เฟส: <span id="dPhase">${esc(t.phase || "")}</span> · <span id="dPct">${pct(t.progress)}</span></div></div>` : ""}
+        <div class="section"><h3>ไทม์ไลน์ 5 ขั้น</h3>${timelineHtml(t)}</div>
+        <div class="section"><h3>โจทย์หลัก</h3><div class="body">${esc(job?.goal || "")}</div></div>
+        <div class="section"><h3>รายละเอียดงาน</h3><div class="body">${esc(t.description)}</div>
+          ${deps.length ? `<div class="r-sub" style="margin-top:4px">รอผลจาก: ${deps.map((d) => esc(d.title)).join(", ")}</div>` : ""}</div>
+        ${t.status === "running" ? `<div class="section"><h3>ความคืบหน้า</h3><div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctN(t.progress)}" aria-label="ความคืบหน้า ${esc(t.title)}"><i id="dBar" style="width:${pctN(t.progress)}%"></i></div>
+          <div class="prog-meta"><span class="pct" id="dPct">${pct(t.progress)}</span><span class="tool-chip${t.activeTool ? "" : " hidden"}" id="dToolChip">${toolChip(t.activeTool)}</span><span class="phase" id="dPhase">${esc(t.phase || "")}</span> · ใช้เครื่องมือ <span id="dTools">${t.toolCalls || 0}</span> ครั้ง</div></div>` : ""}
         <div class="section"><h3>ควบคุม</h3>
           ${handoffControls(t, t.assignedTo)}
-          <div class="controls" style="margin-top:6px">
-            ${active ? `<button class="btn small danger" data-cancel="${t.id}">ยกเลิกงาน</button>` : `<button class="btn small" data-retry="${t.id}">🔄 ทำใหม่</button>`}
+          <div class="controls" style="margin-top:8px">
+            ${active ? `<button type="button" class="btn small danger" data-cancel="${t.id}" data-tasktitle="${esc(t.title)}" data-name="${esc(who?.name || "")}">${icon("stop", "sm")} ยกเลิกงาน</button>` : `<button type="button" class="btn small" data-retry="${t.id}">${icon("refresh", "sm")} ทำใหม่</button>`}
           </div></div>
         ${patchSection(t)}
-        ${(t.deliverables || []).length ? `<div class="section"><h3>🎨 ไฟล์ที่สร้าง (${t.deliverables.length})</h3>${fileThumbs(t.deliverables)}</div>` : ""}
-        ${t.review ? `<div class="section"><h3>ผลตรวจ QA</h3><div class="review-box"><div class="score" style="color:${t.review.approved ? "var(--ok)" : "var(--warn)"}">${t.review.score}/100 ${t.review.approved ? "ผ่าน" : t.review.acceptedWithNotes ? "รับพร้อมหมายเหตุ" : "ส่งกลับแก้"}</div>
-          <div style="margin-top:4px">${esc(t.review.summary || "")}</div>${t.review.feedback ? `<pre class="stream" style="margin-top:8px">${esc(t.review.feedback)}</pre>` : ""}</div></div>` : ""}
+        ${(t.deliverables || []).length ? `<div class="section"><h3>${icon("photo")} ไฟล์ที่สร้าง (${t.deliverables.length})</h3>${fileThumbs(t.deliverables)}</div>` : ""}
+        ${t.review ? `<div class="section"><h3>ผลตรวจ QA</h3>${reviewBox(t.review)}</div>` : ""}
         <div class="section"><h3>${t.status === "running" ? "ผลงานที่กำลังเขียน (สด)" : "ผลงาน"}</h3><pre class="stream ${t.status === "running" ? "live" : ""}" id="streamBox">${esc(t.status === "running" ? live || "กำลังเริ่ม…" : t.output || "—")}</pre></div>
-        <div class="section"><h3>ไทม์ไลน์</h3><div class="timeline">${(t.history || []).slice(-12).map((h) => `<div><time>${fmtTime(h.t)}</time><span>${esc(h.note || h.type)}${h.agentId ? ` — ${esc(agentName(h.agentId))}` : ""}</span></div>`).join("")}</div></div>
+        <div class="section"><h3>ประวัติ</h3><div class="timeline-list">${(t.history || []).slice(-12).map((h) => `<div><time>${fmtTime(h.t)}</time><span>${esc(h.note || h.type)}${h.agentId ? ` — ${esc(agentName(h.agentId))}` : ""}</span></div>`).join("")}</div></div>
       </div>`;
   }
   box.innerHTML = html;
-  box.classList.remove("hidden");
+  box.hidden = false;
   const toSel = $("#drawer .controls .to"), reasonIn = $("#drawer .controls .reason");
   if (toSel && keep.to && [...toSel.options].some((o) => o.value === keep.to)) toSel.value = keep.to;
   if (reasonIn && keep.reason) reasonIn.value = keep.reason;
   const noteIn = $("#drawer .patch-controls .note"); if (noteIn && keep.note) noteIn.value = keep.note;
   const sb = $("#streamBox"); if (sb) sb.scrollTop = sb.scrollHeight;
+  if (focusKey) { // วาดใหม่ขณะผู้ใช้โฟกัสอยู่ในกล่อง → คืนโฟกัสให้ปุ่ม/ช่องเดิมถ้ายังมี
+    const same = $$("#drawer button, #drawer input, #drawer select").find((el) => (el.className || "") + "|" + JSON.stringify(el.dataset) === focusKey);
+    if (same) same.focus();
+  }
 }
 
-/** อัปเดตการ์ดงาน 1 ใบ (แถบ % / เฟส / ชิปเครื่องมือ) โดยไม่วาดใหม่ทั้งหมด */
-function patchCard(card, d) {
-  if (!card) return;
-  const i = card.querySelector(".bar > i"); if (i) i.style.width = `${Math.round((d.progress || 0) * 100)}%`;
-  const p = card.querySelector(".phase"); if (p) p.textContent = d.phase || "";
-  const chip = card.querySelector("[data-toolchip]");
+/** อัปเดตแถว/การ์ดที่แสดงความคืบหน้า โดยไม่วาดใหม่ทั้งหมด */
+function patchProgress(root, d) {
+  if (!root) return;
+  const i = root.querySelector(".prog > i"); if (i) i.style.width = `${pctN(d.progress)}%`;
+  const bar = root.querySelector(".prog[role=progressbar]"); if (bar) bar.setAttribute("aria-valuenow", pctN(d.progress));
+  const p = root.querySelector(".pct"); if (p) p.textContent = pct(d.progress);
+  const ph = root.querySelector(".phase"); if (ph) ph.textContent = d.phase || "";
+  const chip = root.querySelector("[data-toolchip]");
   if (chip && "tool" in d) { chip.innerHTML = toolChip(d.tool); chip.classList.toggle("hidden", !d.tool); }
 }
-
-/** อัปเดตเฉพาะส่วนที่เปลี่ยนบ่อย (ข้อความสด / เฟส / % / เครื่องมือที่ใช้) โดยไม่วาด drawer ใหม่ทั้งหมด */
+/** อัปเดตเฉพาะส่วนที่เปลี่ยนบ่อย (ข้อความสด / เฟส / % / เครื่องมือที่ใช้) */
 function liveUpdate(d) {
-  // การ์ดในแท็บงาน / การ์ดงานล่าสุด / แถวใน roster อัปเดตสดเสมอ (ไม่ต้องเปิด drawer)
-  patchCard($(`#tab-tasks .task[data-task="${d.taskId}"]`), d);
-  const sc1 = $(`#strip .task[data-task="${d.taskId}"]`);
-  if (sc1) { patchCard(sc1, d); const p = sc1.querySelector(".s-pct"); if (p) p.textContent = pct(d.progress); }
+  patchProgress($(`#tab-tasks .task-row[data-task="${d.taskId}"]`), d);
   const rr = $(`#roster .roster-row[data-agent="${d.agentId}"]`);
-  if (rr) { patchCard(rr, d); const c = rr.querySelector(".chip"); if (c) c.textContent = `กำลังทำ ${pct(d.progress)}`; }
+  if (rr) { const c = rr.querySelector("[data-rchip]"); if (c) c.textContent = `กำลังทำ ${pct(d.progress)}`; const tc = rr.querySelector("[data-toolchip]"); if (tc && "tool" in d) { tc.innerHTML = toolChip(d.tool); tc.classList.toggle("hidden", !d.tool); } }
   if (!S.selected) return;
   const sel = S.selected;
   const match = (sel.type === "agent" && sel.id === d.agentId) || (sel.type === "task" && sel.id === d.taskId);
@@ -626,30 +836,35 @@ function liveUpdate(d) {
   if (sb) { sb.textContent = d.text || ""; sb.classList.add("live"); sb.scrollTop = sb.scrollHeight; }
   const ph = $("#dPhase"); if (ph) ph.textContent = d.phase || "";
   const pc = $("#dPct"); if (pc) pc.textContent = pct(d.progress);
-  const bar = $("#dBar"); if (bar) bar.style.width = `${Math.round((d.progress || 0) * 100)}%`;
+  const bar = $("#dBar"); if (bar) { bar.style.width = `${pctN(d.progress)}%`; bar.parentElement?.setAttribute("aria-valuenow", pctN(d.progress)); }
   const chip = $("#dToolChip"); if (chip && "tool" in d) { chip.innerHTML = toolChip(d.tool); chip.classList.toggle("hidden", !d.tool); }
   const dt = $("#dTools"); if (dt && d.toolCalls != null) dt.textContent = d.toolCalls;
   const at = $("#dAgentTools"); if (at && d.agentToolCalls != null) at.textContent = d.agentToolCalls;
   const atool = $("#dAgentTool"); if (atool && "tool" in d) atool.innerHTML = toolChip(d.tool) || "—";
-  patchCard($(`#drawer .task[data-task="${d.taskId}"]`), d);
+  const mini = $(`#drawer .mini-row[data-open-task="${d.taskId}"] .chip`); if (mini) mini.textContent = `กำลังทำ ${pct(d.progress)}`;
 }
 
 // ---------------------------------------------------------------------------
-// Toast
+// Toast (มุมขวาบน ปิดเองได้ ค้างนานขึ้นเมื่อเป็นข้อผิดพลาด)
 // ---------------------------------------------------------------------------
-function toast(msg, kind = "") {
+function toast(msg, kind = "", ms) {
   const box = $("#toasts");
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
-  el.textContent = msg;
+  el.setAttribute("role", kind === "bad" ? "alert" : "status");
+  el.innerHTML = `${icon(kind === "ok" ? "circle-check" : kind === "bad" ? "circle-x" : kind === "warn" ? "alert" : "info")}<div class="msg"></div><button type="button" class="close" aria-label="ปิดข้อความ">${icon("x")}</button>`;
+  el.querySelector(".msg").textContent = msg;
+  el.querySelector(".close").addEventListener("click", () => el.remove());
   box.appendChild(el);
   while (box.children.length > 4) box.firstChild.remove();
-  setTimeout(() => el.remove(), 4200);
+  const life = ms || (kind === "bad" ? 9000 : 5000);
+  let timer = setTimeout(() => el.remove(), life);
+  el.addEventListener("mouseenter", () => clearTimeout(timer));
+  el.addEventListener("mouseleave", () => { timer = setTimeout(() => el.remove(), 2500); });
 }
 
 // ---------------------------------------------------------------------------
-// หน้าจอการทำงานจริง (popup ต่อคน) — เปิดจาก drawer หรือจากการแตะจอคอมในฉาก 3 มิติ
-// ข้อมูลทั้งหมดมาจาก event จริง: task.progress (ข้อความสด/เฟส/%/เครื่องมือ), task.completed (ผลงาน), task.review (QA)
+// หน้าจอการทำงานจริง (dialog ต่อคน) — ข้อมูลทั้งหมดมาจาก event จริง
 // ---------------------------------------------------------------------------
 function recordToolStep(ts, d) { // start → input (คำค้น/URL/คำสั่ง) → result (สรุปผล) ต่อการใช้เครื่องมือ 1 ครั้ง
   const log = S.toolLog.get(d.taskId) || [];
@@ -664,8 +879,15 @@ function recordToolStep(ts, d) { // start → input (คำค้น/URL/คำ�
 }
 const ENTRY_TH = { queued: "รอคิว", assigned: "รับงานแล้ว", running: "กำลังทำ", review: "รอตรวจ", done: "เสร็จ", failed: "ล้มเหลว", cancelled: "ยกเลิก" };
 let screenRenderedAt = 0, screenTimer = 0;
-function openScreen(agentId) { if (!agentId || !S.agents.has(agentId)) return; S.screen = agentId; S.screenStick = true; renderScreen(true); }
-function closeScreen() { S.screen = null; $("#screen").classList.add("hidden"); $("#screen").innerHTML = ""; }
+function openScreen(agentId) {
+  if (!agentId || !S.agents.has(agentId)) return;
+  const dlg = $("#screen");
+  const first = !S.screen;
+  S.screen = agentId; S.screenStick = true;
+  renderScreen(true);
+  if (first) openModal(dlg, "#screen [data-close-screen]");
+}
+function closeScreen() { S.screen = null; const dlg = $("#screen"); dlg.dataset.agent = ""; if (dlg.open) dlg.close(); dlg.innerHTML = ""; }
 /** งานของคนนี้เรียงใหม่→เก่า (งานปัจจุบันก่อน) */
 function tasksOf(agentId) {
   const a = S.agents.get(agentId);
@@ -682,7 +904,6 @@ function renderScreen(force = false) {
   if (!a) return closeScreen();
   const list = tasksOf(a.id), t = list[0] || null;
   const isCap = a.role === "captain";
-  // กัปตันไม่มีงานย่อย: งานของกัปตันคือโจทย์ (วางแผน/รวบรวมผล) — ใช้ป้ายและเฟสจริงจาก agent.updated และผลสรุปจริงของโจทย์ล่าสุด (job.result)
   const jobs = isCap ? [...S.jobs.values()].sort((x, y) => y.createdAt - x.createdAt) : [];
   const capJob = isCap ? jobs.find((j) => ["planning", "synthesizing"].includes(j.status)) || jobs.find((j) => j.status === "done" && j.result) || jobs[0] || null : null;
   const working = isCap ? a.status === "working" : a.status === "working" && t && t.assignedTo === a.id && ["assigned", "running"].includes(t.status);
@@ -693,66 +914,60 @@ function renderScreen(force = false) {
   const tools = t ? S.toolLog.get(t.id) || [] : [];
   const termEl = box.querySelector(".scr-term");
   const stick = termEl ? termEl.scrollTop + termEl.clientHeight >= termEl.scrollHeight - 8 : true;
-  const built = box.dataset.agent === a.id;
-  if (!built) {
+  if (box.dataset.agent !== a.id) {
     box.dataset.agent = a.id;
-    box.innerHTML = `<div class="modal screen" role="document">
-      <div class="m-head"><div class="avatar" style="border-color:${a.color}">${avatarHtml(a, 26)}</div>
-        <div><h2>${esc(a.name)} <span class="r-sub">${esc(a.roleLabel)}</span></h2><div class="r-line2" id="scrStatus"></div></div>
-        <button class="close" data-close-screen title="ปิด (Esc)">×</button></div>
-      <div class="m-body" style="display:grid;gap:14px">
+    box.innerHTML = `<div class="modal">
+      <div class="m-head"><span class="avatar">${avatarHtml(a, 32)}</span>
+        <div><h2 id="screenTitle">${esc(a.name)} <span class="m-sub">${esc(a.roleLabel)}</span></h2><div class="m-sub" id="scrStatus"></div></div>
+        <button type="button" class="btn ghost icon-only close" data-close-screen aria-label="ปิดหน้าจอการทำงาน (Esc)">${icon("x")}</button></div>
+      <div class="m-body">
         <div class="section scr-task"><h3>งาน</h3><div id="scrTask"></div></div>
         <div class="section"><h3 id="scrTermTitle">ข้อความที่สตรีมออกมา (สด)</h3><div class="scr-term"><pre id="scrTerm"></pre></div></div>
         <div class="section"><h3>การใช้เครื่องมือตามลำดับ</h3><ol class="tool-log" id="scrTools"></ol></div>
-        <div class="section scr-files hidden" id="scrFilesBox"><h3>🎨 ภาพที่เพิ่งสร้าง</h3><div id="scrFiles"></div></div>
+        <div class="section hidden" id="scrFilesBox"><h3>${icon("photo")} ภาพที่เพิ่งสร้าง</h3><div id="scrFiles"></div></div>
         <div class="section"><h3>ผลตรวจ QA</h3><div id="scrReview"></div></div>
         <div class="section"><h3>งานย้อนหลังของคนนี้</h3><ul class="scr-hist" id="scrHist"></ul></div>
       </div></div>`;
-    box.classList.remove("hidden");
   }
-  $("#scrStatus").textContent = `${STATUS_TH[a.status]} · ${esc(a.model)}${a.metrics ? ` · เสร็จแล้ว ${a.metrics.tasksDone} งาน · ใช้เครื่องมือ ${a.metrics.toolCalls || 0} ครั้ง` : ""}`;
+  $("#scrStatus").textContent = `${STATUS_TH[a.status]} · ${a.model}${a.metrics ? ` · เสร็จแล้ว ${a.metrics.tasksDone} งาน · ใช้เครื่องมือ ${a.metrics.toolCalls || 0} ครั้ง` : ""}`;
   $("#scrTask").innerHTML = isCap
     ? (working
-      ? `<div><b>งานปัจจุบัน:</b> ${esc(a.currentTaskTitle || "โจทย์ของทีม")} <span class="chip running">${STATUS_TH[a.status]}</span></div><div class="r-line2">เฟส: ${esc(a.phase || "—")}</div>`
+      ? `<div><b>งานปัจจุบัน:</b> ${esc(a.currentTaskTitle || "โจทย์ของทีม")} <span class="chip running">${STATUS_TH[a.status]}</span></div><div class="r-sub">เฟส: ${esc(a.phase || "—")}</div>`
       : capJob
-        ? `<div><b>โจทย์ล่าสุด:</b> ${esc(capJob.goal)} <span class="chip ${esc(capJob.status)}">${esc(capJob.status)}</span></div><div class="r-line2">${capJob.taskIds?.length || 0} งานย่อย · ${fmtMs(capJob.durationMs)} · ${fmtUsd(capJob.costUsd)}</div>`
-        : `<div style="color:var(--muted)">ยังไม่มีโจทย์</div>`)
+        ? `<div><b>โจทย์ล่าสุด:</b> ${esc(capJob.goal)} <span class="chip ${esc(capJob.status)}">${esc(STATUS_TH[capJob.status] || capJob.status)}</span></div><div class="r-sub">${capJob.taskIds?.length || 0} งานย่อย · ${fmtMs(capJob.durationMs)} · ${fmtUsd(capJob.costUsd)}</div>`
+        : `<div class="muted">ยังไม่มีโจทย์</div>`)
     : t
     ? `<div><b>${working ? "งานปัจจุบัน" : "งานล่าสุด"}:</b> ${esc(t.title)}${t.attempts > 1 ? ` <span class="chip">รอบที่ ${t.attempts}</span>` : ""} <span class="chip ${esc(t.status)}">${ENTRY_TH[t.status] || esc(t.status)}</span></div>
-       <div class="r-line2">เฟส: ${esc(t.phase || "—")} · ${pct(t.progress)}${t.activeTool ? ` · <span class="tool-chip">${toolChip(t.activeTool)}</span>` : ""}${t.toolCalls ? ` · ใช้เครื่องมือ ${t.toolCalls} ครั้ง` : ""}</div>
-       <div class="bar"><i style="width:${Math.round((t.progress || 0) * 100)}%;background:${a.color}"></i></div>`
-    : `<div style="color:var(--muted)">${working ? "กำลังเริ่มงาน…" : "ยังไม่มีงาน"}</div>`;
+       <div class="r-sub">เฟส: ${esc(t.phase || "—")} · ${pct(t.progress)}${t.activeTool ? ` · <span class="tool-chip">${toolChip(t.activeTool)}</span>` : ""}${t.toolCalls ? ` · ใช้เครื่องมือ ${t.toolCalls} ครั้ง` : ""}</div>
+       <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctN(t.progress)}" aria-label="ความคืบหน้า ${esc(t.title)}"><i style="width:${pctN(t.progress)}%"></i></div>`
+    : `<div class="muted">${working ? "กำลังเริ่มงาน…" : "ยังไม่มีงาน"}</div>`;
   $("#scrTermTitle").textContent = isCap ? (working ? "สิ่งที่กัปตันกำลังทำ (สด)" : "ผลสรุปของโจทย์ล่าสุด") : working ? "ข้อความที่สตรีมออกมา (สด)" : "ผลงาน";
   const pre = $("#scrTerm"); if (pre.textContent !== body) pre.textContent = body; pre.classList.toggle("live", !!working);
   if (stick) { const w = $("#screen .scr-term"); w.scrollTop = w.scrollHeight; }
   $("#scrTools").innerHTML = tools.length
     ? tools.map((x) => `<li><div>${fmtTime(x.t)} ${toolChip(x.tool)}${x.ok === false ? " · ไม่สำเร็จ" : ""}</div>${x.input ? `<code>${esc(x.input)}</code>` : ""}${x.result ? `<div class="res">→ ${esc(x.result)}</div>` : ""}${x.file?.url ? `<a href="${esc(x.file.url)}" target="_blank" rel="noopener"><img class="mini" src="${esc(x.file.url)}" alt="${esc(x.file.name || "")}" loading="lazy"></a>` : ""}</li>`).join("")
-    : `<li style="color:var(--muted)">${t ? "ยังไม่ได้ใช้เครื่องมือในงานนี้" : "—"}</li>`;
-  const files = t?.deliverables || []; // ภาพที่เพิ่งสร้างในงานนี้ (จาก task.progress toolFile / task.updated)
+    : `<li class="muted">${t ? "ยังไม่ได้ใช้เครื่องมือในงานนี้" : "—"}</li>`;
+  const files = t?.deliverables || [];
   $("#scrFilesBox").classList.toggle("hidden", !files.length);
-  const filesHtml = files.length ? fileThumbs(files, { size: 150 }) : "";
-  if ($("#scrFiles").dataset.key !== files.map((f) => f.path).join("|")) { $("#scrFiles").dataset.key = files.map((f) => f.path).join("|"); $("#scrFiles").innerHTML = filesHtml; }
-  $("#scrReview").innerHTML = t?.review
-    ? `<div class="review-box"><div class="score" style="color:${t.review.approved ? "var(--ok)" : "var(--warn)"}">${t.review.score}/100 ${t.review.approved ? "ผ่าน" : t.review.acceptedWithNotes ? "รับพร้อมหมายเหตุ" : "ส่งกลับแก้"}</div>
-        <div style="margin-top:4px">${esc(t.review.summary || "")}</div>${t.review.feedback ? `<pre class="stream" style="margin-top:8px">${esc(t.review.feedback)}</pre>` : ""}</div>`
-    : `<div style="color:var(--muted)">${working ? "รอ QA ตรวจเมื่อเสร็จ" : "—"}</div>`;
+  const key = files.map((f) => f.path).join("|");
+  if ($("#scrFiles").dataset.key !== key) { $("#scrFiles").dataset.key = key; $("#scrFiles").innerHTML = files.length ? fileThumbs(files, { size: 150 }) : ""; }
+  $("#scrReview").innerHTML = t?.review ? reviewBox(t.review) : `<div class="muted">${working ? "รอ QA ตรวจเมื่อเสร็จ" : "—"}</div>`;
   $("#scrHist").innerHTML = isCap
-    ? (jobs.length ? jobs.slice(0, 6).map((j) => `<li>${fmtTime(j.finishedAt || j.createdAt)} · ${esc(trunc(j.goal, 48))} · ${esc(j.status)}${j.costUsd ? ` · ${fmtUsd(j.costUsd)}` : ""}</li>`).join("") : `<li>—</li>`)
+    ? (jobs.length ? jobs.slice(0, 6).map((j) => `<li>${fmtTime(j.finishedAt || j.createdAt)} · ${esc(trunc(j.goal, 48))} · ${esc(STATUS_TH[j.status] || j.status)}${j.costUsd ? ` · ${fmtUsd(j.costUsd)}` : ""}</li>`).join("") : `<li>—</li>`)
     : list.length > 1
     ? list.slice(1, 7).map((x) => `<li>${fmtTime(x.finishedAt || x.startedAt || x.createdAt)} · ${esc(x.title)}${x.attempts > 1 ? ` (รอบ ${x.attempts})` : ""} · ${ENTRY_TH[x.status] || esc(x.status)}${x.review ? ` · QA ${x.review.score}` : ""}</li>`).join("")
     : `<li>—</li>`;
 }
 
 // ---------------------------------------------------------------------------
-// รูปแทนตัวใน roster/การ์ดตัวชี้วัด/drawer/⚙ ตั้งค่า/การ์ดงาน/หน้าจอการทำงาน = ใบหน้าตัวละคร 3 มิติของคนนั้น (docs/09-office3d.md §8)
-//   1) ไฟล์ที่ผู้ใช้วางเอง public/office3d/portraits/<jobId>.png (หรือ <agentId>) — GET /api/portraits บอกว่ามีไฟล์ไหน
-//   2) ภาพศีรษะที่ฉาก 3 มิติเรนเดอร์จากโมเดล (postMessage office3d:portraits) — จำใน localStorage ให้ขึ้นทันทีเมื่อเปิดหน้าครั้งถัดไป
-//   3) ไม่มีทั้งสองอย่าง → อีโมจิประจำตำแหน่งเดิม
-// ทุกภาพถูก decode เสร็จก่อนสลับเข้า DOM (ไม่กะพริบ) และถ้าโหลดไม่ได้จะกลับเป็นอีโมจิเอง
+// รูปแทนตัว = ใบหน้าตัวละคร 3 มิติของคนนั้น (docs/09-office3d.md §8)
+//   1) ไฟล์ที่ผู้ใช้วางเอง public/office3d/portraits/<jobId>.png — GET /api/portraits บอกว่ามีไฟล์ไหน
+//   2) ภาพศีรษะที่ฉาก 3 มิติเรนเดอร์จากโมเดล (postMessage office3d:portraits) — จำใน localStorage
+//   3) ไม่มีทั้งสองอย่าง → อีโมจิประจำตำแหน่ง
 // ---------------------------------------------------------------------------
 const PORTRAIT_CACHE = "grock.portraits";
 const PORTRAIT_KEY = /^[\w-]{1,64}$/;
-const portraits = { files: {}, rendered: {}, blobs: [], bad: new Set(), gen: 0 }; // rendered = blob: URL (สั้น ใช้ใน innerHTML ทุกรอบได้ไม่หนัก)
+const portraits = { files: {}, rendered: {}, blobs: [], bad: new Set(), gen: 0 };
 function portraitOf(a) {
   const keys = [a.jobId, a.id].filter(Boolean);
   for (const src of [...keys.map((k) => portraits.files[k]), ...keys.map((k) => portraits.rendered[k])]) if (src && !portraits.bad.has(src)) return src;
@@ -762,18 +977,17 @@ const avatarHtml = (a, size = 30) => {
   const src = portraitOf(a);
   return src
     ? `<img class="avatar-face" data-face="${esc(a.id)}" data-size="${size}" src="${esc(src)}" width="${size}" height="${size}" alt="" draggable="false" style="border-color:${a.color || "var(--line)"}">`
-    : `<span class="avatar-emoji" data-face="${esc(a.id)}" data-size="${size}">${a.emoji || "👤"}</span>`;
+    : `<span class="avatar-emoji" data-face="${esc(a.id)}" data-size="${size}" style="width:${size}px;height:${size}px;border-color:${a.color || "var(--line)"}">${a.emoji || "👤"}</span>`;
 };
-/** สลับรูปแทนตัวที่แสดงอยู่แล้วทั้งหน้าให้ตรงกับภาพล่าสุด โดยไม่ render แผงใหม่ (ช่องที่พิมพ์ค้างใน ⚙ ตั้งค่าไม่หาย) */
+/** สลับรูปแทนตัวที่แสดงอยู่แล้วทั้งหน้าให้ตรงกับภาพล่าสุด โดยไม่ render แผงใหม่ (ช่องที่พิมพ์ค้างในตั้งค่าไม่หาย) */
 function refreshFaces() {
-  document.querySelectorAll("[data-face]").forEach((el) => {
+  $$("[data-face]").forEach((el) => {
     const a = S.agents.get(el.dataset.face); if (!a) return;
     const want = portraitOf(a);
     if (el.tagName === "IMG" ? el.getAttribute("src") === want : !want) return;
     el.outerHTML = avatarHtml(a, Number(el.dataset.size) || 30);
   });
 }
-/** โหลด + decode ภาพก่อนใช้ — ได้ true เมื่อพร้อมแสดง */
 const preload = (src) => new Promise((ok) => { const im = new Image(); im.onload = () => (im.decode ? im.decode().then(() => ok(true), () => ok(true)) : ok(true)); im.onerror = () => ok(false); im.src = src; });
 function dataUrlToBlobUrl(u) {
   const m = /^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(u); if (!m) return null;
@@ -781,7 +995,6 @@ function dataUrlToBlobUrl(u) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return URL.createObjectURL(new Blob([bytes], { type: m[1] }));
 }
-/** ภาพจากฉาก 3 มิติ (ชุดเต็ม แทนที่ชุดเดิม — คนที่หายไป เช่น ลบโมเดลออก จะกลับเป็นอีโมจิ) */
 async function setRenderedPortraits(map, { save = true } = {}) {
   const gen = ++portraits.gen, next = {}, made = [];
   for (const [k, v] of Object.entries(map || {})) {
@@ -790,18 +1003,18 @@ async function setRenderedPortraits(map, { save = true } = {}) {
     made.push(url);
     if (await preload(url)) next[k] = url;
   }
-  if (gen !== portraits.gen) { made.forEach((u) => URL.revokeObjectURL(u)); return; } // มีชุดใหม่กว่ามาระหว่าง decode (เช่น แคชเก่า vs ภาพสดจากฉาก)
+  if (gen !== portraits.gen) { made.forEach((u) => URL.revokeObjectURL(u)); return; }
   const old = portraits.blobs;
   portraits.rendered = next; portraits.blobs = made;
   refreshFaces();
-  setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 1000); // รอให้ <img> ที่ถูกแทนที่ปล่อย URL เก่าก่อน
+  setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 1000);
   if (save) try {
     const keep = Object.fromEntries(Object.entries(map || {}).filter(([k]) => next[k]));
     if (Object.keys(keep).length) localStorage.setItem(PORTRAIT_CACHE, JSON.stringify(keep)); else localStorage.removeItem(PORTRAIT_CACHE);
-  } catch { /* storage เต็ม/ถูกปิด — ใช้ได้แค่รอบนี้ */ }
+  } catch { /* storage เต็ม/ถูกปิด */ }
 }
 async function initPortraits() {
-  document.addEventListener("error", (e) => { // ภาพเสีย/ถูกลบระหว่างใช้ → อีโมจิ
+  document.addEventListener("error", (e) => {
     const el = e.target;
     if (!(el instanceof HTMLImageElement) || !el.classList.contains("avatar-face")) return;
     portraits.bad.add(el.getAttribute("src")); refreshFaces();
@@ -809,7 +1022,7 @@ async function initPortraits() {
   try { const cached = JSON.parse(localStorage.getItem(PORTRAIT_CACHE) || "null"); if (cached) setRenderedPortraits(cached, { save: false }); } catch { /* แคชเสีย */ }
   try {
     const res = await fetch("/api/portraits", { cache: "no-store" });
-    if (!res.ok) return; // เซิร์ฟเวอร์รุ่นเก่ายังไม่มี endpoint นี้ → ใช้ภาพจากฉาก 3 มิติอย่างเดียว
+    if (!res.ok) return;
     const files = {};
     for (const [k, src] of Object.entries((await res.json()).portraits || {})) {
       if (PORTRAIT_KEY.test(k) && typeof src === "string" && src.startsWith("/office3d/portraits/") && (await preload(src))) files[k] = src;
@@ -817,116 +1030,208 @@ async function initPortraits() {
     portraits.files = files; refreshFaces();
   } catch { /* ออฟไลน์ — ใช้อีโมจิ/ภาพจากฉาก */ }
 }
-function frame() { if (dirty.size) flush(); requestAnimationFrame(frame); }
 
 // ---------------------------------------------------------------------------
-// ฉากออฟฟิศ 3 มิติ (public/office3d/ ใน iframe) — เวทีเดียวของแดชบอร์ด
-// iframe ต่อ /api/events ของตัวเอง จึงไม่ต้องส่งสถานะเข้าไป; คุยกันด้วย postMessage (ดู docs/09-office3d.md §4):
-//   แม่ → ลูก {type:"office3d", cmd, args}   ลูก → แม่ {type:"office3d:ready"|"office3d:select"|"office3d:screen"|"office3d:portraits", data}
+// ฉากออฟฟิศ 3 มิติ (iframe) — แม่ → ลูก {type:"office3d", cmd, args} · ลูก → แม่ {type:"office3d:…", data}
 // ---------------------------------------------------------------------------
 const office = {
   frame: $("#office3d"),
   ready: false,
   send(cmd, ...args) { if (this.ready && this.frame?.contentWindow) this.frame.contentWindow.postMessage({ type: "office3d", cmd, args }, location.origin); },
 };
+const STAGE_KEY = "grock.stage";
+function setStage(open, { save = true } = {}) {
+  const card = $("#stageCard"), btn = $("#stageToggle");
+  card.classList.toggle("collapsed", !open);
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.innerHTML = open ? `${icon("collapse")}<span>ยุบ</span>` : `${icon("expand")}<span>ขยายฉาก</span>`;
+  btn.title = open ? "ยุบฉาก 3 มิติเพื่อให้เห็นตารางงานมากขึ้น" : "ขยายฉาก 3 มิติ";
+  $("#camReset").classList.toggle("hidden", !open);
+  office.send("pause", !open); // หยุดเรนเดอร์ขณะยุบ ประหยัดเครื่อง
+  if (save) store.set(STAGE_KEY, open ? "open" : "closed");
+}
 function initOffice() {
-  $("#camReset")?.addEventListener("click", () => office.send("resetView")); // กลับมุมกล้องเริ่มต้นของฉาก 3 มิติ
+  $("#camReset")?.addEventListener("click", () => office.send("resetView"));
+  $("#stageToggle")?.addEventListener("click", () => setStage($("#stageCard").classList.contains("collapsed")));
+  setStage(store.get(STAGE_KEY, "open") !== "closed", { save: false });
   window.addEventListener("message", (e) => {
     if (!office.frame || e.source !== office.frame.contentWindow || e.origin !== location.origin) return; // รับเฉพาะจาก iframe ของเราเอง
     const d = e.data || {};
-    if (d.type === "office3d:ready") { office.ready = true; return; }
-    if (d.type === "office3d:screen") { if (d.data?.agentId) openScreen(d.data.agentId); return; } // แตะจอคอมของคนนั้น
-    if (d.type === "office3d:portraits") { setRenderedPortraits(d.data); return; } // ภาพศีรษะที่ฉากเรนเดอร์จากโมเดล → รูปแทนตัวทุกที่
-    if (d.type === "office3d:select") { // ผู้ใช้แตะตัวละคร (หรือพื้นว่าง = null) ในฉาก 3 มิติ
+    if (d.type === "office3d:ready") { office.ready = true; if ($("#stageCard").classList.contains("collapsed")) office.send("pause", true); return; }
+    if (d.type === "office3d:screen") { if (d.data?.agentId) openScreen(d.data.agentId); return; }
+    if (d.type === "office3d:portraits") { setRenderedPortraits(d.data); return; }
+    if (d.type === "office3d:select") {
       const id = d.data?.agentId || null;
       S.sceneSel = id;
-      if (id) { if (S.agents.has(id)) openDrawer("agent", id); } else closeDrawer();
+      if (id) { if (S.agents.has(id)) openDrawer("agent", id, $(`#roster .roster-row[data-agent="${id}"]`)); } else closeDrawer();
     }
   });
 }
 
 // ---------------------------------------------------------------------------
-// Roster (แผงรายชื่อพนักงานซ้าย) + Task strip (การ์ดงานล่าสุดใต้แผนที่)
+// Dialogs: <dialog> ขังโฟกัสให้เอง — ที่นี่ย้ายโฟกัสเข้า/คืนให้ผู้เปิด และกล่องยืนยันสำหรับการกระทำที่เสียเงิน/ย้อนไม่ได้
 // ---------------------------------------------------------------------------
-function highlightRoster(id) {
-  document.querySelectorAll("#roster .roster-row").forEach((r) => r.classList.toggle("hl", r.dataset.agent === id));
+function openModal(dlg, focusSel, returnTo) {
+  if (!dlg.open) { dlg._returnFocus = returnTo || document.activeElement; dlg.showModal(); }
+  requestAnimationFrame(() => { const el = (focusSel && $(focusSel)) || dlg.querySelector("button, [href], input, select, textarea"); el?.focus(); });
 }
-function renderRoster() {
-  const root = $("#roster"); if (!root) return;
-  const agents = [...S.agents.values()].sort((a, b) => (a.role === "captain" ? -1 : b.role === "captain" ? 1 : a.id.localeCompare(b.id)));
-  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-  const todayMs = t0.getTime();
-  root.innerHTML = `<div class="roster-head">ทีม AI <span class="count">(${agents.length})</span><span class="r-sub">${S.totals.workersBusy ?? 0} กำลังทำ · ${S.totals.queued ?? 0} รอคิว</span></div>` +
-    agents.map((a) => {
-      const task = a.currentTaskId ? S.tasks.get(a.currentTaskId) : null;
-      const doneToday = [...S.tasks.values()].filter((t) => t.assignedTo === a.id && t.status === "done" && (t.finishedAt || 0) >= todayMs).length;
-      const st = a.status === "working" ? `กำลังทำ ${pct(task?.progress)}` : a.status === "paused" ? "หยุดพัก" : "ว่าง";
-      const zone = a.roleLabel;
-      return `<div class="roster-row ${a.status}" data-agent="${a.id}">
-        <div class="r-avatar">${avatarHtml(a, 40)}</div>
-        <div class="r-body">
-          <div class="r-line1"><b style="color:${a.color}">${esc(a.name)}</b><span class="chip ${a.status === "working" ? "running" : a.status === "paused" ? "review" : "idle"}">${st}</span></div>
-          <div class="r-line2">${esc(a.roleLabel)}</div>
-          <div class="r-line2">เสร็จวันนี้ ${doneToday} งาน${a.metrics?.toolCalls ? ` · 🔧 ${a.metrics.toolCalls}` : ""}${a.activeTool ? ` · <span class="tool-chip" data-toolchip>${toolChip(a.activeTool)}</span>` : ""}</div>
-          ${task ? `<div class="r-task">${esc(trunc(task.title, 34))}</div><div class="bar"><i style="width:${Math.round((task.progress || 0) * 100)}%;background:${a.color}"></i></div><div class="r-phase phase">${esc(task.phase || "")}</div>` : ""}
-        </div></div>`;
-    }).join("");
+for (const id of ["settings", "screen", "confirm"]) {
+  const dlg = $(`#${id}`);
+  dlg.addEventListener("close", () => { const rf = dlg._returnFocus; dlg._returnFocus = null; if (rf && rf.isConnected && !document.querySelector("dialog[open]")) rf.focus(); });
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) requestClose(id); }); // คลิกฉากหลัง
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); requestClose(id); }); // Esc
 }
-
-const STEPS = ["สั่งงาน", "รับงาน", "กำลังทำ", "ตรวจ QA", "เสร็จ"];
-function stripCard(t) {
-  const who = t.assignedTo ? S.agents.get(t.assignedTo) : null;
-  const ri = roleInfo(t.role);
-  const types = new Set((t.history || []).map((h) => h.type));
-  let reached = types.has("created") ? 1 : 0;
-  if (types.has("assigned")) reached = 2;
-  if (types.has("started")) reached = 3;
-  if (t.review || (t.role === "reviewer" && t.status === "done")) reached = 4;
-  if (t.status === "done") reached = 5;
-  const bad = t.status === "failed" || t.status === "cancelled";
-  return `<div class="scard task" data-task="${t.id}" style="border-top-color:${ri.color}">
-    <div class="s-head">${who ? avatarHtml(who, 22) : `<span class="avatar-emoji">${ri.emoji}</span>`}<b>${esc(who?.name || (t.preferredAgentId ? `รอ ${agentName(t.preferredAgentId)}` : "รอมอบหมาย"))}</b><span class="s-meta" title="กัปตันมอบหมาย ${fmtTime(t.assignedAt || t.createdAt)}">${fmtTime(t.assignedAt || t.createdAt).slice(0, 5)}</span></div>
-    <div class="s-title" title="${esc(t.title)}">${esc(t.title)}</div>
-    <div class="s-steps">${STEPS.map((s, i) => `<div class="s-step${i < reached ? " on" : ""}${i === reached - 1 && !bad && t.status !== "done" ? " now" : ""}${bad && i === reached - 1 ? " bad" : ""}"><i></i><span>${s}</span></div>`).join("")}</div>
-    <div class="s-foot"><span class="chip ${t.status}">${STATUS_TH[t.status] || t.status}</span><span class="tool-chip${t.activeTool ? "" : " hidden"}" data-toolchip>${toolChip(t.activeTool)}</span><span class="s-pct">${pct(t.progress)}</span></div>
-    <div class="bar"><i style="width:${Math.round((t.progress || 0) * 100)}%;background:${ri.color}"></i></div><span class="phase hidden"></span>
-  </div>`;
+function requestClose(id) {
+  if (id === "settings") return closeSettings();
+  if (id === "screen") return closeScreen();
+  if (id === "confirm") return resolveConfirm("cancel");
 }
-function renderStrip() {
-  const root = $("#strip"); if (!root) return;
-  const tasks = [...S.tasks.values()].sort((a, b) => (b.startedAt || b.assignedAt || b.createdAt) - (a.startedAt || a.assignedAt || a.createdAt)).slice(0, 6);
-  root.innerHTML = `<div class="scard new" id="stripNew"><div class="plus">+</div><div>สั่งงานใหม่</div></div>` + tasks.map(stripCard).join("");
+let confirmResolver = null;
+function resolveConfirm(v) { const r = confirmResolver; confirmResolver = null; const dlg = $("#confirm"); if (dlg.open) dlg.close(); if (r) r(v); }
+/**
+ * กล่องยืนยัน: title, body (HTML ที่ escape แล้ว), buttons [{id,label,kind}], focus = id ของปุ่มที่โฟกัสก่อน (ค่าเริ่มต้น = ปุ่มยกเลิก)
+ * คืนค่า id ของปุ่มที่กด หรือ "cancel" เมื่อปิดด้วย Esc/ฉากหลัง
+ */
+function confirmDialog({ title, body = "", buttons, focus, danger = false }) {
+  const btns = buttons || [{ id: "cancel", label: "ยกเลิก", kind: "" }, { id: "ok", label: "ตกลง", kind: danger ? "danger solid" : "primary" }];
+  const dlg = $("#confirm");
+  dlg.innerHTML = `<div class="modal"><div class="m-head"><h2 id="confirmTitle">${esc(title)}</h2><button type="button" class="btn ghost icon-only close" data-confirm="cancel" aria-label="ปิด">${icon("x")}</button></div>
+    <div class="m-body confirm-body">${body}</div>
+    <div class="m-foot" style="justify-content:flex-end">${btns.map((b) => `<button type="button" class="btn ${b.kind || ""}" data-confirm="${esc(b.id)}">${esc(b.label)}</button>`).join("")}</div></div>`;
+  return new Promise((resolve) => {
+    resolveConfirm("cancel");
+    confirmResolver = resolve;
+    openModal(dlg, `#confirm [data-confirm="${focus || "cancel"}"]`);
+  });
 }
+$("#confirm").addEventListener("click", (e) => { const b = e.target.closest("[data-confirm]"); if (b) resolveConfirm(b.dataset.confirm); });
 
 // ---------------------------------------------------------------------------
-// ตั้งค่า AI ต่อคน (โมเดล / ความลึกการคิด / เครื่องมือ)
+// ตั้งค่า AI: โหมด SIM/LIVE (toggle + ยืนยันพร้อมประมาณการค่าใช้จ่าย) + ต่อคน (dirty state + บันทึกทั้งหมด + ถามก่อนปิด)
 // ---------------------------------------------------------------------------
 const MODELS_FALLBACK = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"];
 const EFFORTS = ["low", "medium", "high", "xhigh"];
+const rowValues = (row) => {
+  const duty = $(`#settings [data-cfg-duty="${row.dataset.cfg}"] .cfg-duties`);
+  const tools = row.querySelector(".cfg-tools");
+  return { name: row.querySelector(".cfg-name").value.trim(), nick: row.querySelector(".cfg-nick").value.trim(), model: row.querySelector(".cfg-model").value, effort: row.querySelector(".cfg-effort").value, toolsEnabled: tools && !tools.disabled ? tools.checked : null, duties: duty ? duty.value.trim() : "" };
+};
+function dirtyRows() { return $$("#settings tr[data-cfg]").filter((row) => JSON.stringify(rowValues(row)) !== row.dataset.orig); }
+function updateDirty() {
+  const rows = $$("#settings tr[data-cfg]");
+  let n = 0;
+  for (const row of rows) { const d = JSON.stringify(rowValues(row)) !== row.dataset.orig; row.classList.toggle("dirty", d); const duty = $(`#settings [data-cfg-duty="${row.dataset.cfg}"]`); duty?.classList.toggle("dirty", d); if (d) n++; }
+  const save = $("#cfgSaveAll"); if (save) { save.disabled = !n; save.innerHTML = `${icon("check")} บันทึกทั้งหมด${n ? ` (${n})` : ""}`; }
+  const lbl = $("#cfgDirty"); if (lbl) lbl.textContent = n ? `แก้ไขแล้ว ${n} คน ยังไม่บันทึก` : "ยังไม่มีการแก้ไข";
+  return n;
+}
 function renderSettings() {
   const box = $("#settings"); if (!box) return;
   const models = S.allowedModels?.length ? S.allowedModels : MODELS_FALLBACK;
-  const agents = [...S.agents.values()].sort((a, b) => (a.role === "captain" ? -1 : b.role === "captain" ? 1 : a.id.localeCompare(b.id)));
+  const agents = sortedAgents();
   box.innerHTML = `<div class="modal">
-    <div class="m-head"><h2>⚙ ตั้งค่า AI ต่อคน</h2><span class="r-sub">ชื่อเปลี่ยนทันทีทุกที่ · โมเดล/ความลึก/เครื่องมือ/หน้าที่มีผลกับงานถัดไป · บันทึกลง data/team.json · โหมด ${S.mode === "live" ? "LIVE" : "SIM (โมเดล/ความลึกจะใช้เมื่อเปิด LIVE, หน้าที่มีผลทั้งสองโหมด)"}</span><button class="close" data-close-settings title="ปิด">×</button></div>
-    <div class="m-body"><table class="cfg"><thead><tr><th>ชื่อ · ชื่อเล่น</th><th>ตำแหน่ง</th><th>โมเดล</th><th>ความลึก</th><th>เครื่องมือ</th><th>โทเคน · ต้นทุน</th><th></th></tr></thead><tbody>
-    ${agents.map((a) => `<tr data-cfg="${a.id}">
-      <td><div class="s-head">${avatarHtml(a, 26)}<span class="cfg-names"><input class="cfg-name" type="text" maxlength="40" value="${esc(a.name)}" placeholder="ชื่อที่แสดง" title="ชื่อที่แสดงบนการ์ดงาน แผงรายชื่อ ป้ายในฉาก 3 มิติ และใน prompt ของ AI"><input class="cfg-nick" type="text" maxlength="24" value="${esc(a.nick && a.nick !== a.name ? a.nick : "")}" placeholder="ชื่อเล่น (ไม่บังคับ)"></span></div></td>
-      <td class="r-line2">${esc(a.roleLabel)}<div class="r-line2">${esc(a.id)}</div></td>
-      <td data-label="โมเดล"><select class="cfg-model">${models.map((m) => `<option value="${m}"${m === a.model ? " selected" : ""}>${m}</option>`).join("")}</select></td>
-      <td data-label="ความลึก"><select class="cfg-effort">${EFFORTS.map((e) => `<option value="${e}"${e === (a.effort || "medium") ? " selected" : ""}>${e}</option>`).join("")}</select></td>
-      <td data-label="เครื่องมือ"><label class="sw"><input type="checkbox" class="cfg-tools"${a.toolsEnabled === false ? "" : " checked"}${(a.tools || []).length ? "" : " disabled"}> ${(a.tools || []).length ? a.tools.map((n) => toolUi(n).icon).join("") : "—"}</label></td>
-      <td class="r-line2" data-label="โทเคน · ต้นทุน">${fmtK((a.metrics?.inputTokens || 0) + (a.metrics?.outputTokens || 0))} · ${fmtUsd(a.metrics?.costUsd)}</td>
-      <td><button class="btn small primary cfg-save">บันทึก</button></td>
-    </tr>
-    <tr class="cfg-duty-row" data-cfg-duty="${a.id}"><td colspan="7">
-      <label class="cfg-duty-label">หน้าที่ของ ${esc(a.name)} <span class="r-line2">(กัปตันใช้เลือกคนทำงาน และ AI เห็นหน้าที่นี้ใน prompt — ไม่เกิน 600 ตัวอักษร)</span></label>
-      <textarea class="cfg-duties" rows="2" maxlength="600" placeholder="เช่น ค้นข้อมูลพื้นฐาน สถิติ และแหล่งอ้างอิง">${esc(a.duties || "")}</textarea>
-    </td></tr>`).join("")}</tbody></table></div></div>`;
+    <div class="m-head"><h2 id="settingsTitle">ตั้งค่า AI</h2><span class="m-sub">บันทึกลง data/team.json · ชื่อเปลี่ยนทันทีทุกที่ · โมเดล/ความลึก/เครื่องมือมีผลกับงานถัดไปในโหมด LIVE · หน้าที่มีผลทั้งสองโหมด</span><button type="button" class="btn ghost icon-only close" data-close-settings aria-label="ปิดตั้งค่า (Esc)">${icon("x")}</button></div>
+    <div class="m-body">
+      <section class="set-section" aria-labelledby="modeTitle"><h3 id="modeTitle">โหมดการทำงาน</h3>
+        <div class="mode-row">
+          <div class="mode-opt${S.mode === "sim" ? " on" : ""}"><b>${icon("flask")} SIM · จำลอง</b><small>ทีมจำลองการทำงานเป็นเฟส ไม่เรียก API ไม่มีค่าใช้จ่าย ใช้ทดสอบ flow ได้ทันที</small></div>
+          <button type="button" role="switch" id="modeSwitch" class="switch" aria-checked="${S.mode === "live" ? "true" : "false"}" aria-label="เปิดโหมด LIVE เรียก Claude จริง"></button>
+          <div class="mode-opt${S.mode === "live" ? " on" : ""}"><b>${icon("bolt")} LIVE · Claude</b><small>เรียก Anthropic API จริง มีค่าใช้จ่ายตามโทเคนและเครื่องมือ — ต้องมี ANTHROPIC_API_KEY ใน .env</small></div>
+        </div>
+      </section>
+      <section class="set-section" aria-labelledby="perTitle"><h3 id="perTitle">ตั้งค่าต่อคน</h3>
+      <div style="overflow:auto"><table class="ttable cfg"><thead><tr><th scope="col">ชื่อ · ชื่อเล่น</th><th scope="col">ตำแหน่ง</th><th scope="col">โมเดล</th><th scope="col">ความลึก</th><th scope="col">เครื่องมือ</th><th scope="col">โทเคน · ต้นทุน</th></tr></thead><tbody>
+      ${agents.map((a) => `<tr data-cfg="${a.id}">
+        <td><div class="who">${avatarHtml(a, 28)}<span class="cfg-names"><input class="cfg-name" type="text" maxlength="40" value="${esc(a.name)}" placeholder="ชื่อที่แสดง" aria-label="ชื่อที่แสดงของ ${esc(a.roleLabel)}" title="ชื่อที่แสดงบนตาราง รายชื่อ ป้ายในฉาก 3 มิติ และใน prompt ของ AI"><input class="cfg-nick" type="text" maxlength="24" value="${esc(a.nick && a.nick !== a.name ? a.nick : "")}" placeholder="ชื่อเล่น (ไม่บังคับ)" aria-label="ชื่อเล่นของ ${esc(a.roleLabel)}"></span></div></td>
+        <td class="r-line2">${esc(a.roleLabel)}<div class="r-line2">${esc(a.id)} <span class="chip pending dirty-mark">แก้แล้ว</span></div></td>
+        <td data-label="โมเดล"><select class="cfg-model" aria-label="โมเดลของ ${esc(a.name)}">${models.map((m) => `<option value="${m}"${m === a.model ? " selected" : ""}>${m}</option>`).join("")}</select></td>
+        <td data-label="ความลึก"><select class="cfg-effort" aria-label="ความลึกการคิดของ ${esc(a.name)}">${EFFORTS.map((e) => `<option value="${e}"${e === (a.effort || "medium") ? " selected" : ""}>${e}</option>`).join("")}</select></td>
+        <td data-label="เครื่องมือ"><label class="sw"><input type="checkbox" class="cfg-tools"${a.toolsEnabled === false ? "" : " checked"}${(a.tools || []).length ? "" : " disabled"}> ${(a.tools || []).length ? toolIcons(a.tools) : "<span class=\"muted\">ไม่มี</span>"}</label></td>
+        <td class="r-line2 num" data-label="โทเคน · ต้นทุน">${fmtK((a.metrics?.inputTokens || 0) + (a.metrics?.outputTokens || 0))} · ${fmtUsd(a.metrics?.costUsd)}</td>
+      </tr>
+      <tr class="cfg-duty-row" data-cfg-duty="${a.id}"><td colspan="6">
+        <label class="cfg-duty-label" for="duty-${a.id}">หน้าที่ของ ${esc(a.name)} <span class="r-sub">(กัปตันใช้เลือกคนทำงาน และ AI เห็นหน้าที่นี้ใน prompt — ไม่เกิน 600 ตัวอักษร)</span></label>
+        <textarea id="duty-${a.id}" class="cfg-duties" rows="2" maxlength="600" placeholder="เช่น ค้นข้อมูลพื้นฐาน สถิติ และแหล่งอ้างอิง">${esc(a.duties || "")}</textarea>
+      </td></tr>`).join("")}</tbody></table></div></section>
+    </div>
+    <div class="m-foot"><span class="r-sub" id="cfgDirty">ยังไม่มีการแก้ไข</span><button type="button" class="btn" data-close-settings>ปิด</button><button type="button" class="btn primary" id="cfgSaveAll" disabled>${icon("check")} บันทึกทั้งหมด</button></div>
+  </div>`;
+  $$("#settings tr[data-cfg]").forEach((row) => { row.dataset.orig = JSON.stringify(rowValues(row)); });
+  updateDirty();
 }
-function openSettings() { renderSettings(); $("#settings").classList.remove("hidden"); }
-function closeSettings() { $("#settings").classList.add("hidden"); }
+function syncModeSwitch() {
+  const sw = $("#modeSwitch"); if (!sw) return;
+  sw.setAttribute("aria-checked", S.mode === "live" ? "true" : "false");
+  $$("#settings .mode-opt").forEach((el, i) => el.classList.toggle("on", (i === 0) === (S.mode !== "live")));
+}
+function openSettings() { renderSettings(); openModal($("#settings"), "#settings .cfg-name", $("#settingsBtn")); }
+async function closeSettings() {
+  const dlg = $("#settings"); if (!dlg.open) return;
+  const n = updateDirty();
+  if (n) {
+    const r = await confirmDialog({ title: "มีการแก้ไขที่ยังไม่บันทึก", body: `<p>คุณแก้ไขการตั้งค่าของ ${n} คน แต่ยังไม่ได้บันทึก</p>`,
+      buttons: [{ id: "discard", label: "ทิ้งการแก้ไข", kind: "danger" }, { id: "back", label: "กลับไปแก้ต่อ", kind: "" }, { id: "save", label: "บันทึกแล้วปิด", kind: "primary" }], focus: "save" });
+    if (r === "back" || r === "cancel") return;
+    if (r === "save") { const ok = await saveAllSettings(); if (!ok) return; }
+  }
+  dlg.close();
+}
+async function saveAllSettings() {
+  const rows = dirtyRows();
+  if (!rows.length) return true;
+  const btn = $("#cfgSaveAll"); btn.classList.add("loading");
+  let saved = 0, failed = 0;
+  for (const row of rows) {
+    const v = rowValues(row);
+    if (!v.name) { toast(`กรุณาระบุชื่อของ ${row.dataset.cfg} ก่อนบันทึก`, "warn"); row.querySelector(".cfg-name").focus(); btn.classList.remove("loading"); return false; }
+    if (!v.duties) { toast(`กรุณาระบุหน้าที่ของ ${v.name} ก่อนบันทึก`, "warn"); $(`#settings [data-cfg-duty="${row.dataset.cfg}"] .cfg-duties`)?.focus(); btn.classList.remove("loading"); return false; }
+    const body = { name: v.name, nick: v.nick, model: v.model, effort: v.effort, duties: v.duties };
+    if (v.toolsEnabled != null) body.toolsEnabled = v.toolsEnabled;
+    try { await api(`/api/agents/${row.dataset.cfg}/config`, body); row.dataset.orig = JSON.stringify(v); saved++; }
+    catch (e) { failed++; toast(`บันทึก ${v.name} ไม่สำเร็จ: ${e.message}`, "bad"); }
+  }
+  btn.classList.remove("loading");
+  updateDirty();
+  if (saved) toast(`บันทึกการตั้งค่า ${saved} คนแล้ว`, "ok");
+  return !failed;
+}
+/** สลับโหมด: → LIVE ต้องยืนยันพร้อมโมเดลที่ใช้และประมาณการค่าใช้จ่าย (ตัวเลขจาก docs/08 §5) · → SIM สลับทันที */
+async function requestMode(mode) {
+  if (mode === S.mode) return;
+  if (mode === "live") {
+    const models = [...new Set(sortedAgents().map((a) => a.model))];
+    const r = await confirmDialog({
+      title: "เปิดโหมด LIVE — เรียก Claude จริง มีค่าใช้จ่าย",
+      body: `<p>ทุกโจทย์ใหม่จะเรียก Anthropic API จริงด้วยโมเดลที่ตั้งไว้ต่อคน และคิดเงินตามโทเคน/เครื่องมือที่ใช้</p>
+        <ul><li>โมเดลที่ใช้: ${models.map(esc).join(", ")}</li>
+        <li>ประมาณการต่อโจทย์: <b>$1–3</b> (กัปตันวางแผน + รวมผล ≈ $0.3–0.6 · งานละ ≈ $0.1–0.4 · QA ส่งกลับแก้ได้ถึง 3 รอบ) — ค้นเว็บ $0.01 ต่อครั้ง · สร้างภาพคิดตามผู้ให้บริการ</li>
+        <li>ตั้งเพดานต่อโจทย์ได้ด้วย <code>budget.maxUsdPerJob</code> ในโปรเจกต์ หรือ <code>MAX_USD_PER_JOB</code> ใน .env</li></ul>
+        <div class="warn-note">${icon("alert")}<span>ต้องมี ANTHROPIC_API_KEY ใน .env ของเซิร์ฟเวอร์ ไม่เช่นนั้นระบบจะปฏิเสธการสลับ · โจทย์ที่กำลังวิ่งอยู่ในโหมด SIM ยังจำลองต่อจนจบ</span></div>`,
+      buttons: [{ id: "cancel", label: "ยังไม่เปิด", kind: "" }, { id: "ok", label: "เปิด LIVE", kind: "primary" }], focus: "cancel",
+    });
+    if (r !== "ok") { syncModeSwitch(); return; }
+  }
+  try { await api("/api/mode", { mode }); toast(mode === "live" ? "เปิดโหมด LIVE แล้ว — โจทย์ถัดไปจะเรียก Claude จริง" : "กลับมาโหมดจำลอง (SIM) แล้ว", mode === "live" ? "warn" : "ok"); }
+  catch (e) { toast(e.message, "bad"); }
+  syncModeSwitch();
+}
 
+// ---------------------------------------------------------------------------
+// Tabs (role=tablist: ลูกศรซ้าย/ขวา Home/End)
+// ---------------------------------------------------------------------------
+const TAB_IDS = ["tasks", "metrics", "log", "results"];
+function selectTab(name, { focus = false } = {}) {
+  if (!TAB_IDS.includes(name)) name = "tasks";
+  S.tab = name; store.set("grock.tab", name);
+  $$("#tabs [role=tab]").forEach((b) => { const on = b.dataset.tab === name; b.setAttribute("aria-selected", on ? "true" : "false"); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+  $$(".tab-body").forEach((p) => { p.hidden = p.id !== `tab-${name}`; });
+}
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) selectTab(b.dataset.tab); });
+$("#tabs").addEventListener("keydown", (e) => {
+  const i = TAB_IDS.indexOf(S.tab); let n = null;
+  if (e.key === "ArrowRight") n = (i + 1) % TAB_IDS.length; else if (e.key === "ArrowLeft") n = (i - 1 + TAB_IDS.length) % TAB_IDS.length; else if (e.key === "Home") n = 0; else if (e.key === "End") n = TAB_IDS.length - 1;
+  if (n != null) { e.preventDefault(); selectTab(TAB_IDS[n], { focus: true }); }
+});
 
 // ---------------------------------------------------------------------------
 // UI events
@@ -935,103 +1240,112 @@ $("#jobForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("#goalInput");
   const goal = input.value.trim();
-  if (!goal) return toast("กรุณาพิมพ์โจทย์งานก่อน", "warn");
-  input.value = "";
+  if (!goal) { toast("พิมพ์โจทย์ก่อน แล้วกด “มอบหมายงาน”", "warn"); input.focus(); return; }
+  const btn = $("#jobForm .primary"); btn.classList.add("loading");
   const project = selectedProject();
-  act(api("/api/jobs", { goal, project }), (r) => toast(project ? `📥 ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : "📥 ส่งโจทย์ให้กัปตันแล้ว"));
+  api("/api/jobs", { goal, project })
+    .then((r) => { input.value = ""; selectTab("tasks"); toast(project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : "ส่งโจทย์ให้กัปตันแล้ว — ดูความคืบหน้าในตารางงาน", "ok"); })
+    .catch((err) => toast(err.message, "bad"))
+    .finally(() => btn.classList.remove("loading"));
 });
-$("#projectSelect")?.addEventListener("change", (e) => { try { localStorage.setItem("grock.project", e.target.value); } catch {} });
-$("#demoBtn").addEventListener("click", () => act(api("/api/demo", { project: selectedProject() }), (r) => toast(`📥 มอบหมายงานตัวอย่าง: "${trunc(r.job.goal, 50)}"`)));
-$("#modeBadge").addEventListener("click", () => act(api("/api/mode", { mode: S.mode === "live" ? "sim" : "live" }), () => {}));
+$("#projectSelect")?.addEventListener("change", (e) => store.set("grock.project", e.target.value));
+const runDemo = () => act(api("/api/demo", { project: selectedProject() }), (r) => { selectTab("tasks"); toast(`มอบหมายงานตัวอย่าง: "${trunc(r.job.goal, 50)}"`, "ok"); });
+$("#demoBtn").addEventListener("click", runDemo);
+$("#speedRange").addEventListener("change", (e) => act(api("/api/settings", { speed: Number(e.target.value) }), () => {}));
+$("#settings").addEventListener("input", () => updateDirty());
+$("#settings").addEventListener("change", () => updateDirty());
+$("#tab-log").addEventListener("input", (e) => { if (e.target.id === "logFilter") { S.logFilter = e.target.value; renderLog(); } });
 
-let speedTimer;
-$("#speedRange").addEventListener("input", (e) => {
-  $("#speedVal").textContent = `${e.target.value}×`;
-  clearTimeout(speedTimer);
-  speedTimer = setTimeout(() => act(api("/api/settings", { speed: Number(e.target.value) }), () => {}), 150);
-});
-
-$("#tabs").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-tab]"); if (!b) return;
-  S.tab = b.dataset.tab;
-  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
-  document.querySelectorAll(".tab-body").forEach((x) => x.classList.toggle("hidden", x.id !== `tab-${S.tab}`));
-});
-
-document.addEventListener("click", (e) => {
-  const el = e.target;
-  const jobHead = el.closest(".job-head");
-  if (jobHead) { const id = jobHead.dataset.job; S.collapsed.has(id) ? S.collapsed.delete(id) : S.collapsed.add(id); return renderTasks(); }
+document.addEventListener("click", async (e) => {
+  const el = e.target instanceof Element ? e.target : null; if (!el) return;
+  const kpi = el.closest("[data-kpi]");
+  if (kpi) { if (kpi.dataset.kpi === "approvals" && pendingPushes() && !pendingPatches()) selectTab("results"); else selectTab("tasks"); const row = $("#tab-tasks .patch-row, #tab-tasks .task-row.running"); row?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }); return; }
+  const jobToggle = el.closest(".job-toggle");
+  if (jobToggle) { const id = jobToggle.dataset.job; S.collapsed.has(id) ? S.collapsed.delete(id) : S.collapsed.add(id); return renderTasks(); }
   const resHead = el.closest("[data-result]");
   if (resHead) { const id = resHead.dataset.result; S.expandedResults.has(id) ? S.expandedResults.delete(id) : S.expandedResults.add(id); return renderResults(); }
-  if (el.dataset.copytext) { navigator.clipboard?.writeText(el.dataset.copytext).then(() => toast("คัดลอกแล้ว", "ok")); return; }
-  if (el.dataset.push || el.dataset.nopush) { // ด่านอนุมัติ push ผลงานเป็น branch grock/<jobId> (ผลลัพธ์มาทาง event job.git)
-    const id = el.dataset.push || el.dataset.nopush;
-    const note = el.closest("[data-push-box]")?.querySelector(".note")?.value.trim() || "";
-    el.disabled = true;
-    const p = el.dataset.push ? api(`/api/jobs/${id}/push`, { note }) : api(`/api/jobs/${id}/push/reject`, { reason: note });
-    return act(p.finally(() => { el.disabled = false; }), () => {});
+  const copyText = el.closest("[data-copytext]");
+  if (copyText) { navigator.clipboard?.writeText(copyText.dataset.copytext).then(() => toast("คัดลอกแล้ว", "ok", 2500)); return; }
+  const dl = el.closest("[data-download]");
+  if (dl) { const j = S.jobs.get(dl.dataset.download); if (j) downloadText(`result-${j.id}.md`, j.result || ""); return; }
+  const cp = el.closest("[data-copy]");
+  if (cp) { const j = S.jobs.get(cp.dataset.copy); navigator.clipboard?.writeText(j?.result || "").then(() => toast("คัดลอกผลลัพธ์แล้ว", "ok", 2500)); return; }
+  const push = el.closest("[data-push], [data-nopush]");
+  if (push) { // ด่านอนุมัติ push ผลงานเป็น branch grock/<jobId>
+    const id = push.dataset.push || push.dataset.nopush;
+    const note = push.closest("[data-push-box]")?.querySelector(".note")?.value.trim() || "";
+    if (push.dataset.nopush) { const r = await confirmDialog({ title: "ไม่ push ผลงานนี้?", body: `<p>branch ${esc(S.jobs.get(id)?.git?.branch || "")} จะไม่ถูกส่งขึ้น remote — ผลงานยังอยู่ในโฟลเดอร์ผลงานตามปกติ</p>`, buttons: [{ id: "cancel", label: "กลับ", kind: "" }, { id: "ok", label: "ไม่ push", kind: "danger" }], focus: "cancel" }); if (r !== "ok") return; }
+    push.disabled = true;
+    const p = push.dataset.push ? api(`/api/jobs/${id}/push`, { note }) : api(`/api/jobs/${id}/push/reject`, { reason: note });
+    return act(p.finally(() => { push.disabled = false; }), () => {});
   }
   if (el.closest("#logoutBtn")) { fetch("/logout", { method: "POST", headers: { accept: "application/json" } }).finally(() => { location.href = "/login"; }); return; }
-  if (el.dataset.copy) { const j = S.jobs.get(el.dataset.copy); navigator.clipboard?.writeText(j?.result || "").then(() => toast("คัดลอกผลลัพธ์แล้ว", "ok")); return; }
+  if (el.closest("[data-demo]")) return runDemo();
   const rosterRow = el.closest(".roster-row");
-  if (rosterRow) return focusAgent(rosterRow.dataset.agent);
-  if (el.closest("#stripNew")) { $("#goalInput").focus(); return; }
-  if (el.closest("#settingsBtn")) return openSettings();
-  if (el.closest("[data-close-settings]") || el.id === "settings") return closeSettings();
+  if (rosterRow) return focusAgent(rosterRow.dataset.agent, rosterRow);
+  if (el.closest("#settingsBtn") || el.closest("#modeBadge")) return openSettings();
+  if (el.closest("[data-close-settings]")) return closeSettings();
+  if (el.closest("#modeSwitch")) return requestMode(S.mode === "live" ? "sim" : "live");
+  if (el.closest("#cfgSaveAll")) return saveAllSettings();
   const scrBtn = el.closest("[data-screen]");
   if (scrBtn) return openScreen(scrBtn.dataset.screen);
-  if (el.closest("[data-close-screen]") || el.id === "screen") return closeScreen();
-  if (el.classList.contains("cfg-save")) {
-    const row = el.closest("[data-cfg]");
-    const body = { model: row.querySelector(".cfg-model").value, effort: row.querySelector(".cfg-effort").value };
-    const nameIn = row.querySelector(".cfg-name"), nickIn = row.querySelector(".cfg-nick");
-    if (nameIn) { const n = nameIn.value.trim(); if (!n) return toast("กรุณาระบุชื่อก่อนบันทึก", "warn"); body.name = n; }
-    if (nickIn) body.nick = nickIn.value.trim();
-    const dutyBox = $(`#settings [data-cfg-duty="${row.dataset.cfg}"] .cfg-duties`);
-    if (dutyBox) {
-      const duties = dutyBox.value.trim();
-      if (!duties) return toast("กรุณาระบุหน้าที่ก่อนบันทึก", "warn");
-      body.duties = duties;
-    }
-    const tools = row.querySelector(".cfg-tools");
-    if (tools && !tools.disabled) body.toolsEnabled = tools.checked;
-    return act(api(`/api/agents/${row.dataset.cfg}/config`, body), (r) => toast(`บันทึกการตั้งค่า ${r.agent.name} แล้ว`, "ok"));
+  if (el.closest("[data-close-screen]")) return closeScreen();
+  const agentBtn = el.closest("[data-open-agent]");
+  if (agentBtn && !el.closest("button, a") || (agentBtn && agentBtn.tagName === "BUTTON")) return focusAgent(agentBtn.dataset.openAgent, agentBtn.closest("button") || agentBtn);
+  if (el.closest("#drawer .close")) return closeDrawer();
+  const pause = el.closest("[data-pause]");
+  if (pause) {
+    const r = await confirmDialog({ title: `หยุด ${pause.dataset.name} ชั่วคราว?`, body: `<p>${pause.dataset.tasktitle ? `งาน “${esc(pause.dataset.tasktitle)}” ที่กำลังทำจะถูกหยุดและกลับเข้าคิวให้คนอื่นหรือรอจนกว่าจะกลับมาทำงาน` : "จะไม่ได้รับงานใหม่จนกว่าจะกด “ให้กลับมาทำงาน”"}</p>`, buttons: [{ id: "cancel", label: "ไม่หยุด", kind: "" }, { id: "ok", label: "หยุดชั่วคราว", kind: "danger" }], focus: "cancel" });
+    if (r === "ok") act(api(`/api/agents/${pause.dataset.pause}/pause`), () => toast(`หยุด ${pause.dataset.name} ชั่วคราวแล้ว`, "warn"));
+    return;
   }
-  const agentCard = el.closest(".agent-card");
-  if (agentCard) return focusAgent(agentCard.dataset.agent);
-  if (el.closest(".close")) return closeDrawer();
-  if (el.dataset.pause) return act(api(`/api/agents/${el.dataset.pause}/pause`), () => {});
-  if (el.dataset.resume) return act(api(`/api/agents/${el.dataset.resume}/resume`), () => {});
-  if (el.dataset.cancel) return act(api(`/api/tasks/${el.dataset.cancel}/cancel`), () => toast("ยกเลิกงานแล้ว", "warn"));
-  if (el.dataset.retry) return act(api(`/api/tasks/${el.dataset.retry}/retry`), () => toast("สั่งทำใหม่แล้ว"));
-  if (el.dataset.apply || el.dataset.rejectpatch) { // ด่านอนุมัติ patch ของ Developer (ผลลัพธ์มาทาง event task.patch)
-    const id = el.dataset.apply || el.dataset.rejectpatch;
-    const note = el.closest("[data-patch]")?.querySelector(".note")?.value.trim() || "";
-    el.disabled = true;
-    const p = el.dataset.apply ? api(`/api/tasks/${id}/apply`, { note }) : api(`/api/tasks/${id}/reject`, { reason: note });
-    return act(p.finally(() => { el.disabled = false; }), () => {});
+  const resume = el.closest("[data-resume]");
+  if (resume) return act(api(`/api/agents/${resume.dataset.resume}/resume`), () => toast("ให้กลับมาทำงานแล้ว", "ok"));
+  const cancel = el.closest("[data-cancel]");
+  if (cancel) {
+    const r = await confirmDialog({ title: "ยกเลิกงานนี้?", body: `<p>งาน “${esc(cancel.dataset.tasktitle)}”${cancel.dataset.name ? ` ของ ${esc(cancel.dataset.name)}` : ""} จะหยุดทันทีและกลายเป็น “ยกเลิก” — ย้อนกลับไม่ได้ (สั่งทำใหม่ได้ภายหลังด้วยปุ่ม “ทำใหม่”)</p>`, buttons: [{ id: "cancel", label: "เก็บงานไว้", kind: "" }, { id: "ok", label: "ยกเลิกงาน", kind: "danger solid" }], focus: "cancel" });
+    if (r === "ok") act(api(`/api/tasks/${cancel.dataset.cancel}/cancel`), () => toast("ยกเลิกงานแล้ว", "warn"));
+    return;
   }
-  if (el.classList.contains("go")) {
+  const retry = el.closest("[data-retry]");
+  if (retry) return act(api(`/api/tasks/${retry.dataset.retry}/retry`), () => toast("สั่งทำใหม่แล้ว", "ok"));
+  const patchBtn = el.closest("[data-apply], [data-rejectpatch]");
+  if (patchBtn) { // ด่านอนุมัติ patch ของ Developer (ผลลัพธ์มาทาง event task.patch)
+    const id = patchBtn.dataset.apply || patchBtn.dataset.rejectpatch;
+    const note = patchBtn.closest("[data-patch]")?.querySelector(".note")?.value.trim() || "";
+    if (patchBtn.dataset.rejectpatch) { const r = await confirmDialog({ title: "ปฏิเสธ patch นี้?", body: `<p>ไฟล์ในโปรเจกต์จะไม่ถูกแตะ และ patch จะถูกบันทึกว่า “ปฏิเสธแล้ว”${note ? ` พร้อมเหตุผล “${esc(note)}”` : ""}</p>`, buttons: [{ id: "cancel", label: "กลับ", kind: "" }, { id: "ok", label: "ปฏิเสธ patch", kind: "danger" }], focus: "cancel" }); if (r !== "ok") return; }
+    patchBtn.disabled = true;
+    const p = patchBtn.dataset.apply ? api(`/api/tasks/${id}/apply`, { note }) : api(`/api/tasks/${id}/reject`, { reason: note });
+    return act(p.finally(() => { patchBtn.disabled = false; }), () => {});
+  }
+  if (el.closest(".controls .go")) {
     const box = el.closest("[data-handoff]");
     const agentId = box.querySelector(".to").value;
     const reason = box.querySelector(".reason").value.trim();
-    return act(api(`/api/tasks/${box.dataset.handoff}/handoff`, { agentId, reason }), () => {});
+    return act(api(`/api/tasks/${box.dataset.handoff}/handoff`, { agentId, reason }), () => toast(`ส่งต่องานให้ ${agentName(agentId)} แล้ว`, "ok"));
   }
-  const taskEl = el.closest(".task[data-task]");
-  if (taskEl && !el.closest(".controls")) return openDrawer("task", taskEl.dataset.task);
+  const openTask = el.closest("[data-open-task]");
+  if (openTask) return openDrawer("task", openTask.dataset.openTask, openTask);
+  const taskRowEl = el.closest(".task-row[data-task]");
+  if (taskRowEl && !el.closest("button, a, input, select")) return openDrawer("task", taskRowEl.dataset.task, taskRowEl.querySelector(".row-btn"));
+  // คลิกนอก drawer (ไม่ใช่ใน dialog) → ปิด drawer
+  if (S.selected && !el.closest("#drawer") && !el.closest("dialog") && !el.closest("#toasts")) closeDrawer();
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (S.screen) return closeScreen(); closeDrawer(); closeSettings(); } });
-// นาฬิกาบนหัวแดชบอร์ด: เวลาจริงของเครื่องที่เปิดหน้าเว็บ (ชม:นาที:วินาที) + วันที่ไทย (พ.ศ.) อัปเดตทุกวินาที
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !document.querySelector("dialog[open]") && S.selected) { e.preventDefault(); closeDrawer(); }
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && !document.querySelector("dialog[open]")) { e.preventDefault(); $("#goalInput").focus(); }
+});
+// นาฬิกาบนหัวแดชบอร์ด: เวลาจริงของเครื่องที่เปิดหน้าเว็บ + วันที่ไทย (พ.ศ.) อัปเดตทุกวินาที
 function startClock() {
   const el = $("#clock"); if (!el) return;
   const tf = new Intl.DateTimeFormat("th-TH", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   const df = new Intl.DateTimeFormat("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-  const tick = () => { const d = new Date(); el.querySelector("b").textContent = tf.format(d); el.querySelector("small").textContent = df.format(d); };
+  const tick = () => { const d = new Date(); el.querySelector("b").textContent = tf.format(d); el.querySelector("small").textContent = df.format(d); el.dateTime = d.toISOString(); };
   tick(); setInterval(tick, 1000);
 }
+selectTab(store.get("grock.tab", "tasks"));
 initOffice();
 initPortraits();
 startClock();
 connect();
-requestAnimationFrame(frame);
+window.__grock = { S, mark }; // สำหรับดีบักจาก console
