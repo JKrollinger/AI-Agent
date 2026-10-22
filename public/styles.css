@@ -408,7 +408,8 @@ button.kpi:hover { border-color: #c3cad3; }
   .task-row .c-who b { max-width: 100%; }
   .tasks-table .tl-label { display: none; }
   .tasks-table .th-legend { display: none !important; }
-  .tasks-table .th-legend.short { display: inline !important; }
+  .tasks-table .th-legend.short { display: block !important; margin: 0; white-space: normal; line-height: 1.3; }
+  .tasks-table th:nth-child(4) { white-space: normal; vertical-align: top; }
   .job-row td { overflow: visible; }
 }
 .drawer {
