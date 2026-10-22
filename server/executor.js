@@ -363,21 +363,59 @@ export function simPlanTasks(goal, rules = {}, roster = rosterFor()) {
   return tasks;
 }
 
-/** โจทย์/งานที่ต้องการ "ภาพจริง" (โปสเตอร์ แบนเนอร์ ภาพประกอบ ฯลฯ) — ใช้ตัดสินใจเพิ่มงานสร้างภาพในแผนจำลอง และจำลองการใช้ generate_image */
-export const IMAGE_INTENT_RE = /โปสเตอร์|poster|แบนเนอร์|banner|ภาพโฆษณา|ภาพประกอบ|ภาพปก|ภาพสินค้า|รูปโปรโมท|รูปโฆษณา|สร้างภาพ|สร้างรูป|ทำรูป|ออกแบบภาพ|ออกแบบรูป|thumbnail|ธัมบ์เนล|infographic|อินโฟกราฟิก|key visual|artwork|illustration|โลโก้|logo/i;
+/** โจทย์/งานที่ต้องการ "ภาพจริง" (โปสเตอร์ แบนเนอร์ ภาพประกอบ การ์ตูน ฯลฯ) — ใช้ตัดสินใจเพิ่มงานสร้างภาพในแผนจำลอง และจำลองการใช้ generate_image */
+export const IMAGE_INTENT_RE = /โปสเตอร์|poster|แบนเนอร์|banner|ภาพโฆษณา|ภาพประกอบ|ภาพปก|ภาพสินค้า|รูปโปรโมท|รูปโฆษณา|สร้างภาพ|สร้างรูป|ทำรูป|ออกแบบภาพ|ออกแบบรูป|วาดภาพ|วาดรูป|ภาพวาด|การ์ตูน|cartoon|anime|อนิเมะ|มาสคอต|mascot|สติกเกอร์|sticker|วอลเปเปอร์|wallpaper|thumbnail|ธัมบ์เนล|infographic|อินโฟกราฟิก|key visual|artwork|illustration|\bdraw(?:ing)?\b|โลโก้|logo/i;
+/** โจทย์ที่ "ขอภาพอย่างเดียว" — มีเจตนาสร้างภาพ และไม่ขอวิเคราะห์/วางแผน/เขียนโค้ด/รายงาน → แผนจำลองสั้น: นักการตลาดสร้างภาพ 1 งาน + QA */
+const NON_IMAGE_WORK_RE = /วิเคราะห์|วางแผน|แผนการ|แผนงาน|กลยุทธ์|ข้อเสนอ|รายงาน|งบประมาณ|ต้นทุน|คู่แข่ง|วิจัย|ค้นคว้า|ค้นหาข้อมูล|ศึกษา|เปรียบเทียบ|สรุปข้อมูล|บทความ|แคมเปญ|ตัวชี้วัด|โค้ด|เว็บไซต์|แอป|ระบบ|สคริปต์|แดชบอร์ด|ปัญญาประดิษฐ์|เอไอ|\b(?:ai|api|app|code|script|dashboard|website|campaign|strategy|plan|report|analy[sz]e|analysis|research|compare|article|budget)\b/i;
+export const isImageOnlyGoal = (goal) => IMAGE_INTENT_RE.test(String(goal || "")) && !NON_IMAGE_WORK_RE.test(String(goal || ""));
+
+/**
+ * ชนิดภาพที่โจทย์/งานต้องการ → ใช้ตั้งชื่องาน ขนาด สไตล์ ชื่อไฟล์ และ prompt จำลอง (โมเดลจริงในโหมด LIVE เลือกเองจากคำขอ)
+ * ลำดับ: โลโก้ → โปสเตอร์ → แบนเนอร์ → การ์ตูน → ภาพประกอบ (ค่าเริ่มต้น) · "โปสเตอร์/แบนเนอร์" นับเป็นโปสเตอร์
+ */
+export const IMAGE_KINDS = {
+  logo: { th: "โลโก้", size: "square", style: "flat vector", file: "logo-main", use: "แนวคิดโลโก้ (ให้นักออกแบบเก็บงานเป็นเวกเตอร์ก่อนใช้จริง)",
+    prompt: (x) => `minimal vector logo concept for: ${x} — simple geometric mark, 2–3 flat colors, works in one color, centered on a plain background` },
+  poster: { th: "โปสเตอร์", size: "portrait", style: "digital-art", file: "poster-main", use: "โปสเตอร์หลักสำหรับโพสต์ขาย",
+    prompt: (x) => `promotional poster for: ${x} — bold headline, product hero area (seller's own product photo), price tag, clear call-to-action button, clean modern layout, vibrant colors` },
+  banner: { th: "แบนเนอร์", size: "wide", style: "digital-art", file: "banner-main", use: "แบนเนอร์เว็บ/โซเชียล",
+    prompt: (x) => `wide web banner for: ${x} — short headline on the left, hero visual on the right, generous empty space for text overlay, cohesive brand colors` },
+  cartoon: { th: "การ์ตูน", size: "square", style: "cartoon", file: "cartoon-main", use: "ภาพการ์ตูนสำหรับโพสต์/สื่อ",
+    prompt: (x) => `cute cartoon illustration of: ${x} — bold clean outlines, flat cel shading, bright friendly colors, expressive pose, simple background` },
+  illustration: { th: "ประกอบ", size: "landscape", style: "digital-art", file: "illustration-main", use: "ภาพประกอบบทความ/โพสต์",
+    prompt: (x) => `digital illustration of: ${x} — clear focal subject, cohesive color palette, soft lighting, uncluttered background` },
+};
+export function imageKindOf(text) {
+  const t = String(text || "");
+  if (/โลโก้|logo/i.test(t)) return "logo";
+  if (/โปสเตอร์|poster|ใบปลิว|flyer|ภาพโฆษณา|รูปโฆษณา|รูปโปรโมท/i.test(t)) return "poster";
+  if (/แบนเนอร์|banner|ภาพปก|ปกเพจ|cover|thumbnail|ธัมบ์เนล/i.test(t)) return "banner";
+  if (/การ์ตูน|cartoon|anime|อนิเมะ|มาสคอต|mascot|ตัวละคร|character|สติกเกอร์|sticker|chibi|ชิบิ|วาดภาพ|วาดรูป|ภาพวาด|\bdraw/i.test(t)) return "cartoon";
+  return "illustration";
+}
+/** ตัวละคร/แบรนด์ที่มีลิขสิทธิ์ที่พบบ่อยในคำขอ — prompt จำลองจะขอ "ตัวละครออกแบบใหม่" แทน (เหมือนที่โมเดลจริง + ผู้ให้บริการภาพทำ) */
+const FRANCHISE_RE = /pok[eé]mon|โป(?:ร)?เก(?:ม|่ม)่?อน|pikachu|ปิกาจู|doraemon|โดราเอมอน|disney|ดิสนีย์|mickey|มิกกี้|marvel|มาร์เวล|spider-?man|สไปเดอร์แมน|hello\s*kitty|คิตตี้|sanrio|ซานริโอ|naruto|นารูโตะ|one\s*piece|วันพีซ|mario|มาริโอ|minecraft|มายคราฟ|demon\s*slayer|ดาบพิฆาตอสูร|dragon\s*ball|ดราก้อนบอล|ultraman|อุลตร้าแมน|line\s*friends|brown\s*&?\s*cony/i;
 
 function simGenericTasks(goal, s) {
   const wantsCode = /โค้ด|code|แอป|app|เว็บ|web|ระบบ|api|สคริปต์|script|โปรแกรม|bot|บอท|dashboard|แดชบอร์ด|automation|อัตโนมัติ/i.test(goal);
   const wantsAI = /\bai\b|เอไอ|ปัญญาประดิษฐ์|llm|chatbot|แชตบอท|แชทบอท|automation|อัตโนมัติ|model|โมเดล|agent|เอเจนต์/i.test(goal);
   const wantsImage = IMAGE_INTENT_RE.test(goal);
+  if (wantsImage && isImageOnlyGoal(goal)) { // ขอภาพอย่างเดียว → นักการตลาดสร้างภาพ 1 งาน แล้ว QA ตรวจ (ไม่ต้องวิจัย/การเงิน/ข้อเสนอผู้บริหาร)
+    const k = IMAGE_KINDS[imageKindOf(goal)];
+    return [
+      { title: `สร้างภาพ${k.th}: ${s}`, role: "marketer", dependsOn: [], description: `สร้างภาพ${k.th} 1 ภาพตามคำขอ "${goal}" ด้วยเครื่องมือสร้างภาพ: เขียน prompt ภาษาอังกฤษให้ละเอียด (องค์ประกอบ สไตล์ โทนสี ขนาด) แล้วอธิบายสั้น ๆ ว่าภาพมีอะไรและนำไปใช้อย่างไร — ถ้าคำขอระบุตัวละคร/แบรนด์ที่มีลิขสิทธิ์ ให้ออกแบบตัวละครใหม่ในสไตล์ใกล้เคียงแทนและบอกผู้ใช้ตรง ๆ` },
+      { title: `ตรวจคุณภาพภาพ${k.th}: ${s}`, role: "reviewer", dependsOn: [0], reviewOf: 0, description: `ตรวจว่าภาพตรงคำขอ องค์ประกอบครบ ขนาดเหมาะกับการใช้งาน และไม่ละเมิดลิขสิทธิ์/เครื่องหมายการค้าของผู้อื่น` },
+    ];
+  }
   const tasks = [
     { ...SIM_ROLE_TASK.researcher(goal, s), role: "researcher", dependsOn: [] },
     { title: `วิเคราะห์ตลาดและคู่แข่ง`, role: "marketer", dependsOn: [], description: `สำรวจกลุ่มเป้าหมาย คู่แข่ง จุดขาย และแนวทางสื่อสารที่เกี่ยวกับ "${goal}"` },
     { title: `วิเคราะห์การเงินและกลยุทธ์`, role: "finance", dependsOn: [0, 1], description: `นำข้อมูลวิจัยและการตลาดมาวิเคราะห์ต้นทุน ผลตอบแทน ความเสี่ยง และเปรียบเทียบทางเลือก` },
   ];
   let last = 2;
-  if (wantsImage) { // งานสร้างภาพจริง (marketer ใช้เครื่องมือ generate_image ในงานนี้ — ชื่องานต้องเข้า IMAGE_INTENT_RE)
-    tasks.push({ title: `สร้างภาพโปสเตอร์/แบนเนอร์: ${s}`, role: "marketer", dependsOn: [1], description: `ออกแบบและสร้างภาพจริงสำหรับ "${goal}" ด้วยเครื่องมือสร้างภาพ: ข้อความหลัก ราคา/โปรโมชัน CTA ขนาดตามแพลตฟอร์ม พร้อมคำอธิบายการใช้งานแต่ละภาพ และข้อควรระวังเรื่องลิขสิทธิ์/เครื่องหมายการค้า` });
+  if (wantsImage) { // งานสร้างภาพจริง (marketer ใช้เครื่องมือ generate_image ในงานนี้ — ชื่องานต้องเข้า IMAGE_INTENT_RE: "สร้างภาพ…" ผ่านเสมอ)
+    const k = IMAGE_KINDS[imageKindOf(goal)];
+    tasks.push({ title: `สร้างภาพ${k.th}: ${s}`, role: "marketer", dependsOn: [1], description: `ออกแบบและสร้างภาพ${k.th}จริงสำหรับ "${goal}" ด้วยเครื่องมือสร้างภาพ ให้สอดคล้องกับผลวิเคราะห์ตลาด${k === IMAGE_KINDS.poster || k === IMAGE_KINDS.banner ? ": ข้อความหลัก ราคา/โปรโมชัน CTA ขนาดตามแพลตฟอร์ม" : ""} พร้อมคำอธิบายการใช้งานแต่ละภาพ และข้อควรระวังเรื่องลิขสิทธิ์/เครื่องหมายการค้า` });
     last = tasks.length - 1;
   }
   if (wantsAI) {
@@ -502,11 +540,19 @@ const SIM_PHASES_BY_JOB = {
 // การจำลองการใช้เครื่องมือ (โหมด sim) เพื่อให้ dashboard แสดงไอคอนได้โดยไม่ต้องมี API key
 // after = index ของเฟสใน SIM_PHASES ที่ทำเสร็จก่อนจะใช้เครื่องมือ, chance = โอกาสที่จะเกิดในงานนั้น
 // run (ไม่บังคับ) = ทำงานจริงแทนการจำลองผล เช่น generate_image สร้าง PNG placeholder ลง files/ จริง ๆ → { text, ok, file }
-/** prompt ภาพที่กัปตันจำลองเขียนให้ (อังกฤษ เหมือนที่โมเดลจริงจะเขียน) */
-function simImagePrompt(goal, task) {
-  const t = `${task.title} ${goal}`;
-  const kind = /โลโก้|logo/i.test(t) ? "logo concept" : /แบนเนอร์|banner/i.test(t) && !/โปสเตอร์|poster/i.test(t) ? "web banner" : "promotional poster"; // "โปสเตอร์/แบนเนอร์" → โปสเตอร์
-  return `${kind} for: ${String(goal).slice(0, 160)} — bold headline, product hero area (seller's own product photo), price tag, clear call-to-action button, clean modern layout, vibrant colors, no third-party logos or characters`;
+/**
+ * prompt ภาพที่นักการตลาดจำลองเขียน (อังกฤษ เหมือนที่โมเดลจริงจะเขียน) แยกตามชนิดภาพของงาน → { prompt, kind, size, style, filename }
+ * คำขอที่อ้างตัวละคร/แบรนด์ที่มีลิขสิทธิ์ → ขอ "ตัวละครออกแบบใหม่ในสไตล์ใกล้เคียง" แทน (คำแนะนำเครื่องมือห้ามใส่ IP ของผู้อื่น และผู้ให้บริการภาพมักปฏิเสธ)
+ */
+export function simImagePrompt(goal, task) {
+  const kindId = imageKindOf(`${task?.title || ""} ${goal}`);
+  const k = IMAGE_KINDS[kindId];
+  const subject = String(goal || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const ip = FRANCHISE_RE.test(`${goal} ${task?.title || ""}`);
+  const guard = ip
+    ? "ORIGINAL character design in a similar cute style — not an existing copyrighted or trademarked character, no franchise names or logos"
+    : "no third-party logos or characters";
+  return { prompt: `${k.prompt(subject)}, ${guard}`, kind: kindId, size: k.size, style: k.style, filename: k.file };
 }
 function simToolPhases(role, context, agent, task = null) {
   if (agent?.toolsEnabled === false) return []; // เคารพ TOOLS_ENABLED=0 และการปิดต่อคน
@@ -516,12 +562,12 @@ function simToolPhases(role, context, agent, task = null) {
   if (toolsFor(role).length) out.push(...(serverToolPhases(role, context)[role] || []).filter((t) => allowed(t.tool) && Math.random() < t.chance));
   // เครื่องมือสร้างภาพ: เฉพาะตำแหน่งที่เปิดไว้ (IMAGE_TOOL_ROLES / project.json) และงานที่ต้องการภาพจริง (ชื่องานเข้า IMAGE_INTENT_RE) — สร้าง 1 ภาพเสมอ (ไม่สุ่ม) ให้ e2e ตรวจได้
   if (task && imageToolAllowed(role, context.project?.pack || null, allow) && IMAGE_INTENT_RE.test(String(task.title || ""))) {
+    const spec = simImagePrompt(context.goal, task); // ชนิดภาพ → ขนาด/สไตล์/ชื่อไฟล์ (การ์ตูน = จัตุรัส, โปสเตอร์ = แนวตั้ง, แบนเนอร์ = กว้าง, โลโก้ = จัตุรัส)
     out.push({
       after: 1, tool: IMAGE_TOOL_NAME, chance: 1,
-      summary: () => simImagePrompt(context.goal, task),
+      summary: () => spec.prompt,
       run: async (prompt, { signal, imageTool }) => {
-        const banner = /แบนเนอร์|banner/i.test(task.title) && !/โปสเตอร์|poster/i.test(task.title); // "โปสเตอร์/แบนเนอร์" → โปสเตอร์แนวตั้งเป็นหลัก
-        const r = await imageTool.def.run({ prompt, size: banner ? "wide" : "portrait", style: "digital-art", filename: banner ? "banner-main" : "poster-main" }, { signal });
+        const r = await imageTool.def.run({ prompt, size: spec.size, style: spec.style, filename: spec.filename }, { signal });
         return { text: r.summary || shorten(String(r.content || ""), 80), ok: !r.is_error, file: r.data?.file || null };
       },
     });
@@ -788,6 +834,22 @@ function simOutput(agent, task, context) {
 2. ตั้ง dashboard ติดตามตัวชี้วัดตั้งแต่วันแรก
 3. ทบทวนผลทุก 2 สัปดาห์และตัดสินใจขยาย/หยุด`;
     case "marketer":
+      if (/^สร้างภาพ/.test(String(task.title || ""))) { // งานสร้างภาพ → สรุปภาพที่ทำ (ไฟล์ต่อท้ายใน simRun) ไม่ใช่แผนการตลาด
+        const spec = simImagePrompt(g, task);
+        const k = IMAGE_KINDS[spec.kind];
+        return `# ภาพ${k.th}: ${g}
+
+## สิ่งที่ทำ
+สร้างภาพ${k.th} 1 ภาพด้วยเครื่องมือสร้างภาพ ขนาด ${spec.size} สไตล์ ${spec.style}
+
+## แนวคิดภาพ
+- องค์ประกอบหลักตามคำขอ "${g}"
+- ${spec.kind === "poster" ? "หัวข้อใหญ่ พื้นที่ภาพสินค้า ป้ายราคา และปุ่มชวนซื้อ" : spec.kind === "banner" ? "หัวข้อสั้นด้านซ้าย ภาพเด่นด้านขวา เว้นที่ว่างสำหรับข้อความ" : spec.kind === "logo" ? "สัญลักษณ์เรียบง่าย 2–3 สี ใช้สีเดียวได้" : spec.kind === "cartoon" ? "เส้นขอบชัด ลงสีแบน สีสดใส ท่าทางมีชีวิตชีวา พื้นหลังเรียบ" : "จุดสนใจชัด โทนสีกลมกลืน พื้นหลังไม่รก"}
+- prompt ภาษาอังกฤษที่ส่งให้เครื่องมืออยู่ใต้ภาพ
+
+## นำไปใช้
+${k.use} — ปรับขนาด/ครอปตามแพลตฟอร์มที่จะโพสต์ได้`;
+      }
       return `# แผนการตลาด: ${g}
 
 ## บทสรุปผู้บริหาร
@@ -956,8 +1018,10 @@ async function simRun({ agent, task, context, signal, onProgress, grant = null }
   }
   // ภาพที่สร้างในงานนี้ → ต่อท้ายผลงาน (พาธสัมพัทธ์กับโฟลเดอร์ผลงาน เหมือนที่โมเดลจริงจะอ้างถึง)
   const madeFiles = imageTool?.files || [];
+  const useOf = (f) => (Object.values(IMAGE_KINDS).find((k) => String(f.name || "").startsWith(k.file)) || IMAGE_KINDS.illustration).use;
+  const ipNote = FRANCHISE_RE.test(`${context.goal} ${task.title}`) ? "คำขออ้างถึงตัวละคร/แบรนด์ที่มีลิขสิทธิ์ จึงออกแบบตัวละครใหม่ในสไตล์ใกล้เคียงแทน (ผู้ให้บริการภาพจริงมักปฏิเสธการวาดตัวละครของผู้อื่น) · " : "";
   const finalOutput = madeFiles.length
-    ? `${finalText}\n\n## ภาพที่สร้าง\n${madeFiles.map((f) => `![${f.name}](${f.path})\n- \`${f.path}\` ${f.width}×${f.height} — ใช้เป็น${/banner/.test(f.name) ? "แบนเนอร์เว็บ/โซเชียล" : "โปสเตอร์หลักสำหรับโพสต์ขาย"} (prompt: ${shorten(f.prompt, 120)})`).join("\n")}\n\n> ภาพนี้เป็น placeholder จากโหมดจำลอง — เมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE จะได้ภาพจริง · ห้ามใช้โลโก้/ตัวละครที่มีลิขสิทธิ์ (เช่น Pokémon) ให้ใช้ภาพสินค้าของผู้ขายเอง`
+    ? `${finalText}\n\n## ภาพที่สร้าง\n${madeFiles.map((f) => `![${f.name}](${f.path})\n- \`${f.path}\` ${f.width}×${f.height} — ใช้เป็น${useOf(f)} (prompt: ${shorten(f.prompt, 140)})`).join("\n")}\n\n> ${ipNote}ภาพนี้เป็น placeholder จากโหมดจำลอง — เมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE จะได้ภาพจริง`
     : finalText;
   const cacheRead = context.project ? Math.round(((context.project.data?.length || 0) / 3) * 0.8) : 0; // สมมติว่า 80% ของบล็อกข้อมูลโปรเจกต์อ่านจากแคช
   const usage = {

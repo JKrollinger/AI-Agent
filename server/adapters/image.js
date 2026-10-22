@@ -144,7 +144,8 @@ export function sniffImage(buf) {
 }
 
 // ---------------------------------------------------------------------------
-// placeholder: พื้นสีไล่เฉด (สีจาก hash ของ prompt) + ข้อความ prompt ด้วยฟอนต์บิตแมป 5×7 (อักขระที่ไม่ใช่ ASCII เช่น ไทย แสดงเป็นบล็อก)
+// placeholder: พื้นสีไล่เฉด (สีจาก hash ของ prompt) + ข้อความ prompt ด้วยฟอนต์บิตแมป 5×7
+// ฟอนต์มีเฉพาะ ASCII: ข้อความไทยแต่ละช่วงแสดงเป็น [TH] (prompt เต็มอยู่บนแดชบอร์ด) อักษรละตินที่มีวรรณยุกต์ถูกถอดเป็นตัวธรรมดา ไม่วาดเป็นกล่อง
 // ---------------------------------------------------------------------------
 const FONT = {
   A: "01110 10001 10001 11111 10001 10001 10001", B: "11110 10001 10001 11110 10001 10001 11110", C: "01111 10000 10000 10000 10000 10000 01111", D: "11110 10001 10001 10001 10001 10001 11110",
@@ -162,9 +163,22 @@ const FONT = {
   _: "00000 00000 00000 00000 00000 00000 11111", "/": "00001 00010 00010 00100 01000 01000 10000", "(": "00100 01000 01000 01000 01000 01000 00100", ")": "00100 00010 00010 00010 00010 00010 00100",
   "'": "01100 00100 01000 00000 00000 00000 00000", '"': "01010 01010 00000 00000 00000 00000 00000", "&": "01100 10010 10100 01000 10101 10010 01101", "+": "00000 00100 00100 11111 00100 00100 00000",
   "#": "01010 01010 11111 01010 11111 01010 01010", "%": "11001 11001 00010 00100 01000 10011 10011", "*": "00000 01010 00100 11111 00100 01010 00000", "=": "00000 00000 11111 00000 11111 00000 00000",
-  "█": "01110 01110 01110 01110 01110 01110 00000", // บล็อกแทนอักขระที่ไม่มีในฟอนต์ (ไทย ฯลฯ)
+  "[": "01110 01000 01000 01000 01000 01000 01110", "]": "01110 00010 00010 00010 00010 00010 01110", "<": "00010 00100 01000 10000 01000 00100 00010", ">": "01000 00100 00010 00001 00010 00100 01000",
+  "@": "01110 10001 10111 10101 10111 10000 01111", $: "00100 01111 10100 01110 00101 11110 00100", "|": "00100 00100 00100 00100 00100 00100 00100", "~": "00000 00000 01000 10101 00010 00000 00000",
 };
-const glyphOf = (ch) => FONT[ch] || FONT[ch.toUpperCase()] || (ch.charCodeAt(0) > 126 ? FONT["█"] : FONT["?"]);
+const glyphOf = (ch) => FONT[ch] || FONT[ch.toUpperCase()] || FONT["?"];
+const TYPO_MAP = { "—": "-", "–": "-", "‒": "-", "―": "-", "‘": "'", "’": "'", "‚": ",", "“": '"', "”": '"', "„": '"', "…": "...", "•": "*", "·": "-", "×": "x", "÷": "/", "€": "EUR", "£": "GBP", "¥": "JPY", "฿": "THB", "°": "o", "→": "->", "←": "<-", " ": " " };
+/**
+ * ข้อความ → ข้อความที่ฟอนต์บิตแมปวาดได้ (ASCII): เครื่องหมายพิมพ์ → ASCII, อักษรละตินมีวรรณยุกต์ → ตัวธรรมดา (é → e),
+ * ข้อความไทยแต่ละช่วง (รวมเว้นวรรคระหว่างคำไทย) → [TH], อักขระอื่นที่วาดไม่ได้ → ตัดทิ้ง · คืน { text, thai }
+ */
+export function displayText(str) {
+  let s = String(str ?? "").replace(/[‐-―‘-„…•·×÷€£¥฿°←→ ]/g, (c) => TYPO_MAP[c] ?? "");
+  let thai = false;
+  s = s.replace(/[฀-๿]+(?:\s+[฀-๿]+)*/g, () => { thai = true; return "[TH]"; });
+  s = s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e]/g, "");
+  return { text: s.replace(/\s+/g, " ").trim(), thai };
+}
 
 function hslToRgb(h, s, l) {
   const k = (n) => (n + h / 30) % 12;
@@ -181,7 +195,7 @@ class Canvas {
   /** วาดข้อความด้วยฟอนต์ 5×7 ขยาย scale เท่า → คืนความกว้างที่ใช้ (พิกเซล) */
   text(x, y, str, color, scale = 2) {
     let cx = x;
-    for (const ch of String(str)) {
+    for (const ch of String(str).replace(/…/g, "...")) { // wrapText ใส่ … ตอนตัดบรรทัด → วาดเป็นจุดสามจุด
       const rows = glyphOf(ch).split(" ");
       for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (rows[r][c] === "1") this.fillRect(cx + c * scale, y + r * scale, scale, scale, color);
       cx += 6 * scale;
@@ -228,11 +242,15 @@ export function placeholderPng(prompt, size = "square", { label = "SIM PLACEHOLD
   cv.fillRect(pad, pad, frame, height - 2 * pad, accent); cv.fillRect(width - pad - frame, pad, frame, height - 2 * pad, accent);
   const sTitle = Math.max(2, Math.round(width / 220)), sBody = Math.max(2, Math.round(width / 330)), sFoot = Math.max(1, Math.round(width / 520));
   let y = pad * 2;
-  cv.text(pad * 2, y, label.toUpperCase(), accent, sTitle); y += 7 * sTitle + sTitle * 4;
+  cv.text(pad * 2, y, displayText(label).text.toUpperCase(), accent, sTitle); y += 7 * sTitle + sTitle * 4;
+  const shown = displayText(prompt);
+  if (shown.thai) { // บอกว่า [TH] คืออะไร (ฟอนต์ไม่มีอักษรไทย)
+    cv.text(pad * 2, y, "[TH] = THAI TEXT - FULL PROMPT ON DASHBOARD", soft, sFoot); y += 7 * sFoot + sFoot * 6;
+  }
   const maxChars = Math.max(8, Math.floor((width - pad * 4) / (6 * sBody)));
   const maxLines = Math.max(1, Math.floor((height - y - pad * 4 - 7 * sFoot * 3) / (7 * sBody + sBody * 2)));
-  for (const line of wrapText(prompt, maxChars, Math.min(maxLines, 14))) { cv.text(pad * 2, y, line, ink, sBody); y += 7 * sBody + sBody * 2; }
-  const footer = `${width}x${height}${style ? ` / ${style}` : ""}`;
+  for (const line of wrapText(shown.text, maxChars, Math.min(maxLines, 14))) { cv.text(pad * 2, y, line, ink, sBody); y += 7 * sBody + sBody * 2; }
+  const footer = displayText(`${width}x${height}${style ? ` / ${style}` : ""}`).text;
   const fw = footer.length * 6 * sFoot;
   cv.text(width - pad * 2 - fw, height - pad * 2 - 7 * sFoot, footer, soft, sFoot);
   return { buffer: encodePng(width, height, cv.px), width, height, mime: "image/png", ext: "png" };

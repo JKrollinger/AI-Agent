@@ -69,22 +69,40 @@ try {
   const jobA = (await post("/api/jobs", { goal: GOAL, project: "imga" })).body.job;
   const jobB = (await post("/api/jobs", { goal: GOAL, project: "imgb" })).body.job;
   const jobN = (await post("/api/jobs", { goal: "วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้าภายใน 90 วัน" })).body.job;
-  assert.ok(jobW?.id && jobA?.id && jobB?.id && jobN?.id);
+  const jobC = (await post("/api/jobs", { goal: "สร้างภาพการ์ตูน โปรเกมอนหนึ่งภาพ" })).body.job; // คำขอภาพอย่างเดียว → แผนสั้น + ภาพการ์ตูนจัตุรัส
+  assert.ok(jobW?.id && jobA?.id && jobB?.id && jobN?.id && jobC?.id);
   const planned = await waitFor((e) => e.type === "job.planned" && e.data.job.id === jobW.id, 60_000);
   assert.ok(planned, "โจทย์ workspace ต้องถูกวางแผน");
   const planTitles = events.filter((e) => e.type === "task.created" && e.data.task.jobId === jobW.id).map((e) => e.data.task.title);
   assert.ok(planTitles.some((t) => /สร้างภาพโปสเตอร์/.test(t)), "แผนจำลองต้องมีงานสร้างภาพ: " + planTitles.join(" | "));
-  for (const j of [jobW, jobA, jobB, jobN]) {
+  for (const j of [jobW, jobA, jobB, jobN, jobC]) {
     const end = await waitFor((e) => ["job.completed", "job.failed"].includes(e.type) && e.data.job.id === j.id);
     assert.ok(end, `โจทย์ ${j.id} ต้องจบ`);
     assert.equal(end.type, "job.completed", `โจทย์ ${j.goal} ต้องสำเร็จ: ${end.data.job.error || ""}`);
   }
-  console.log("✅ โจทย์ 4 รายการจบครบในโหมด sim");
+  console.log("✅ โจทย์ 5 รายการจบครบในโหมด sim");
+
+  // ---------- คำขอภาพอย่างเดียว (การ์ตูน + ชื่อแฟรนไชส์) → นักการตลาด + QA, ภาพจัตุรัส cartoon-main, prompt ไม่มีป้ายราคา และขอตัวละครออกแบบใหม่ ----------
+  {
+    const dC = (await json(`/api/jobs/${jobC.id}`)).body;
+    assert.deepEqual(dC.tasks.map((t) => t.role), ["marketer", "reviewer"], "แผนสั้น: " + dC.tasks.map((t) => t.title).join(" | "));
+    assert.match(dC.tasks[0].title, /^สร้างภาพการ์ตูน:/);
+    // QA ตรวจงานภาพโดยตรง → คะแนนจำลองต่ำจะสั่งทำใหม่และได้ไฟล์ -2 → ใช้ภาพล่าสุดของงาน (ที่ผลงานฉบับสุดท้ายอ้างถึง) และภาพเก่ายังอยู่ใน job.deliverables
+    const fc = dC.tasks[0].deliverables?.at(-1);
+    assert.ok(fc && dC.job.deliverables.some((x) => x.path === fc.path), "ภาพล่าสุดของงานต้องอยู่ใน job.deliverables");
+    assert.ok(fc, "ต้องมีภาพ"); assert.match(fc.path, /^files\/cartoon-main(-\d+)?\.png$/); assert.equal(fc.width, 1024); assert.equal(fc.height, 1024); assert.equal(fc.style, "cartoon");
+    assert.match(fc.prompt, /^cute cartoon illustration of:/); assert.ok(!/price tag/i.test(fc.prompt)); assert.match(fc.prompt, /ORIGINAL character design/);
+    assert.match(dC.tasks[0].output, /^# ภาพการ์ตูน:/); assert.ok(dC.tasks[0].output.includes(fc.path)); assert.match(dC.tasks[0].output, /ออกแบบตัวละครใหม่/);
+    assert.ok(dC.job.result.includes(fc.path));
+    console.log("✅ คำขอภาพการ์ตูนอย่างเดียว: แผน 2 งาน (นักการตลาด + QA), ภาพ 1024×1024 cartoon-main, prompt การ์ตูน + ตัวละครออกแบบใหม่, ผลงานอ้างถึงไฟล์");
+  }
 
   // ---------- workspace: ไฟล์ใน data/out/<jobId>/files + manifest + API + event ----------
   const dW = (await json(`/api/jobs/${jobW.id}`)).body;
   assert.ok(dW.job.deliverables?.length >= 1, "job.deliverables ต้องมีภาพ");
-  const f = dW.job.deliverables[0];
+  const imgTask = dW.tasks.find((t) => t.deliverables?.length);
+  const f = imgTask?.deliverables.at(-1); // ภาพล่าสุดของงาน (QA ส่งกลับแก้ → ทำใหม่ได้ไฟล์ -2 ผลงานฉบับสุดท้ายอ้างถึงไฟล์ล่าสุด)
+  assert.ok(f && dW.job.deliverables.some((x) => x.path === f.path));
   assert.match(f.path, /^files\/[a-z0-9_-]+\.png$/); assert.equal(f.kind, "image"); assert.equal(f.placeholder, true); assert.equal(f.width, 1024); assert.equal(f.height, 1536);
   assert.equal(f.url, `/api/jobs/${jobW.id}/files/${f.path}`); assert.ok(f.prompt.length > 20); assert.equal(f.costUsd, 0);
   const absW = path.join(DATA, "out", jobW.id, ...f.path.split("/"));
@@ -92,13 +110,12 @@ try {
   assert.ok(fs.readFileSync(absW).subarray(0, 8).equals(PNG_SIG));
   const manifest = JSON.parse(fs.readFileSync(path.join(DATA, "out", jobW.id, "manifest.json"), "utf8"));
   assert.equal(manifest.jobId, jobW.id); assert.ok(manifest.files.some((x) => x.path === f.path && x.sha256 && x.taskId === f.taskId));
-  const imgTask = dW.tasks.find((t) => t.deliverables?.length);
   assert.ok(imgTask && imgTask.role === "marketer" && /สร้างภาพ/.test(imgTask.title), "งานที่สร้างภาพต้องเป็นงานสร้างภาพของนักการตลาด");
   assert.ok(imgTask.toolCalls >= 1); assert.ok(imgTask.history.some((h) => h.type === "file" && h.note.includes(f.path)), "audit ใน task.history");
   assert.ok(imgTask.output.includes(f.path), "ผลงานของงานต้องอ้างถึงไฟล์");
   assert.ok(dW.job.result.includes(f.path), "ผลสรุปของโจทย์ต้องอ้างถึงไฟล์ (กัปตันรวมผลงาน)");
   assert.ok(imgTask.usage.inputTokens > 0);
-  const prog = events.find((e) => e.type === "task.progress" && e.data.taskId === imgTask.id && e.data.tool === "generate_image" && e.data.toolStep === "result" && e.data.toolFile);
+  const prog = events.find((e) => e.type === "task.progress" && e.data.taskId === imgTask.id && e.data.tool === "generate_image" && e.data.toolStep === "result" && e.data.toolFile?.path === f.path); // ทำใหม่หลัง QA = event ต่อไฟล์
   assert.ok(prog, "task.progress ขั้น result ต้องพก toolFile"); assert.equal(prog.data.toolFile.path, f.path); assert.equal(prog.data.toolOk, true);
   assert.ok(events.some((e) => e.type === "task.progress" && e.data.taskId === imgTask.id && e.data.tool === "generate_image" && e.data.toolStep === "start"));
   assert.ok(events.some((e) => e.type === "task.progress" && e.data.taskId === imgTask.id && e.data.toolStep === "input" && /poster/i.test(e.data.toolInput || "")));

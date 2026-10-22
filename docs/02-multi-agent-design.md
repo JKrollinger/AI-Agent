@@ -185,7 +185,7 @@ server tools ให้ผลเป็นข้อความเท่านั�
 | จำกัดจำนวน | `IMAGE_MAX_PER_TASK` (4) ต่องาน — เกินแล้ว handler ตอบ `is_error` และลง audit |
 | audit | ทุกครั้งที่เรียก (สำเร็จ/ล้ม/ถูกปฏิเสธ) ลง `task.history` (`type: "file"`/`"note"`) + log 🎨 + `manifest.json` (sha256, prompt, provider, ราคา, เวลา) + `job.json` (`deliverables[]`) |
 | dashboard | event `task.progress` ขั้น `result` พก `toolFile` → ไอคอน 🎨 "กำลังสร้างภาพ" เหมือนเครื่องมืออื่น, thumbnail ในหน้าจอการทำงาน (dashboard + office3d), แท็บผลงาน/drawer แสดงภาพ + ปุ่มเปิด/ดาวน์โหลดผ่าน `GET /api/jobs/:id/files/<path>` (ผ่านล็อกอิน, เสิร์ฟเฉพาะใต้โฟลเดอร์ผลงานของโจทย์) |
-| โหมด sim | `simToolPhases` เพิ่มเฟส `generate_image` เมื่อชื่องานเข้า `IMAGE_INTENT_RE` (โปสเตอร์/แบนเนอร์/ภาพ…) และแผนจำลองเพิ่มงาน "สร้างภาพโปสเตอร์/แบนเนอร์" ให้นักการตลาด — ได้ไฟล์ placeholder จริงใน `files/` จึงทดสอบ flow ครบโดยไม่เสียเงิน |
+| โหมด sim | `simToolPhases` เพิ่มเฟส `generate_image` เมื่อชื่องานเข้า `IMAGE_INTENT_RE` (โปสเตอร์/แบนเนอร์/การ์ตูน/วาดภาพ/โลโก้…) — **คำขอภาพอย่างเดียว** (`isImageOnlyGoal`: ไม่มีคำว่าวิเคราะห์/แผน/รายงาน/โค้ด ฯลฯ) ได้แผนสั้น "สร้างภาพ<ชนิด>" ของนักการตลาด + QA, คำขอผสมได้แผนเต็มพร้อมงานภาพ · ชนิดภาพ (`imageKindOf`: โลโก้ → โปสเตอร์ → แบนเนอร์ → การ์ตูน → ภาพประกอบ) กำหนด prompt จำลอง ขนาด สไตล์ และชื่อไฟล์ (`IMAGE_KINDS`) · คำขอที่อ้างตัวละคร/แบรนด์ที่มีลิขสิทธิ์ → prompt ขอ "ตัวละครออกแบบใหม่ในสไตล์ใกล้เคียง" · ภาพ placeholder แสดงข้อความไทยเป็น `[TH]` (ฟอนต์บิตแมปมีแค่ ASCII) — ได้ไฟล์จริงใน `files/` จึงทดสอบ flow ครบโดยไม่เสียเงิน |
 
 ทดสอบ: `node tools/tests/run.mjs llm` (tool-use loop กับ API จำลอง SSE), `run.mjs image` (adapter กับ fake server ของผู้ให้บริการ + PNG encoder + สิทธิ์), `run.mjs e2e-image` (โจทย์โปสเตอร์ในโหมด sim → ไฟล์ .png)
 

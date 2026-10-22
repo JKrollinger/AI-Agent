@@ -312,9 +312,53 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.equal(A.imageToolAllowed("marketer", pk2), false); assert.equal(A.imageToolAllowed("engineer", pk2), true, "ตำแหน่งที่ไม่ได้ตั้ง allowlist ใช้ค่ากลาง");
   const pk3 = write({ tools: "nope" });
   assert.equal(pk3.config.tools.image, true); assert.ok(pk3.warnings.some((w) => /tools ต้องเป็น object/.test(w)));
-  assert.equal(JSON.stringify(E.simPlanTasks("ช่วยสร้างรูปโปสเตอร์ขายการ์ด")).includes("สร้างภาพโปสเตอร์/แบนเนอร์"), true, "แผนจำลองเพิ่มงานสร้างภาพเมื่อโจทย์ต้องการภาพ");
-  assert.equal(JSON.stringify(E.simPlanTasks("วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้า")).includes("สร้างภาพโปสเตอร์"), false);
+  assert.equal(JSON.stringify(E.simPlanTasks("ช่วยสร้างรูปโปสเตอร์ขายการ์ด")).includes("สร้างภาพโปสเตอร์"), true, "แผนจำลองเพิ่มงานสร้างภาพเมื่อโจทย์ต้องการภาพ");
+  assert.equal(JSON.stringify(E.simPlanTasks("วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้า")).includes("สร้างภาพ"), false);
   console.log("✅ สิทธิ์: IMAGE_TOOL_ROLES / IMAGE_TOOL=0 / ปิดต่อคน / project.json tools.image + roles.<role>.tools (allowlist ตัด server tools ด้วย) / แผนจำลองเพิ่มงานภาพ");
+}
+
+// ---------- 9) โหมด SIM: คำขอภาพอย่างเดียว → แผนสั้น, ชนิดภาพ → prompt/ขนาด/ไฟล์, ลิขสิทธิ์, ภาพจำลองไม่มีกล่อง ▮ ----------
+{
+  // แผนสั้น: นักการตลาดสร้างภาพ 1 งาน + QA ตรวจงานนั้น
+  for (const [goal, kind] of [["สร้างภาพการ์ตูน โปรเกมอนหนึ่งภาพ", "การ์ตูน"], ["วาดภาพแมวนอนบนโซฟา", "การ์ตูน"], ["ช่วยสร้างรูปโปสเตอร์สำหรับขายสินค้า Card Pokemon TCG", "โปสเตอร์"], ["ออกแบบโลโก้ร้านกาแฟ", "โลโก้"], ["ทำแบนเนอร์เว็บร้านขนม", "แบนเนอร์"], ["สร้างภาพประกอบบทความเรื่องฝน", null], ["Draw a cute robot mascot", "การ์ตูน"]]) {
+    const t = E.simPlanTasks(goal);
+    if (kind === null) { assert.ok(t.length > 2, `"${goal}" มีคำว่าบทความ → ไม่ใช่ภาพอย่างเดียว`); continue; }
+    assert.deepEqual(t.map((x) => x.role), ["marketer", "reviewer"], `แผนสั้นของ "${goal}": ${t.map((x) => x.title).join(" | ")}`);
+    assert.ok(t[0].title.startsWith(`สร้างภาพ${kind}:`), t[0].title); assert.ok(E.IMAGE_INTENT_RE.test(t[0].title), "ชื่องานต้องเข้า IMAGE_INTENT_RE ให้เครื่องมือทำงาน");
+    assert.equal(t[1].reviewOf, 0); assert.deepEqual(t[1].dependsOn, [0]); assert.equal(t[0].assignee, "mkt-1");
+    assert.equal(E.isImageOnlyGoal(goal), true);
+  }
+  for (const goal of ["วางแผนการตลาดและทำโปสเตอร์โปรโมทร้านกาแฟ", "วิเคราะห์คู่แข่งแล้วออกแบบโลโก้", "ทำเว็บไซต์ขายของพร้อมแบนเนอร์"]) {
+    const t = E.simPlanTasks(goal);
+    assert.equal(E.isImageOnlyGoal(goal), false, goal);
+    assert.ok(t.length >= 5 && t.some((x) => x.role === "researcher") && t.some((x) => /^สร้างภาพ/.test(x.title) && x.role === "marketer"), `คำขอผสมยังได้แผนเต็ม + งานภาพ: ${goal}`);
+  }
+  assert.equal(E.isImageOnlyGoal("วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้า"), false);
+  // ชนิดภาพ
+  assert.equal(E.imageKindOf("สร้างภาพการ์ตูน"), "cartoon"); assert.equal(E.imageKindOf("โปสเตอร์/แบนเนอร์"), "poster"); assert.equal(E.imageKindOf("ปกเพจเฟซบุ๊ก"), "banner");
+  assert.equal(E.imageKindOf("โลโก้การ์ตูน"), "logo"); assert.equal(E.imageKindOf("ภาพวิวทะเล"), "illustration"); assert.equal(E.imageKindOf("anime girl"), "cartoon");
+  const spec = (goal) => E.simImagePrompt(goal, E.simPlanTasks(goal)[0]);
+  const c = spec("สร้างภาพการ์ตูน โปรเกมอนหนึ่งภาพ");
+  assert.equal(c.kind, "cartoon"); assert.equal(c.size, "square"); assert.equal(c.style, "cartoon"); assert.equal(c.filename, "cartoon-main");
+  assert.match(c.prompt, /^cute cartoon illustration of:/); assert.ok(!/price tag|call-to-action/i.test(c.prompt), "การ์ตูนต้องไม่มีป้ายราคา/CTA");
+  assert.match(c.prompt, /ORIGINAL character design/); assert.match(c.prompt, /not an existing copyrighted/);
+  const cat = spec("วาดภาพแมวนอนบนโซฟา");
+  assert.ok(!/ORIGINAL/.test(cat.prompt) && /no third-party logos or characters$/.test(cat.prompt), "ไม่มีชื่อแฟรนไชส์ → ข้อความกันลิขสิทธิ์แบบปกติ");
+  const p = spec("ช่วยสร้างรูปโปสเตอร์สำหรับขายสินค้า Card Pokemon TCG");
+  assert.equal(p.kind, "poster"); assert.equal(p.size, "portrait"); assert.equal(p.filename, "poster-main"); assert.match(p.prompt, /^promotional poster for:.*price tag/); assert.match(p.prompt, /ORIGINAL/);
+  assert.deepEqual([spec("ออกแบบโลโก้ร้านกาแฟ").size, spec("ออกแบบโลโก้ร้านกาแฟ").filename], ["square", "logo-main"]);
+  assert.deepEqual([spec("ทำแบนเนอร์เว็บร้านขนม").size, spec("ทำแบนเนอร์เว็บร้านขนม").filename], ["wide", "banner-main"]);
+  // ภาพจำลอง: ข้อความไทย → [TH], เครื่องหมายพิมพ์ → ASCII, ไม่มีอักขระนอก ASCII เหลือ
+  const d = I.displayText("cute cartoon of: สร้างภาพการ์ตูน โปรเกมอนหนึ่งภาพ — bold, Pokémon’s “café” … 2–3 colors ฿99");
+  assert.equal(d.thai, true);
+  assert.equal(d.text, "cute cartoon of: [TH] - bold, Pokemon's \"cafe\" ... 2-3 colors THB99");
+  assert.ok(/^[\x20-\x7e]*$/.test(d.text));
+  assert.deepEqual(I.displayText("plain ascii"), { text: "plain ascii", thai: false });
+  assert.equal(I.displayText("ภาษาไทย English ภาษาไทยอีก").text, "[TH] English [TH]", "แต่ละช่วงภาษาไทยเป็น [TH] หนึ่งครั้ง");
+  const ph1 = I.placeholderPng(c.prompt, c.size, { style: c.style });
+  assert.deepEqual(I.pngSize(ph1.buffer), { width: 1024, height: 1024 });
+  assert.ok(I.placeholderPng(c.prompt, c.size, { style: c.style }).buffer.equals(ph1.buffer), "ยัง deterministic");
+  console.log("✅ SIM: คำขอภาพอย่างเดียว → นักการตลาด + QA, คำขอผสม → แผนเต็ม + งานภาพ, ชนิดภาพ → prompt/ขนาด/สไตล์/ไฟล์, แฟรนไชส์ → ORIGINAL, displayText ไทย → [TH] ไม่มีกล่อง");
 }
 
 console.log("\ntest-image ผ่านทั้งหมด");
