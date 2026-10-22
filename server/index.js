@@ -28,7 +28,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 // ---------- เปิดใช้งานจากอินเทอร์เน็ต (ผ่าน Cloudflare Tunnel / VPS / Docker) — ดู docs/10-online.md และ docs/10-deploy-tunnel.md ----------
 // ALLOWED_HOSTS = โดเมนที่ยอมให้เรียกเข้ามา (คั่นด้วย ,) ขึ้นต้นด้วย . = ทุกโดเมนย่อย เช่น ".trycloudflare.com,ai.example.com"
-// AUTH=token + DASHBOARD_TOKEN = ล็อกอินด้วยโทเคน (หน้า /login → คุกกี้, หรือ Authorization: Bearer) · AUTH_PASSWORD (+ AUTH_USER) = HTTP Basic Auth แบบเดิม
+// AUTH=token + DASHBOARD_PASSWORD (รหัสผ่านหน้า /login ตั้งเองให้จำง่าย) และ/หรือ DASHBOARD_TOKEN (หน้า /login หรือ Authorization: Bearer) → คุกกี้ · AUTH_PASSWORD (+ AUTH_USER) = HTTP Basic Auth แบบเดิม
 // HOST ไม่ใช่ loopback หรือมี ALLOWED_HOSTS แต่ไม่มีการล็อกอิน → ไม่ยอมสตาร์ต (server/auth.js)
 const ALLOWED_HOSTS = String(process.env.ALLOWED_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 const AUTH = authConfig(process.env, { host: HOST, allowedHosts: ALLOWED_HOSTS });
@@ -39,7 +39,7 @@ if (AUTH.errors.length) {
 }
 const AUTH_USER = AUTH.user;
 const AUTH_PASSWORD = AUTH.password;
-const SESSION_SECRET = AUTH.mode === "token" ? cookieSecret(AUTH.token) : null;
+const SESSION_SECRET = AUTH.mode === "token" ? cookieSecret(AUTH.loginSecret) : null; // เปลี่ยนรหัสผ่าน/โทเคน = คุกกี้เดิมหลุดทั้งหมด
 const loginLimiter = new LoginLimiter({ max: AUTH.maxFails, windowMs: AUTH.windowMs }); // จำกัดการเดาโทเคน/รหัสผ่านต่อ IP
 const JOB_RATE_LIMIT = Math.max(1, Number(process.env.JOB_RATE_LIMIT || 20)); // โจทย์ใหม่สูงสุดต่อ 10 นาที จากภายนอก
 const hostOf = (req) => String(req.headers.host || "").replace(/:\d+$/, "").toLowerCase();
@@ -75,13 +75,13 @@ function authenticate(req) {
     const presented = h.slice(7).trim();
     const info = lookupToken(API_TOKENS, presented);
     if (info) return { kind: "token", name: info.name, scope: info.scope };
-    if (AUTH.mode === "token" && safeEq(presented, AUTH.token)) return { kind: "dashboard", name: "dashboard", scope: "admin" };
+    if (AUTH.mode === "token" && AUTH.token && safeEq(presented, AUTH.token)) return { kind: "dashboard", name: "dashboard", scope: "admin" };
     return fail({ status: 401, bearer: true, error: API_TOKENS.size || AUTH.mode === "token" ? "โทเคนไม่ถูกต้อง" : "เซิร์ฟเวอร์ยังไม่ได้ตั้ง API_TOKENS ใน .env (รูปแบบ ชื่อ:โทเคน:สิทธิ์)" });
   }
   if (AUTH.mode === "none") return { kind: "local", name: "local", scope: "admin" };
   if (sessionOk(req)) return { kind: "session", name: "dashboard", scope: "admin" };
   if (h.startsWith("Basic ")) { if (basicOk(h)) return { kind: "basic", name: AUTH_USER, scope: "admin" }; return fail({ status: 401, bearer: AUTH.mode === "token", error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }); }
-  if (AUTH.mode === "token") return { status: 401, bearer: true, login: true, error: "ต้องล็อกอินก่อน — เปิด /login แล้วใส่ DASHBOARD_TOKEN หรือส่ง Authorization: Bearer <DASHBOARD_TOKEN>" };
+  if (AUTH.mode === "token") return { status: 401, bearer: true, login: true, error: "ต้องล็อกอินก่อน — เปิด /login แล้วใส่รหัสผ่าน (DASHBOARD_PASSWORD) หรือโทเคน (DASHBOARD_TOKEN) หรือส่ง Authorization: Bearer <DASHBOARD_TOKEN>" };
   return { status: 401, bearer: false, error: "ต้องใส่ชื่อผู้ใช้และรหัสผ่าน (ตั้งใน .env: AUTH_USER / AUTH_PASSWORD) หรือส่ง Authorization: Bearer <โทเคนใน API_TOKENS>" };
 }
 /** ชื่อแหล่งที่สั่งงานสำหรับบันทึกใน job.source */
@@ -100,30 +100,32 @@ async function handleLogin(req, res, url) {
   const secure = isHttps(req);
   if (AUTH.mode !== "token") {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...SEC_HEADERS });
-    return res.end("หน้า login ใช้เมื่อตั้ง AUTH=token (DASHBOARD_TOKEN) เท่านั้น");
+    return res.end("หน้า login ใช้เมื่อตั้ง DASHBOARD_PASSWORD หรือ DASHBOARD_TOKEN (AUTH=token) เท่านั้น");
   }
-  const html = (status, opts) => { res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SEC_HEADERS }); res.end(loginPageHtml(opts)); };
+  const html = (status, opts) => { res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SEC_HEADERS }); res.end(loginPageHtml({ password: !!AUTH.loginPassword, token: !!AUTH.token, ...opts })); };
   if (req.method === "GET") {
     if (sessionOk(req)) { res.writeHead(302, { Location: safeNext(url.searchParams.get("next")), ...SEC_HEADERS }); return res.end(); }
     return html(200, { next: safeNext(url.searchParams.get("next")) });
   }
   if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
   const ip = clientIp(req);
+  const what = AUTH.loginPassword ? "รหัสผ่าน" : "โทเคน"; // คำที่ใช้ในข้อความ
   const ct = String(req.headers["content-type"] || "").toLowerCase();
   const raw = await readRawBody(req);
   let token = "", next = "/", wantsJson = ct.startsWith("application/json");
-  if (wantsJson) { try { const b = JSON.parse(raw || "{}"); token = String(b.token || ""); next = safeNext(b.next); } catch { return sendJson(res, 400, { error: "JSON ไม่ถูกต้อง" }); } }
-  else { const p = new URLSearchParams(raw); token = String(p.get("token") || ""); next = safeNext(p.get("next")); }
+  if (wantsJson) { try { const b = JSON.parse(raw || "{}"); token = String(b.password ?? b.token ?? ""); next = safeNext(b.next); } catch { return sendJson(res, 400, { error: "JSON ไม่ถูกต้อง" }); } }
+  else { const p = new URLSearchParams(raw); token = String(p.get("password") ?? p.get("token") ?? ""); next = safeNext(p.get("next")); }
   const limited = loginLimiter.check(ip);
   if (!limited.ok) {
-    const msg = `เดาโทเคนผิดหลายครั้ง — ลองใหม่ใน ${limited.retryAfterSec} วินาที`;
+    const msg = `เดา${what}ผิดหลายครั้ง — ลองใหม่ใน ${limited.retryAfterSec} วินาที`;
     res.setHeader("Retry-After", String(limited.retryAfterSec));
     return wantsJson ? sendJson(res, 429, { error: msg }) : html(429, { error: msg, next });
   }
-  if (!token.trim() || !safeEq(token.trim(), AUTH.token)) {
+  const secretOk = (v) => Boolean((AUTH.token && safeEq(v, AUTH.token)) || (AUTH.loginPassword && safeEq(v, AUTH.loginPassword)));
+  if (!token.trim() || !secretOk(token.trim())) {
     const after = loginLimiter.fail(ip);
     bus.log(`🔒 ล็อกอินไม่สำเร็จจาก ${ip}${after.ok ? ` (เหลืออีก ${after.remaining} ครั้ง)` : " — ถูกพักชั่วคราว"}`, { level: "warn" });
-    const msg = after.ok ? `โทเคนไม่ถูกต้อง (ลองได้อีก ${after.remaining} ครั้ง)` : `โทเคนไม่ถูกต้อง — ถูกพักชั่วคราว ${after.retryAfterSec} วินาที`;
+    const msg = after.ok ? `${what}ไม่ถูกต้อง (ลองได้อีก ${after.remaining} ครั้ง)` : `${what}ไม่ถูกต้อง — ถูกพักชั่วคราว ${after.retryAfterSec} วินาที`;
     return wantsJson ? sendJson(res, 401, { error: msg }) : html(401, { error: msg, next });
   }
   loginLimiter.reset(ip);
@@ -584,7 +586,7 @@ server.listen(PORT, HOST, () => {
   console.log(`   โหมด: ${modeLabel}`);
   if (codeMode() === "live" && state.mode !== "live") console.log(`   🧑‍💻 CODE_MODE=live: Developer ที่มีสิทธิ์แก้ไฟล์จะเรียก Claude Code จริง (บัญชีที่ล็อกอินไว้ใน claude) แม้ระบบอยู่โหมด SIM`);
   else if (codeMode() === "sim" && state.mode === "live") console.log(`   🧑‍💻 CODE_MODE=sim: Developer ไม่เรียก Claude Code (ได้ patch จำลอง) แม้ระบบอยู่โหมด LIVE`);
-  if (AUTH.mode === "token") console.log(`   🔒 ล็อกอินด้วยโทเคน (AUTH=token): หน้า /login หรือ Authorization: Bearer <DASHBOARD_TOKEN> · เซสชัน ${Math.round(AUTH.sessionMs / 86_400_000)} วัน · เดาผิดเกิน ${AUTH.maxFails} ครั้ง/${Math.round(AUTH.windowMs / 60_000)} นาที → 429${AUTH_PASSWORD ? ` · Basic Auth (ผู้ใช้ "${AUTH_USER}") ยังใช้ได้` : ""}${ALLOWED_HOSTS.length ? ` · เปิดรับโดเมน: ${ALLOWED_HOSTS.join(", ")}` : ""}`);
+  if (AUTH.mode === "token") console.log(`   🔒 ${AUTH.loginPassword ? "ล็อกอินด้วยรหัสผ่าน (DASHBOARD_PASSWORD)" : "ล็อกอินด้วยโทเคน (AUTH=token)"}: หน้า /login${AUTH.token ? " หรือ Authorization: Bearer <DASHBOARD_TOKEN>" : ""} · เซสชัน ${Math.round(AUTH.sessionMs / 86_400_000)} วัน · เดาผิดเกิน ${AUTH.maxFails} ครั้ง/${Math.round(AUTH.windowMs / 60_000)} นาที → 429${AUTH_PASSWORD ? ` · Basic Auth (ผู้ใช้ "${AUTH_USER}") ยังใช้ได้` : ""}${ALLOWED_HOSTS.length ? ` · เปิดรับโดเมน: ${ALLOWED_HOSTS.join(", ")}` : ""}`);
   else if (AUTH.mode === "basic") console.log(`   🔒 ต้องใส่รหัสผ่าน (ผู้ใช้ "${AUTH_USER}")${ALLOWED_HOSTS.length ? ` · เปิดรับโดเมน: ${ALLOWED_HOSTS.join(", ")}` : ""}`);
   for (const w of AUTH.warnings) console.log(`   ⚠️ ${w}`);
   if (stateDb) console.log(`   💾 สถานะถาวร: ${stateDb.file} — โหลดโจทย์เก่า ${restored.jobs} รายการ (${restored.tasks} งาน)${restored.recovered.length ? ` · โจทย์ที่ค้างตอนรีสตาร์ต ${restored.recovered.length} รายการถูกทำเครื่องหมายล้มเหลว` : ""}`);

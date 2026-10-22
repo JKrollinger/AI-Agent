@@ -44,6 +44,21 @@ try {
   assert.deepEqual(c.errors, []);
   c = A.authConfig({ DASHBOARD_TOKEN: TOKEN, SESSION_DAYS: "2", LOGIN_MAX_FAILS: "3", LOGIN_WINDOW_MIN: "1" }, {});
   assert.equal(c.sessionMs, 2 * 86_400_000); assert.equal(c.maxFails, 3); assert.equal(c.windowMs, 60_000);
+  // DASHBOARD_PASSWORD (รหัสผ่านหน้า /login ตั้งเองให้จำง่าย) — ใช้เดี่ยว ๆ หรือควบคู่กับโทเคน
+  c = A.authConfig({ DASHBOARD_PASSWORD: "my-pass-1234" }, { host: "127.0.0.1" });
+  assert.equal(c.mode, "token"); assert.deepEqual(c.errors, []); assert.deepEqual(c.warnings, []); assert.equal(c.token, ""); assert.equal(c.loginPassword, "my-pass-1234"); assert.equal(c.loginSecret, "my-pass-1234");
+  c = A.authConfig({ DASHBOARD_PASSWORD: " short " }, {});
+  assert.equal(c.errors.length, 1); assert.match(c.errors[0], /DASHBOARD_PASSWORD .*8 ตัวอักษร/);
+  c = A.authConfig({ AUTH: "token", DASHBOARD_PASSWORD: "my-pass-1234" }, {});
+  assert.deepEqual(c.errors, []);
+  c = A.authConfig({ AUTH: "token" }, {});
+  assert.match(c.errors[0], /DASHBOARD_PASSWORD/);
+  c = A.authConfig({ DASHBOARD_TOKEN: TOKEN, DASHBOARD_PASSWORD: "my-pass-1234" }, {});
+  assert.deepEqual(c.errors, []); assert.equal(c.token, TOKEN); assert.notEqual(c.loginSecret, TOKEN); assert.ok(c.loginSecret.includes(TOKEN) && c.loginSecret.includes("my-pass-1234"), "เปลี่ยนค่าใดค่าหนึ่ง = คุกกี้เดิมหลุด");
+  c = A.authConfig({ DASHBOARD_PASSWORD: "my-pass-12" }, { host: "0.0.0.0" });
+  assert.deepEqual(c.errors, []); assert.equal(c.warnings.length, 1); assert.match(c.warnings[0], /12 ตัวอักษร/);
+  c = A.authConfig({ DASHBOARD_PASSWORD: "a much longer passphrase" }, { host: "127.0.0.1", allowedHosts: ["x.y"] });
+  assert.deepEqual(c.errors, []); assert.deepEqual(c.warnings, []);
   console.log("✅ authConfig: auto เลือกตามค่าที่ตั้ง, token ต้องมี DASHBOARD_TOKEN ≥16 ตัว, เปิดรับจากภายนอกโดยไม่มีล็อกอิน → error, AUTH=none ชัดเจน → เตือนแต่ผ่าน");
 
   // ---------- คุกกี้ ----------
@@ -70,6 +85,11 @@ try {
   for (const [inp, want] of [["/", "/"], ["/x?y=1", "/x?y=1"], ["//evil.com", "/"], ["http://evil", "/"], ["", "/"], ["/\\evil", "/"], [`/${"a".repeat(600)}`, "/"]]) assert.equal(A.safeNext(inp), want, `safeNext(${inp})`);
   const page = A.loginPageHtml({ error: "<b>ผิด</b>", next: "/x" });
   assert.ok(page.includes('name="token"') && page.includes("&lt;b&gt;ผิด&lt;/b&gt;") && page.includes('value="/x"') && page.includes('action="/login"'));
+  const pwPage = A.loginPageHtml({ password: true });
+  assert.ok(pwPage.includes('name="password"') && pwPage.includes("รหัสผ่าน") && !pwPage.includes('name="token"') && pwPage.includes(`minlength="${A.MIN_PASSWORD_LENGTH}"`), "หน้า login โหมดรหัสผ่าน");
+  const bothPage = A.loginPageHtml({ password: true, token: true });
+  assert.ok(bothPage.includes("รหัสผ่านหรือโทเคน") && bothPage.includes('name="password"'), "ตั้งทั้งสองอย่าง → รับทั้งคู่ในช่องเดียว");
+  assert.equal(A.MIN_PASSWORD_LENGTH, 8);
   console.log("✅ คุกกี้: HMAC ของเวลาหมดอายุ, ตรวจ/หมดอายุ/เปลี่ยนโทเคน, parseCookies, Secure ตาม https/proxy, clientIp, safeNext กัน open redirect, หน้า login escape");
 
   // ---------- LoginLimiter ----------

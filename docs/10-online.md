@@ -4,7 +4,7 @@
 
 | ชั้น | ไฟล์ | ทำอะไร |
 |---|---|---|
-| ล็อกอิน | `server/auth.js` | `AUTH=token` + `DASHBOARD_TOKEN` → หน้า `/login`, คุกกี้ HttpOnly, Bearer สำหรับ CLI, จำกัดการเดาโทเคนต่อ IP, **ไม่ยอมสตาร์ต**ถ้าเปิดรับจากภายนอกโดยไม่มีล็อกอิน |
+| ล็อกอิน | `server/auth.js` | `AUTH=token` + `DASHBOARD_PASSWORD` (รหัสผ่านจำง่าย) และ/หรือ `DASHBOARD_TOKEN` → หน้า `/login`, คุกกี้ HttpOnly, Bearer สำหรับ CLI, จำกัดการเดาโทเคนต่อ IP, **ไม่ยอมสตาร์ต**ถ้าเปิดรับจากภายนอกโดยไม่มีล็อกอิน |
 | ผลงานบนคลาวด์ | `server/storage.js` | โจทย์จบ → อัปโหลด `.grock/out/<jobId>/` ขึ้น bucket S3-compatible (Cloudflare R2 ฯลฯ) ลองใหม่ 3 ครั้ง ผลใน `job.json` + แท็บผลงาน |
 | สถานะถาวร | `server/state-db.js` | SQLite `data/state.db` (node:sqlite) write-through — รีสตาร์ตแล้วโจทย์เก่า/ผลงาน/ตัวชี้วัดยังอยู่ |
 | โค้ดขึ้น GitHub | `server/gitpush.js` | โปรเจกต์ที่เปิด `git.pushBranch` → branch `grock/<jobId>` รออนุมัติบนแดชบอร์ดก่อน push ด้วย git ของเครื่อง |
@@ -33,7 +33,7 @@
 
 ```bash
 git clone https://github.com/JKrollinger/AI-Agent.git grock && cd grock
-cp .env.example .env            # ใส่ DASHBOARD_TOKEN, ANTHROPIC_API_KEY, S3_* (ข้อ 3–4)
+cp .env.example .env            # ใส่ DASHBOARD_PASSWORD (หรือ DASHBOARD_TOKEN), ANTHROPIC_API_KEY, S3_* (ข้อ 3–4)
 docker compose up -d --build    # เปิด http://127.0.0.1:3789 เฉพาะใน VPS
 docker compose --profile tunnel up -d   # (ทางเลือก) Cloudflare Tunnel แบบโทเคน: ตั้ง TUNNEL_TOKEN ใน .env
 ```
@@ -89,8 +89,9 @@ node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"  
 ```
 
 ```ini
-AUTH=token                      # หรือปล่อย auto — มี DASHBOARD_TOKEN = token อัตโนมัติ
-DASHBOARD_TOKEN=<โทเคนที่สร้าง>  # ≥ 16 ตัวอักษร ไม่มีช่องว่าง
+AUTH=token                      # หรือปล่อย auto — มี DASHBOARD_PASSWORD หรือ DASHBOARD_TOKEN = token อัตโนมัติ
+DASHBOARD_PASSWORD=<รหัสผ่านที่ตั้งเอง>  # ≥ 8 ตัวอักษร (ออนไลน์แนะนำ ≥ 12) ใส่ที่หน้า /login ให้เบราว์เซอร์จำได้
+DASHBOARD_TOKEN=<โทเคนที่สร้าง>  # ไม่บังคับเมื่อมีรหัสผ่าน — จำเป็นเฉพาะ CLI/สคริปต์ที่ส่ง Bearer; ≥ 16 ตัวอักษร ไม่มีช่องว่าง
 ALLOWED_HOSTS=ai.example.com    # โดเมนของ tunnel/proxy (ขึ้นต้นด้วย . = ทุกโดเมนย่อย)
 SESSION_DAYS=7                  # อายุคุกกี้
 LOGIN_MAX_FAILS=5               # เดาผิดเกินนี้ต่อ IP ใน LOGIN_WINDOW_MIN นาที → 429 ทุกคำขอจาก IP นั้นจนพ้นช่วง
@@ -99,9 +100,9 @@ LOGIN_WINDOW_MIN=15
 
 | สิ่งที่ได้ | รายละเอียด |
 |---|---|
-| หน้า `/login` | ฟอร์มใส่โทเคน (ธีมเดียวกับแดชบอร์ด) → คุกกี้ `grock_session` **HttpOnly, SameSite=Strict, Secure** เมื่อมาทาง https (ตรง หรือหัว `X-Forwarded-Proto`/`CF-Visitor` จาก Cloudflare) · คุกกี้ = เวลาหมดอายุ + HMAC จากโทเคน (ไม่มี session ในหน่วยความจำ รีสตาร์ตแล้วยังใช้ได้ เปลี่ยน `DASHBOARD_TOKEN` = ทุกคนต้องล็อกอินใหม่) |
+| หน้า `/login` | ฟอร์มใส่รหัสผ่าน (`DASHBOARD_PASSWORD`) หรือโทเคน (โทนสว่างเดียวกับแดชบอร์ด ให้เบราว์เซอร์จำรหัสได้) → คุกกี้ `grock_session` **HttpOnly, SameSite=Strict, Secure** เมื่อมาทาง https (ตรง หรือหัว `X-Forwarded-Proto`/`CF-Visitor` จาก Cloudflare) · คุกกี้ = เวลาหมดอายุ + HMAC จากรหัสผ่าน/โทเคน (ไม่มี session ในหน่วยความจำ รีสตาร์ตแล้วยังใช้ได้ เปลี่ยน `DASHBOARD_PASSWORD`/`DASHBOARD_TOKEN` = ทุกคนต้องล็อกอินใหม่) |
 | ทุก path ต้องล็อกอิน | หน้าเว็บ, `/api/*`, SSE `/api/events`, ไฟล์โมเดล 3 มิติ — เบราว์เซอร์ที่ยังไม่ล็อกอินถูกพาไป `/login?next=…`, API ได้ `401 {"error","login":"/login"}` แดชบอร์ดพาไปหน้า login เองเมื่อเซสชันหมดอายุ |
-| CLI / สคริปต์ | ส่ง `Authorization: Bearer <DASHBOARD_TOKEN>` — `tools/grock.mjs` อ่านจาก `GROCK_TOKEN` หรือ `DASHBOARD_TOKEN` ใน env, `restart-task.ps1` ใช้ตรวจ `/api/health` ให้เอง, `API_TOKENS` (Hermes/บอท) ยังใช้ได้ตามสิทธิ์เดิม |
+| CLI / สคริปต์ | ส่ง `Authorization: Bearer <DASHBOARD_TOKEN>` — `tools/grock.mjs` อ่านจาก `GROCK_TOKEN` หรือ `DASHBOARD_TOKEN` ใน env, `restart-task.ps1` ใช้ตรวจ `/api/health` ให้เอง (มีแค่ `DASHBOARD_PASSWORD` → นับ 401 ว่าเซิร์ฟเวอร์ขึ้นแล้ว), `API_TOKENS` (Hermes/บอท) ยังใช้ได้ตามสิทธิ์เดิม |
 | ออกจากระบบ | ปุ่ม "⎋ ออกจากระบบ" บนหัวแดชบอร์ด (`POST /logout` ลบคุกกี้) |
 | Basic Auth เดิม | ยังใช้ได้ (`AUTH_PASSWORD`) ทั้งเดี่ยว ๆ (`AUTH=basic`) หรือควบคู่กับโทเคน |
 | บังคับความปลอดภัย | `HOST` ไม่ใช่ loopback (เช่น `0.0.0.0` ใน Docker) หรือมี `ALLOWED_HOSTS` แต่ไม่มีการล็อกอิน → เซิร์ฟเวอร์พิมพ์เหตุผลแล้ว **exit 1** (ตั้ง `AUTH=none` เองเท่านั้นถึงจะข้ามได้ พร้อมคำเตือน) |

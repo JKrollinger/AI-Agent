@@ -105,6 +105,33 @@ try {
   }
   console.log("✅ ไม่ยอมสตาร์ต: HOST ไม่ใช่ loopback / มี ALLOWED_HOSTS โดยไม่มีล็อกอิน, AUTH=token โดยไม่มีโทเคน/โทเคนสั้น → exit 1");
 
+  // ---------- DASHBOARD_PASSWORD: รหัสผ่านจำง่ายแทน/ควบคู่โทเคน ----------
+  const PW = "my easy pass";
+  const waitLogin = async () => { for (let i = 0; i < 80; i++) { try { if ((await req("/login")).status === 200) return; } catch {} await sleep(250); } throw new Error("หน้า /login ไม่ขึ้น"); };
+  startServer({ DASHBOARD_TOKEN: "", DASHBOARD_PASSWORD: PW });
+  await waitLogin();
+  assert.ok(stdout.includes("ล็อกอินด้วยรหัสผ่าน") && !stdout.includes("Bearer <DASHBOARD_TOKEN>"), stdout);
+  const pwHtml = await (await req("/login")).text();
+  assert.ok(pwHtml.includes('name="password"') && pwHtml.includes("รหัสผ่าน") && !pwHtml.includes('name="token"'), "หน้า login ขึ้นช่องรหัสผ่าน");
+  assert.equal((await post("/login", { password: "wrong-pass" })).status, 401);
+  assert.equal((await get("/api/state", { authorization: `Bearer ${PW}` })).status, 401, "รหัสผ่านไม่ใช่ Bearer token");
+  const pwOk = await post("/login", { password: PW, next: "/?tab=tasks" });
+  assert.equal(pwOk.status, 200); assert.equal(pwOk.body.next, "/?tab=tasks");
+  const pwCookie = { cookie: pwOk.headers.get("set-cookie").split(";")[0] };
+  assert.equal((await get("/api/state", pwCookie)).status, 200, "คุกกี้จากรหัสผ่านใช้ได้");
+  const pwForm = await req("/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `password=${encodeURIComponent(PW)}&next=%2F` });
+  assert.equal(pwForm.status, 303); assert.equal(pwForm.headers.get("location"), "/");
+  await stopServer();
+  startServer({ DASHBOARD_PASSWORD: PW }); // + DASHBOARD_TOKEN จาก ENV → ช่องเดียวรับได้ทั้งสองค่า, Bearer ยังใช้โทเคน
+  await waitUp(bearer);
+  assert.ok(stdout.includes("ล็อกอินด้วยรหัสผ่าน") && stdout.includes("Bearer <DASHBOARD_TOKEN>"), stdout);
+  assert.equal((await post("/login", { password: PW })).status, 200);
+  assert.equal((await post("/login", { password: TOKEN })).status, 200, "ใส่โทเคนในช่องรหัสผ่านก็ได้");
+  assert.equal((await post("/login", { token: TOKEN })).status, 200, "field token เดิมยังใช้ได้");
+  assert.equal((await get("/api/state", pwCookie)).status, 401, "ตั้งโทเคนเพิ่ม = คุกกี้เดิมหลุด");
+  await stopServer();
+  console.log("✅ DASHBOARD_PASSWORD: ล็อกอินด้วยรหัสผ่าน (JSON/ฟอร์ม), ผิด 401, ไม่ใช่ Bearer, ควบคู่โทเคนรับทั้งคู่, เปลี่ยนค่า = คุกกี้เดิมหลุด");
+
   startServer();
   await waitUp(bearer);
   assert.ok(stdout.includes("ล็อกอินด้วยโทเคน") && stdout.includes("เก็บผลงานขึ้นคลาวด์") && stdout.includes("สถานะถาวร"), stdout);

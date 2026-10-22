@@ -139,7 +139,8 @@ npm run tunnel   # = cloudflared tunnel --url http://127.0.0.1:3789 → พิ�
 
 ```ini
 AUTH=token
-DASHBOARD_TOKEN=<node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))">   # หน้า /login → คุกกี้ HttpOnly หรือ Authorization: Bearer
+DASHBOARD_PASSWORD=รหัสผ่านที่ตั้งเอง   # หน้า /login → คุกกี้ HttpOnly (≥ 8 ตัวอักษร ออนไลน์แนะนำ ≥ 12) เบราว์เซอร์จำรหัสให้ได้
+DASHBOARD_TOKEN=<node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))">   # ไม่บังคับเมื่อมีรหัสผ่าน — ใช้ที่ /login ได้ด้วย และ Authorization: Bearer สำหรับ CLI
 STORAGE_PROVIDER=s3            # Cloudflare R2 / S3 / MinIO — ผลงานทุกโจทย์ขึ้น <S3_PREFIX>/<projectId>/<jobId>/ (ลองใหม่ 3 ครั้ง ไม่บล็อกทีม)
 S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
 S3_BUCKET=grock-results
@@ -147,7 +148,7 @@ S3_ACCESS_KEY_ID=…
 S3_SECRET_ACCESS_KEY=…
 ```
 
-- **ล็อกอิน** (`server/auth.js`): ทุกหน้า/API/SSE ต้องมีคุกกี้จากหน้า `/login` หรือ Bearer `DASHBOARD_TOKEN`; เดาผิดเกิน `LOGIN_MAX_FAILS` ต่อ IP → 429; `HOST` ไม่ใช่ localhost หรือมี `ALLOWED_HOSTS` โดยไม่มีล็อกอิน → **ไม่ยอมสตาร์ต**; Basic Auth เดิมยังใช้ได้
+- **ล็อกอิน** (`server/auth.js`): ทุกหน้า/API/SSE ต้องมีคุกกี้จากหน้า `/login` (รหัสผ่าน `DASHBOARD_PASSWORD` หรือโทเคน) หรือ Bearer `DASHBOARD_TOKEN`; เดาผิดเกิน `LOGIN_MAX_FAILS` ต่อ IP → 429; `HOST` ไม่ใช่ localhost หรือมี `ALLOWED_HOSTS` โดยไม่มีล็อกอิน → **ไม่ยอมสตาร์ต**; Basic Auth เดิมยังใช้ได้
 - **ผลงานบนคลาวด์** (`server/storage.js`): SigV4 เขียนเองด้วย `node:crypto` (ไม่เพิ่ม dependency) ผลอยู่ใน `job.json` → `storage: { uploaded, url, error }` และชิป ☁️ + ลิงก์บนแท็บผลงาน; โจทย์ไม่มีโปรเจกต์ขึ้นใต้ `workspace/`
 - **สถานะถาวร** (`server/state-db.js`): SQLite `data/state.db` (node:sqlite) write-through — รีสตาร์ตแล้วโจทย์เก่า/ผลงาน/ตัวชี้วัดยังอยู่ โจทย์ที่ค้างถูกทำเครื่องหมายล้มเหลวพร้อมเหตุผล
 - **โค้ดขึ้น GitHub** (`server/gitpush.js`): โปรเจกต์ที่ตั้ง `"git": { "pushBranch": true, "remote": "origin" }` ใน `.grock/project.json` → โจทย์เสร็จแล้วรอคุณกด **Push** บนแท็บผลงาน → branch `grock/<jobId>` (เฉพาะไฟล์ผลงาน หรือ HEAD + patch ที่อนุมัติแล้ว) push ด้วย git ของเครื่อง ไม่เก็บโทเคน
@@ -159,7 +160,7 @@ S3_SECRET_ACCESS_KEY=…
 
 ## REST API (ใช้ต่อกับระบบอื่นได้)
 
-การยืนยันตัว: คุกกี้จากหน้า `/login` หรือ `Authorization: Bearer <DASHBOARD_TOKEN>` (โหมด `AUTH=token`), HTTP Basic Auth (`AUTH_USER`/`AUTH_PASSWORD`) หรือ `Authorization: Bearer <โทเคน>` จาก `API_TOKENS=ชื่อ:โทเคน:สิทธิ์` (สิทธิ์ `jobs` = สั่ง/ดูโจทย์ + `/api/state` `/api/projects` `/api/projects/:id/context` `/api/agents` เท่านั้น, `admin` = ทุกอย่าง; บังคับแม้เรียกจาก localhost)
+การยืนยันตัว: คุกกี้จากหน้า `/login` (ใส่ `DASHBOARD_PASSWORD` หรือ `DASHBOARD_TOKEN`) หรือ `Authorization: Bearer <DASHBOARD_TOKEN>` (โหมด `AUTH=token`), HTTP Basic Auth (`AUTH_USER`/`AUTH_PASSWORD`) หรือ `Authorization: Bearer <โทเคน>` จาก `API_TOKENS=ชื่อ:โทเคน:สิทธิ์` (สิทธิ์ `jobs` = สั่ง/ดูโจทย์ + `/api/state` `/api/projects` `/api/projects/:id/context` `/api/agents` เท่านั้น, `admin` = ทุกอย่าง; บังคับแม้เรียกจาก localhost)
 
 | Method | Path | ใช้ทำอะไร |
 |---|---|---|
@@ -176,7 +177,7 @@ S3_SECRET_ACCESS_KEY=…
 | POST | `/api/tasks/:id/retry` · `/cancel` | ทำใหม่ / ยกเลิก |
 | POST | `/api/tasks/:id/apply` `{note}` · `/reject` `{reason}` | อนุมัติ (git apply --check → เขียนไฟล์จริง) / ปฏิเสธ patch ของ Developer |
 | POST | `/api/jobs/:id/push` `{note}` · `/push/reject` `{reason}` | อนุมัติ push ผลงานเป็น branch `grock/<jobId>` ไป remote ของโปรเจกต์ (202, ผลมาทาง event `job.git`) / ไม่ push — สิทธิ์ `admin` เท่านั้น — [docs/10-online](docs/10-online.md) |
-| GET/POST | `/login` · POST `/logout` | หน้าล็อกอินโหมด `AUTH=token` (ฟอร์มหรือ JSON `{token}` → คุกกี้ `grock_session`) / ลบคุกกี้ |
+| GET/POST | `/login` · POST `/logout` | หน้าล็อกอินโหมด `AUTH=token` (ฟอร์มหรือ JSON `{password}`/`{token}` → คุกกี้ `grock_session`) / ลบคุกกี้ |
 | GET | `/api/tasks/:id/patch` | diff ฉบับเต็มของ patch |
 | POST | `/api/agents/:id/pause` · `/resume` | หยุด / ให้กลับมาทำงาน |
 | POST | `/api/agents/:id/config` `{name, nick, duties, model, effort, toolsEnabled}` | ตั้งค่าต่อคน (หน้าที่/โมเดล/ความลึก/เครื่องมือ) บันทึกลง `data/team.json` |

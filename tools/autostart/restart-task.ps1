@@ -34,12 +34,12 @@ $dotenv = @{}
 if (Test-Path -LiteralPath $envFile) {
   # ใช้เฉพาะ single quote ใน JS — PowerShell 5.1 ส่ง double quote ที่ซ้อนในอาร์กิวเมนต์ให้โปรแกรมภายนอกไม่ครบ
   $js = "const u=require('util'),f=require('fs');const e=u.parseEnv(f.readFileSync(process.argv[1],'utf8'));" +
-        "process.stdout.write(JSON.stringify({PORT:e.PORT||'',HOST:e.HOST||'',AUTH_USER:e.AUTH_USER||'',AUTH_PASSWORD:e.AUTH_PASSWORD||'',DASHBOARD_TOKEN:e.DASHBOARD_TOKEN||''}))"
+        "process.stdout.write(JSON.stringify({PORT:e.PORT||'',HOST:e.HOST||'',AUTH_USER:e.AUTH_USER||'',AUTH_PASSWORD:e.AUTH_PASSWORD||'',DASHBOARD_TOKEN:e.DASHBOARD_TOKEN||'',DASHBOARD_PASSWORD:e.DASHBOARD_PASSWORD||''}))"
   try {
     $json = & node -e $js $envFile
     if ($LASTEXITCODE -ne 0 -or -not $json) { throw "node คืน exit code $LASTEXITCODE" }
     $obj = $json | ConvertFrom-Json
-    foreach ($k in "PORT", "HOST", "AUTH_USER", "AUTH_PASSWORD", "DASHBOARD_TOKEN") { $dotenv[$k] = [string]$obj.$k }
+    foreach ($k in "PORT", "HOST", "AUTH_USER", "AUTH_PASSWORD", "DASHBOARD_TOKEN", "DASHBOARD_PASSWORD") { $dotenv[$k] = [string]$obj.$k }
   } catch { Fail 1 "อ่าน .env ไม่ได้: $($_.Exception.Message)" }
 }
 $port = 3789
@@ -56,6 +56,8 @@ if ($dotenv.DASHBOARD_TOKEN) {
 } elseif ($dotenv.AUTH_PASSWORD) {
   $headers["Authorization"] = "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($authUser):$($dotenv.AUTH_PASSWORD)"))
 }
+# ตั้งแค่ DASHBOARD_PASSWORD (รหัสผ่านหน้า /login) โดยไม่มีโทเคน/Basic → สคริปต์ส่งหัวอะไรไม่ได้ ให้นับ HTTP 401 จาก /api/health ว่าเซิร์ฟเวอร์ขึ้นแล้ว
+$passwordOnly = ($headers.Count -eq 0) -and [bool]$dotenv.DASHBOARD_PASSWORD
 
 # --- ตัวช่วยหาโปรเซส ---
 function Get-ListenPids([int]$p) {
@@ -143,7 +145,7 @@ if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force 
 
 # --- 6) Start-ScheduledTask ---
 try { Start-ScheduledTask -TaskName $TaskName } catch { Fail 4 "Start-ScheduledTask ไม่สำเร็จ: $($_.Exception.Message)" }
-$authNote = if ($dotenv.DASHBOARD_TOKEN) { " · Bearer DASHBOARD_TOKEN" } elseif ($headers.Count) { " · Basic Auth ผู้ใช้ '$authUser'" } else { "" }
+$authNote = if ($dotenv.DASHBOARD_TOKEN) { " · Bearer DASHBOARD_TOKEN" } elseif ($headers.Count) { " · Basic Auth ผู้ใช้ '$authUser'" } elseif ($passwordOnly) { " · มีแค่ DASHBOARD_PASSWORD → นับ 401 ว่าขึ้นแล้ว" } else { "" }
 Write-Host "เริ่ม task แล้ว — รอ $healthUrl ตอบ 200 (สูงสุด $HealthTimeoutSec วิ)$authNote"
 
 # --- 7) รอ /api/health ---
@@ -158,6 +160,7 @@ while ((Get-Date) -lt $deadline) {
   } catch {
     $code = $null
     try { $code = [int]$_.Exception.Response.StatusCode } catch {}
+    if ($code -eq 401 -and $passwordOnly) { $health = [pscustomobject]@{ ok = $true; mode = "(ต้องล็อกอินด้วย DASHBOARD_PASSWORD ที่หน้า /login)"; codeMode = "-"; liveAvailable = "-"; codeLive = "-"; uptimeMs = 0 }; break }
     if ($code -eq 401) { $lastErr = "HTTP 401 — เซิร์ฟเวอร์ขึ้นแล้วแต่ไม่รับ DASHBOARD_TOKEN / AUTH_USER+AUTH_PASSWORD ที่อ่านจาก .env"; break }
     $lastErr = if ($code) { "HTTP $code" } else { $_.Exception.Message }
   }
