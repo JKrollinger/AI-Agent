@@ -191,6 +191,7 @@ S3_SECRET_ACCESS_KEY=…
 | GET/POST | `/api/integrations` · PUT/DELETE `/api/integrations/:id` | ระบบภายนอกผ่าน MCP (หน้า `/settings`): รายการ (ปิดบังคีย์) + ผู้ให้บริการในตัว + แคตตาล็อก / เพิ่ม / แก้ / ลบ — แบบ stdio ตั้งได้จาก localhost เท่านั้น, สิทธิ์ `admin` — [docs/12](docs/12-integrations.md) |
 | POST | `/api/integrations/:id/test` · `/api/integrations/test` · `/api/integrations/:id/call` `{tool, args}` · GET `/api/integrations/:id/calls` | ทดสอบการเชื่อมต่อ (initialize + tools/list) ของระบบที่บันทึก / จากค่าในฟอร์ม / เรียกเครื่องมือเอง (localhost) / ประวัติการเรียก |
 | PUT/DELETE | `/api/secrets/:NAME` `{value}` | คลังคีย์ลับ (`data/secrets.json`) อ้างจาก integration ด้วย `${secret:NAME}` — API ไม่ส่งค่ากลับ; ลบคีย์ที่ถูกอ้างถึง → 409 (`?force=1` ยืนยัน) |
+| GET/POST | `/api/backlog` · PUT/DELETE `/api/backlog/:id` · POST `/api/backlog/:id/run` · POST `/api/backlog/from-job/:jobId` | งานค้าง (หน้า `/backlog`): รายการต่อโปรเจกต์ ติ๊ก done/open, ส่งให้ทีม AI (สร้างโจทย์ → doing → review เมื่อเสร็จ), ดึงรายการจาก "ขั้นตอนถัดไป" ของผลลัพธ์ — event `backlog.updated`, สิทธิ์ `admin` — [docs/13](docs/13-backlog.md) |
 
 ## โครงสร้างโปรเจกต์
 
@@ -211,5 +212,6 @@ logs/     events.jsonl (สร้างอัตโนมัติ)
 - [docs/09-office3d.md](docs/09-office3d.md) — ออฟฟิศ 3 มิติ: การฝังในแดชบอร์ด, event → การเคลื่อนไหว, `config.js`, API `window.Office3D`, เพิ่มตัวละคร Mixamo
 - [docs/10-online.md](docs/10-online.md) — ใช้งานออนไลน์: ผลงานขึ้นคลาวด์ (R2/S3 ผ่าน SigV4 ไม่เพิ่ม dependency), ล็อกอิน `AUTH=token` + หน้า `/login` + rate limit, สถานะถาวร SQLite (`data/state.db`), branch `grock/<jobId>` ขึ้น GitHub พร้อมด่านอนุมัติ, ตาราง "ชนิดข้อมูล → ที่เก็บ", Dockerfile/docker-compose, ข้อควรระวังเรื่องคีย์
 - [docs/10-deploy-tunnel.md](docs/10-deploy-tunnel.md) — เปิดใช้งานจากอินเทอร์เน็ตด้วย Cloudflare Tunnel: รหัสผ่าน, `ALLOWED_HOSTS`, quick/named tunnel, Windows service, Cloudflare Access
+- [docs/13-backlog.md](docs/13-backlog.md) — งานค้าง (`/backlog`): สรุปสิ่งที่ยังไม่เสร็จต่อโปรเจกต์ ติ๊กได้ ส่งให้ทีม AI ทำต่อ, ที่มาจาก QA/ผลลัพธ์โจทย์, `data/backlog.json`, REST API, event
 - [docs/12-integrations.md](docs/12-integrations.md) — เครื่องมือภายนอกผ่าน MCP + หน้าตั้งค่า `/settings`: 3 ชั้นของเครื่องมือ, สคีมา `data/integrations.json` / คลังคีย์ลับ, สิทธิ์ต่อตำแหน่ง/โปรเจกต์/คน, ความปลอดภัย (stdio เฉพาะ localhost, env ที่กรองแล้ว, audit), REST API, แคตตาล็อก, รูปแบบห่อ REST API ที่ไม่มี MCP
 - [docs/11-hermes.md](docs/11-hermes.md) — สั่งงานทาง Telegram ผ่าน Hermes Agent: โทเคนสิทธิ์จำกัด + งบรายวัน, แผนจากภายนอก, webhook แจ้งผล + ลายเซ็น, MCP server, ฝั่ง Hermes สองทาง (เสริมตัวเดิมด้วย MCP + ทักษะ `tools/hermes/skills/grock-workforce` / โปรไฟล์แยก), webhook route, cron, บอท Telegram ต่อตรง

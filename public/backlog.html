@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>งานค้าง — AI Workforce Control Center</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230054a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z'/%3E%3Cpath d='M6.5 11.5l6 6'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="backlog">
+  <!-- ชุดไอคอนเส้น (Tabler Icons, MIT) — ชุดย่อยของ index.html/settings.html + ไอคอนเฉพาะหน้านี้ (flag, arrow-back-up) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z"/><path d="M6.5 11.5l6 6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9.785 6l8.215 8.215l-2.054 2.054a5.81 5.81 0 1 1 -8.215 -8.215l2.054 -2.054z"/><path d="M4 20l3.5 -3.5"/><path d="M15 4l-3.5 3.5"/><path d="M20 9l-3.5 3.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/></symbol>
+    <symbol id="i-circle-x" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M10 10l4 4m0 -4l-4 4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13 -8z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6"/><path d="M11 13l9 -9"/><path d="M15 4h5v5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/></symbol>
+    <symbol id="i-clipboard-list" viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M9 12l.01 0"/><path d="M13 12l2 0"/><path d="M9 16l.01 0"/><path d="M13 16l2 0"/></symbol>
+    <symbol id="i-clipboard-check" viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M9 14l2 2l4 -4"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6l6 -6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M10 14l11 -11"/><path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 9l1 0"/><path d="M9 13l6 0"/><path d="M9 17l6 0"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"/><path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 14h14l-4.5 -4.5l4.5 -4.5h-14v16"/></symbol>
+    <symbol id="i-arrow-back-up" viewBox="0 0 24 24"><path d="M9 14l-4 -4l4 -4"/><path d="M5 10h11a4 4 0 1 1 0 8h-1"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sword"/></svg></span>
+      <div class="brand-text">
+        <h1>งานค้าง</h1>
+        <span class="brand-sub">AI Workforce Control Center</span>
+      </div>
+    </div>
+    <div class="topbar-status" role="status" aria-live="polite">
+      <span id="connBadge" class="pill conn off" hidden title="อัปเดตสดหยุดชั่วคราว — กำลังต่อใหม่">หลุดการเชื่อมต่อ — กำลังต่อใหม่…</span>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn ghost" href="/" id="backLink" title="กลับไปหน้าแดชบอร์ด"><svg class="i" aria-hidden="true"><use href="#i-arrow-left"/></svg><span>กลับแดชบอร์ด</span></a>
+      <a class="btn ghost" href="/settings" id="settingsLink" title="เชื่อมต่อ API และเครื่องมือภายนอก (MCP)"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg><span>เชื่อมต่อ API</span></a>
+      <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
+    </div>
+  </header>
+
+  <main class="main backlog-main" id="main">
+    <div class="book">
+      <!-- สันสมุด: ค้นหา + รายชื่อโปรเจกต์ (ทั้งหมด / ไม่ระบุโปรเจกต์ / แต่ละ Project Pack พร้อมจำนวนค้าง) -->
+      <aside class="card spine" aria-label="เลือกโปรเจกต์และค้นหา">
+        <div class="search">
+          <label class="sr-only" for="q">ค้นหางานค้าง</label>
+          <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="q" type="search" placeholder="ค้นหาชื่อหรือรายละเอียด  (กด /)" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="spine-label" id="projLabel">โปรเจกต์</div>
+        <nav class="proj-list" id="projList" aria-labelledby="projLabel"><div class="empty small">กำลังโหลด…</div></nav>
+      </aside>
+
+      <!-- หน้ากระดาษของโปรเจกต์ที่เลือก -->
+      <article class="card sheet" aria-labelledby="sheetTitle">
+        <header class="sheet-head">
+          <h2 id="sheetTitle"><svg class="i" aria-hidden="true"><use href="#i-clipboard-list"/></svg><span>ทั้งหมด</span></h2>
+          <div class="summary4" id="summary" aria-label="สรุปจำนวนตามสถานะ"></div>
+        </header>
+
+        <form id="addForm" class="add-form" autocomplete="off" novalidate aria-labelledby="addTitle">
+          <h3 id="addTitle"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>เพิ่มรายการ</h3>
+          <div class="f">
+            <label for="a-title">สิ่งที่ยังต้องทำ</label>
+            <input id="a-title" type="text" maxlength="200" required placeholder="เช่น เพิ่ม Cloudflare Access หน้า /login" />
+          </div>
+          <div class="f">
+            <label for="a-detail">รายละเอียด <span class="r-sub">(ไม่บังคับ · ทีม AI จะได้รับข้อความนี้ด้วยเมื่อสั่งให้ทำต่อ)</span></label>
+            <textarea id="a-detail" maxlength="2000" rows="2" placeholder="บริบท ลิงก์ หรือเกณฑ์ว่าเสร็จคืออะไร"></textarea>
+          </div>
+          <div class="add-row">
+            <div class="f">
+              <label for="a-role">ตำแหน่งที่ควรรับ</label>
+              <select id="a-role">
+                <option value="">ไม่ระบุ (ให้กัปตันเลือก)</option>
+                <option value="marketer">นักการตลาด</option>
+                <option value="researcher">นักวิจัย</option>
+                <option value="finance">การเงิน</option>
+                <option value="engineer">วิศวกร AI</option>
+                <option value="coder">นักพัฒนา</option>
+              </select>
+            </div>
+            <div class="f">
+              <label for="a-priority">ความสำคัญ</label>
+              <select id="a-priority">
+                <option value="normal">ปกติ</option>
+                <option value="high">สำคัญ (ขึ้นก่อน)</option>
+              </select>
+            </div>
+            <div class="f" id="a-project-wrap">
+              <label for="a-project">โปรเจกต์</label>
+              <select id="a-project"><option value="">ไม่ระบุโปรเจกต์</option></select>
+            </div>
+            <button type="submit" class="btn primary" id="addBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>เพิ่มงานค้าง</span></button>
+          </div>
+        </form>
+
+        <!-- ค้างอยู่ · กำลังทำ · รอตรวจ · เสร็จแล้ว (ยุบได้) -->
+        <div class="bl-sections" id="lists"><div class="empty">กำลังโหลด…</div></div>
+      </article>
+    </div>
+  </main>
+
+  <!-- กล่องยืนยัน: ส่งให้ทีม AI (บอกโจทย์ที่จะส่ง + ค่าใช้จ่ายเมื่อ LIVE) / ลบรายการ -->
+  <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
+  <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="backlog.js"></script>
+</body>
+</html>

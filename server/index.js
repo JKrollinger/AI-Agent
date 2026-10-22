@@ -11,6 +11,7 @@ import * as orch from "./orchestrator.js";
 import { liveAvailable, countTokens, resetClient } from "./llm.js";
 import { applySecretsToEnv, setSecret, deleteSecret, PROVIDER_ENV_KEYS } from "./secrets.js";
 import * as integ from "./integrations.js"; // ระบบภายนอกผ่าน MCP + หน้า /settings (docs/12-integrations.md)
+import * as backlog from "./backlog.js"; // งานค้าง + หน้า /backlog (docs/13-backlog.md)
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -244,7 +245,7 @@ function readBody(req) {
 }
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === "/" ? "/index.html" : pathname === "/settings" ? "/settings.html" : pathname; // /settings = หน้าเชื่อมต่อ API/MCP
+  const rel = pathname === "/" ? "/index.html" : pathname === "/settings" ? "/settings.html" : pathname === "/backlog" ? "/backlog.html" : pathname; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "forbidden" });
   fs.readFile(file, (err, data) => {
@@ -450,6 +451,35 @@ async function handleApi(req, res, url, auth) {
   }
   // ระบบภายนอก (MCP) + คลังคีย์ลับ — docs/12-integrations.md §6 (ผู้ดูแลเท่านั้น: โทเคนสิทธิ์ jobs ถูกกันโดย scopeAllows แล้ว)
   if (seg[1] === "integrations" || seg[1] === "secrets") return await handleIntegrations(req, res, url, auth, seg, remote);
+  if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
+// ---------- งานค้าง (server/backlog.js) ----------
+async function handleBacklog(req, res, auth, seg) {
+  const m = req.method;
+  const id = seg[2] ? decodeURIComponent(seg[2]) : "";
+  if (m === "GET" && !id) return sendJson(res, 200, backlog.apiView());
+  if (m === "POST" && !id) {
+    const body = await readBody(req);
+    const item = rethrowStatus(() => backlog.addItem(body, { source: { type: "manual" } }));
+    return sendJson(res, 201, { item: backlog.viewItem(item) });
+  }
+  if (m === "POST" && id === "from-job" && seg[3]) return sendJson(res, 200, rethrowStatus(() => backlog.itemsFromJob(decodeURIComponent(seg[3]))));
+  if (!id) return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  if (m === "PUT" && !seg[3]) {
+    const body = await readBody(req);
+    const item = rethrowStatus(() => backlog.updateItem(id, body));
+    return sendJson(res, 200, { item: backlog.viewItem(item) });
+  }
+  if (m === "DELETE" && !seg[3]) {
+    if (!backlog.deleteItem(id)) throw new orch.HttpError(404, "ไม่พบงานค้างรายการนี้");
+    return sendJson(res, 200, { ok: true });
+  }
+  if (m === "POST" && seg[3] === "run") { // ส่งให้ทีม AI = สั่งโจทย์ปกติ (โหมด LIVE มีค่าใช้จ่าย)
+    const r = rethrowStatus(() => backlog.runItem(id, { submitJob: (goal, opts) => orch.submitJob(goal, { ...opts, source: sourceOf(auth), sourceKind: auth.kind }) }));
+    return sendJson(res, 202, r);
+  }
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
@@ -557,6 +587,7 @@ state.online.auth = AUTH.mode;
 attachWriter(bus, { agentNameOf: (id, pack) => displayNameFor(state.agents.get(id), pack) || "" }); // ไฟล์ใน .grock/out ใช้ชื่อเฉพาะโปรเจกต์ (project.json roles/agents .name)
 attachTokenMeter(bus); // ต้นทุนของโจทย์ที่สั่งผ่านโทเคน → งบรายวัน (data/token-usage.json)
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
+backlog.attachBacklog(bus); // งานค้างที่ส่งให้ทีม: โจทย์เสร็จ → รอตรวจ, ล้มเหลว → กลับมาค้าง; QA รับพร้อมหมายเหตุ → รายการใหม่
 
 // ---------- เครื่องมือสร้างภาพ (server/adapters/image.js) — คีย์อยู่ใน .env เท่านั้น ----------
 const IMAGE = imageConfig();

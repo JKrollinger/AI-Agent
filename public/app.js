@@ -182,6 +182,8 @@ function setConn(on) {
   b.textContent = on ? "เชื่อมต่อแล้ว" : "หลุดการเชื่อมต่อ — กำลังต่อใหม่…";
   b.className = `pill conn ${on ? "on" : "off"}`;
 }
+/** ป้ายจำนวนที่ค้างบนปุ่ม "งานค้าง" (docs/13): ว่าง = ไม่มี */
+function setBacklogCount(n) { const el = $("#backlogCount"); if (el) el.textContent = Number(n) > 0 ? String(n) : ""; }
 
 function upsertTask(t) { S.tasks.set(t.id, t); }
 function upsertJob(j) { S.jobs.set(j.id, j); }
@@ -200,6 +202,7 @@ function handle(ev) {
       S.allowedModels = d.allowedModels || [];
       S.snapshotAt = Date.now();
       mark("kpis", "tasks", "metrics", "results", "drawer", "mode", "roster", "projects");
+      if (!S.hashApplied) { S.hashApplied = true; setTimeout(applyHash, 120); } // ลิงก์ลึกจากหน้างานค้าง หลังวาดครั้งแรก
       break;
     case "log.history":
       S.logs = (d.events || []).slice().reverse();
@@ -297,6 +300,9 @@ function handle(ev) {
       break;
     case "settings.updated":
       S.settings = d.settings; mark("mode");
+      break;
+    case "backlog.updated": // หน้า /backlog เปลี่ยน (เพิ่ม/ติ๊ก/ส่งให้ทีม/โจทย์เสร็จ) → ตัวเลขบนปุ่ม "งานค้าง"
+      setBacklogCount(d.counts?.open);
       break;
     case "mode.updated":
       S.mode = d.mode; mark("mode");
@@ -714,7 +720,7 @@ function renderResults() {
     ? jobs.map((j) => { const open = S.expandedResults.has(j.id); return `<div class="result">
         <button type="button" class="head" data-result="${j.id}" aria-expanded="${open ? "true" : "false"}" aria-controls="result-${j.id}">${icon("chevron-down", "chev")}<span class="goal">${esc(j.goal)}</span><span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status])}</span></button>
         <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย${j.project ? ` <span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""} ${originChips(j)}</div>
-        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}</div>
+        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}</div>
         ${onlineSection(j)}
         ${(j.deliverables || []).length ? `<div class="outdir">${icon("photo")} ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม)</span></div>${fileThumbs(j.deliverables)}` : ""}
         <div id="result-${j.id}"${open ? "" : " hidden"}>${open ? `<div class="md">${j.result ? mdToHtml(j.result, j.id) : `<p class="muted">${j.status === "failed" ? `โจทย์ล้มเหลว${j.error ? `: ${esc(j.error)}` : ""} — ผลงานที่เสร็จแล้วยังอยู่ในโฟลเดอร์ผลงาน` : "(ไม่มีผลลัพธ์)"}</p>`}</div>` : ""}</div>
@@ -1321,6 +1327,22 @@ function selectTab(name, { focus = false } = {}) {
   $$(".tab-body").forEach((p) => { p.hidden = p.id !== `tab-${name}`; });
 }
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) selectTab(b.dataset.tab); });
+// ลิงก์ลึกจากหน้างานค้าง (/backlog): /#result=<jobId> เปิดแท็บผลงานและกางผลลัพธ์นั้น · /#job=<jobId> เปิดแท็บงานและกางโจทย์นั้น
+function applyHash() {
+  const m = /^#(result|job)=([\w-]+)$/.exec(location.hash || "");
+  if (!m || !S.snapshotAt) return;
+  const [, kind, id] = m;
+  if (kind === "result") {
+    if (!S.jobs.has(id)) return;
+    S.expandedResults.add(id); selectTab("results"); renderResults();
+    setTimeout(() => $(`#tab-results [data-result="${id}"]`)?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }), 60);
+  } else {
+    if (!S.jobs.has(id)) return;
+    S.collapsed.delete(id); S.userToggled.add(id); selectTab("tasks"); renderTasks();
+    setTimeout(() => $(`#tab-tasks .job-toggle[data-job="${id}"]`)?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }), 60);
+  }
+}
+window.addEventListener("hashchange", applyHash);
 $("#tabs").addEventListener("keydown", (e) => {
   const i = TAB_IDS.indexOf(S.tab); let n = null;
   if (e.key === "ArrowRight") n = (i + 1) % TAB_IDS.length; else if (e.key === "ArrowLeft") n = (i - 1 + TAB_IDS.length) % TAB_IDS.length; else if (e.key === "Home") n = 0; else if (e.key === "End") n = TAB_IDS.length - 1;
@@ -1384,6 +1406,16 @@ document.addEventListener("click", async (e) => {
   if (dl) { const j = S.jobs.get(dl.dataset.download); if (j) downloadText(`result-${j.id}.md`, j.result || ""); return; }
   const cp = el.closest("[data-copy]");
   if (cp) { const j = S.jobs.get(cp.dataset.copy); navigator.clipboard?.writeText(j?.result || "").then(() => toast("คัดลอกผลลัพธ์แล้ว", "ok", 2500)); return; }
+  const bf = el.closest("[data-backlog-from]");
+  if (bf) { // เพิ่มงานค้างจากหัวข้อ "ขั้นตอนถัดไป" ในผลลัพธ์ของโจทย์ที่เสร็จ (docs/13 §1)
+    bf.disabled = true;
+    return act(api(`/api/backlog/from-job/${encodeURIComponent(bf.dataset.backlogFrom)}`).finally(() => { bf.disabled = false; }), (r) => {
+      if (!r.found) return toast("ไม่พบหัวข้อ 'ขั้นตอนถัดไป' ในผลลัพธ์", "warn");
+      toast(`สร้างงานค้าง ${(r.items || []).length} รายการ (ข้าม ${r.skipped || 0})`, "ok", 8000);
+      const msg = $("#toasts")?.lastElementChild?.querySelector(".msg"); // ต่อท้ายด้วยลิงก์ไปหน้างานค้าง (toast() รับเฉพาะข้อความ)
+      if (msg) { msg.append(" — "); const a = document.createElement("a"); a.href = "/backlog"; a.textContent = "เปิดหน้างานค้าง"; msg.appendChild(a); }
+    });
+  }
   const push = el.closest("[data-push], [data-nopush]");
   if (push) { // ด่านอนุมัติ push ผลงานเป็น branch grock/<jobId>
     const id = push.dataset.push || push.dataset.nopush;
@@ -1481,4 +1513,6 @@ initOffice();
 initPortraits();
 startClock();
 connect();
+// ตัวเลขงานค้างบนปุ่ม "งานค้าง": โหลดครั้งเดียว แล้วอัปเดตผ่าน event backlog.updated (ไม่มี endpoint = ปล่อยว่าง)
+fetch("/api/backlog", { cache: "no-store", headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).then((d) => setBacklogCount(d?.counts?.open)).catch(() => {});
 window.__grock = { S, mark }; // สำหรับดีบักจาก console
