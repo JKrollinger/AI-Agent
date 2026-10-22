@@ -19,6 +19,8 @@
   --bad: #d63939;       --bad-text: #b02a2a;  --bad-soft: #fbe9e9;
   --info: #4299e1;      --info-text: #1d5fa0; --info-soft: #e8f1fb;
   --yellow: #f59f00;    --yellow-text: #8a5300; --yellow-soft: #fef4e0;
+  --warn-hover: #fbe0cf;
+  --dot-slate: #8b97ad;
   --radius: 6px;
   --radius-sm: 4px;
   --shadow: 0 2px 4px rgba(35, 46, 60, 0.04);
@@ -107,7 +109,7 @@ p { margin: 0; }
 .btn.danger:hover { background: var(--bad-soft); }
 .btn.danger.solid { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn.warn { color: var(--warn-text); border-color: #f5c9a8; background: var(--warn-soft); font-weight: 600; }
-.btn.warn:hover { background: #fbe0cf; }
+.btn.warn:hover { background: var(--warn-hover); }
 .btn.ok { color: var(--ok-text); border-color: #bfe6c5; }
 .btn.ok:hover { background: var(--ok-soft); }
 .btn.icon-only { padding: 6px; width: 36px; }
@@ -291,7 +293,6 @@ button.kpi:hover { border-color: #c3cad3; }
 .tasks-table th:last-child { white-space: normal; min-width: 110px; }
 .c-meta .qa { font-weight: 600; color: var(--ok-text); }
 .c-meta .qa.low { color: var(--warn-text); }
-.done-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-text); font-size: var(--fs-xs); font-weight: 600; }
 .fail-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--bad-text); font-size: var(--fs-xs); font-weight: 600; }
 .wait-mark { color: var(--muted); font-size: var(--fs-xs); }
 .patch-row td { padding: 0 12px 12px 48px; background: var(--card-2); }
@@ -300,7 +301,7 @@ button.kpi:hover { border-color: #c3cad3; }
 
 /* ไทม์ไลน์ 5 ขั้น (signature): สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ */
 .tl { display: inline-flex; align-items: center; gap: 0; }
-.tl-dot { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--card); border: 2px solid #8b97ad; box-sizing: border-box; flex: none; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.tl-dot { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--card); border: 2px solid var(--dot-slate); box-sizing: border-box; flex: none; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .tl-dot + .tl-dot { margin-left: 14px; }
 .tl-dot + .tl-dot::before { content: ""; position: absolute; right: 8px; top: 2px; width: 14px; height: 2px; background: var(--line-2); }
 .tl-dot.on { background: var(--ok-text); border-color: var(--ok-text); }
