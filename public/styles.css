@@ -584,7 +584,10 @@ button.kpi:hover { border-color: #c3cad3; }
   .brand-mark { width: 28px; height: 28px; border-radius: 6px; }
   .brand h1 { font-size: var(--fs); }
   .brand-text { min-width: 0; }
-  .topbar-status .pill.conn { width: 10px; height: 10px; padding: 0; font-size: 0; border-radius: 50%; overflow: hidden; }
+  .topbar { gap: 8px; }
+  .brand { flex: 1 1 auto; min-width: 0; }
+  .topbar-status { flex: none; }
+  .topbar-status .pill.conn { flex: none; width: 10px; height: 10px; padding: 0; font-size: 0; border-radius: 50%; overflow: hidden; }
   .topbar-status .pill.conn::before { width: 100%; height: 100%; }
   .clock { display: none; }
   .topbar-actions { margin-left: auto; }
@@ -636,6 +639,7 @@ button.kpi:hover { border-color: #c3cad3; }
 }
 @media (pointer: coarse) {
   .btn, .tabs button, .roster-row, .result .head, .mini-row { min-height: 44px; }
+  .row-btn { min-height: 44px; display: flex; align-items: center; padding: 0; margin: 0; }
   .btn.small { min-height: 40px; }
   .toast .close { min-width: 36px; min-height: 36px; }
 }
