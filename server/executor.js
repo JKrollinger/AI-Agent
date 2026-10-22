@@ -9,7 +9,8 @@ import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
 import { findClaudeCli, runHeadlessEdit, simulateChanges, writePatch, composeEditOutput, CLI_TOOL_NAME } from "./apply.js";
 import { generateImage, imageConfig, IMAGE_TOOL_DEF, IMAGE_TOOL_NAME } from "./adapters/image.js";
-import { saveDeliverable } from "./deliverables.js";
+import { saveDeliverable, resolveJobFile } from "./deliverables.js";
+import fs from "node:fs";
 import * as llm from "./llm.js";
 
 export const isLive = () => state.mode === "live";
@@ -554,14 +555,14 @@ export function simImagePrompt(goal, task) {
     : "no third-party logos or characters";
   return { prompt: `${k.prompt(subject)}, ${guard}`, kind: kindId, size: k.size, style: k.style, filename: k.file };
 }
-function simToolPhases(role, context, agent, task = null) {
+function simToolPhases(role, context, agent, task = null, policy = null) { // policy (imagePolicy) ห้ามสร้างภาพใหม่ → ไม่มีเฟส generate_image (ใช้ภาพเดิม)
   if (agent?.toolsEnabled === false) return []; // เคารพ TOOLS_ENABLED=0 และการปิดต่อคน
   const allow = Array.isArray(agent?.toolAllow) ? agent.toolAllow : null; // allowlist เฉพาะโปรเจกต์ (roles/agents .tools)
   const allowed = (name) => !allow || allow.includes(name === "bash_code_execution" ? "code_execution" : name);
   const out = [];
   if (toolsFor(role).length) out.push(...(serverToolPhases(role, context)[role] || []).filter((t) => allowed(t.tool) && Math.random() < t.chance));
   // เครื่องมือสร้างภาพ: เฉพาะตำแหน่งที่เปิดไว้ (IMAGE_TOOL_ROLES / project.json) และงานที่ต้องการภาพจริง (ชื่องานเข้า IMAGE_INTENT_RE) — สร้าง 1 ภาพเสมอ (ไม่สุ่ม) ให้ e2e ตรวจได้
-  if (task && imageToolAllowed(role, context.project?.pack || null, allow) && IMAGE_INTENT_RE.test(String(task.title || ""))) {
+  if (task && (!policy || policy.allowNew) && imageToolAllowed(role, context.project?.pack || null, allow) && IMAGE_INTENT_RE.test(String(task.title || ""))) {
     const spec = simImagePrompt(context.goal, task); // ชนิดภาพ → ขนาด/สไตล์/ชื่อไฟล์ (การ์ตูน = จัตุรัส, โปสเตอร์ = แนวตั้ง, แบนเนอร์ = กว้าง, โลโก้ = จัตุรัส)
     out.push({
       after: 1, tool: IMAGE_TOOL_NAME, chance: 1,
@@ -626,7 +627,8 @@ function serverToolPhases(role, context) {
 export function createImageTool({ agent, task, context, onProgress, sim = false, cfg = imageConfig() }) {
   const job = getJob(task.jobId) || { id: task.jobId, project: context?.project?.pack?.id || null };
   const files = [];
-  let count = 0, imageUsd = 0;
+  let count = imageFilesOf(task).length; // นับรวมภาพที่งานนี้สร้างไว้แล้วในรอบก่อน (QA ส่งกลับแก้) — IMAGE_MAX_PER_TASK เป็นเพดานรวมทุกรอบ ไม่รีเซ็ตเมื่อทำใหม่
+  let made = 0, imageUsd = 0;
   const run = async (input = {}, { signal } = {}) => {
     const prompt = String(input?.prompt || "").trim();
     const size = String(input?.size || "square");
@@ -634,10 +636,11 @@ export function createImageTool({ agent, task, context, onProgress, sim = false,
     const label = shorten(prompt, 60);
     if (!prompt) return { content: "ต้องระบุ prompt ของภาพ", is_error: true, summary: "ไม่มี prompt" };
     if (count >= cfg.maxPerTask) {
-      onProgress?.({ note: `ปฏิเสธการสร้างภาพ "${label}": เกินจำนวน ${cfg.maxPerTask} ภาพต่องาน (IMAGE_MAX_PER_TASK)`, level: "warn" });
-      return { content: `สร้างภาพไม่ได้: เกินจำนวนภาพต่องาน (${cfg.maxPerTask}) — ใช้ภาพที่สร้างไว้แล้ว`, is_error: true, summary: `เกินจำนวน ${cfg.maxPerTask} ภาพต่องาน` };
+      onProgress?.({ note: `ปฏิเสธการสร้างภาพ "${label}": เกินจำนวน ${cfg.maxPerTask} ภาพต่องาน รวมทุกรอบ (IMAGE_MAX_PER_TASK)`, level: "warn" });
+      return { content: `สร้างภาพไม่ได้: งานนี้สร้างภาพครบ ${cfg.maxPerTask} ภาพแล้ว (นับรวมรอบก่อน) — ใช้ภาพที่สร้างไว้แล้ว`, is_error: true, summary: `เกินจำนวน ${cfg.maxPerTask} ภาพต่องาน` };
     }
     count += 1;
+    made += 1;
     const attempts = [];
     try {
       const r = await generateImage({ prompt, size, style, cfg, sim, signal, onAttempt: (a) => attempts.push(a) });
@@ -648,7 +651,7 @@ export function createImageTool({ agent, task, context, onProgress, sim = false,
       const summary = `บันทึก ${entry.path} (${entry.width}×${entry.height}, ${kb} KB)`;
       onProgress?.({ note: `สร้างภาพ "${label}" → ${entry.path} (${entry.width}×${entry.height}, ${kb} KB, ${r.provider}${r.model ? `/${r.model}` : ""}, $${r.costUsd.toFixed(4)}, ${(r.ms / 1000).toFixed(1)} วิ${r.attempts > 1 ? `, ลอง ${r.attempts} ครั้ง` : ""})`, toolFile: entry });
       return {
-        content: `บันทึกภาพแล้ว: ${entry.path} (${entry.width}×${entry.height}, ${kb} KB${r.placeholder ? ", placeholder — ยังไม่ได้เรียกบริการสร้างภาพจริง" : `, ${r.provider}/${r.model}`}) อ้างถึงในผลงานด้วย ![คำอธิบาย](${entry.path}) · ใช้ไปแล้ว ${count}/${cfg.maxPerTask} ภาพ`,
+        content: `บันทึกภาพแล้ว: ${entry.path} (${entry.width}×${entry.height}, ${kb} KB${r.placeholder ? ", placeholder — ยังไม่ได้เรียกบริการสร้างภาพจริง" : `, ${r.provider}/${r.model}`}) อ้างถึงในผลงานด้วย ![คำอธิบาย](${entry.path}) · ใช้ไปแล้ว ${count}/${cfg.maxPerTask} ภาพ (รวมทุกรอบของงานนี้)`,
         summary, data: { file: entry },
       };
     } catch (err) {
@@ -658,31 +661,99 @@ export function createImageTool({ agent, task, context, onProgress, sim = false,
       return { content: `สร้างภาพไม่สำเร็จ: ${msg} — ถ้าเป็นปัญหาชั่วคราวให้ปรับ prompt/ขนาดแล้วลองใหม่ ไม่งั้นอธิบายเลย์เอาต์ภาพเป็นข้อความแทน`, is_error: true, summary: `ไม่สำเร็จ: ${msg}` };
     }
   };
-  return { def: { ...IMAGE_TOOL_DEF, run }, usage: () => (count ? { requests: count, imageUsd } : null), files, get count() { return count; }, max: cfg.maxPerTask };
+  return { def: { ...IMAGE_TOOL_DEF, run }, usage: () => (made ? { requests: made, imageUsd } : null), files, get count() { return count; }, get made() { return made; }, max: cfg.maxPerTask };
+}
+
+// ---------------------------------------------------------------------------
+// ภาพกับการทำใหม่หลัง QA: นับภาพรวมทุกรอบ, ใช้ภาพเดิมเมื่อ feedback ไม่เกี่ยวกับตัวภาพ, ให้ QA เห็นภาพจริง
+// ---------------------------------------------------------------------------
+/** ภาพจากเครื่องมือ generate_image ที่งานนี้สร้างไว้แล้ว (ทุกรอบ, เรียงตามเวลา) — ไม่นับภาพที่ได้จากระบบภายนอก (MCP) */
+export const imageFilesOf = (task) => (task?.deliverables || []).filter((f) => f && f.kind === "image" && !String(f.provider || "").startsWith("mcp:"));
+/** คำใน feedback ที่บอกว่าปัญหาอยู่ที่ "ตัวภาพ" (ใช้เมื่อ QA ไม่ได้ตอบ redoImage มา เช่น ผลตรวจเก่า) */
+const IMAGE_FEEDBACK_RE = /ภาพ|รูป|สี|องค์ประกอบ|ตัวละคร|พื้นหลัง|สัดส่วน|ความละเอียด|ข้อความบน|ตัวอักษรบน|ลิขสิทธิ์|เครื่องหมายการค้า|โลโก้|\b(?:image|picture|colou?rs?|composition|character|background|resolution|aspect|logo|crop)\b/i;
+/** feedback ของ QA ต้องการภาพใหม่หรือไม่: ใช้ redoImage ที่ QA ตอบมาก่อน (QA เห็นภาพจริง) ไม่มีจึงดูจากคำใน feedback */
+export function feedbackNeedsNewImage(review) {
+  if (typeof review?.redoImage === "boolean") return review.redoImage;
+  return IMAGE_FEEDBACK_RE.test(`${review?.feedback || ""} ${review?.summary || ""}`);
+}
+/**
+ * นโยบายภาพของงานรอบนี้ → { prior, remaining, allowNew, reason }
+ *   first = รอบแรก · redo = QA ขอแก้ตัวภาพ (สร้างใหม่ได้ภายในโควตาที่เหลือ) · reuse = feedback ไม่เกี่ยวกับภาพ → ใช้ภาพเดิม ไม่มีเครื่องมือสร้างภาพ · quota = ใช้ครบเพดานรวมแล้ว
+ */
+export function imagePolicy(task, cfg = imageConfig()) {
+  const prior = imageFilesOf(task);
+  const remaining = Math.max(0, cfg.maxPerTask - prior.length);
+  const redo = Boolean(task?.feedback) && prior.length > 0;
+  if (redo && !feedbackNeedsNewImage({ ...(task.review || {}), feedback: task.review?.feedback || task.feedback })) return { prior, remaining, allowNew: false, reason: "reuse" };
+  if (remaining <= 0) return { prior, remaining, allowNew: false, reason: "quota" };
+  return { prior, remaining, allowNew: true, reason: redo ? "redo" : "first" };
+}
+/** ข้อความแจ้งใน log/ประวัติงานเมื่อรอบนี้ไม่สร้างภาพใหม่ */
+const reuseNote = (policy, max) => `${policy.reason === "reuse" ? "QA ไม่ได้ขอให้เปลี่ยนตัวภาพ" : `งานนี้สร้างภาพครบ ${max} ภาพแล้ว (รวมทุกรอบ)`} — รอบนี้ใช้ภาพเดิม ${policy.prior.at(-1).path} ไม่สร้างใหม่ (ไม่เสียค่าภาพเพิ่ม)`;
+
+const REVIEW_IMAGE_MIME = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/**
+ * ภาพของงานที่ QA ต้องตรวจ → content block แบบ image (base64) ส่งให้ Claude เห็นภาพจริง (ภาพล่าสุดก่อน, ไม่เกิน max ภาพ, ไฟล์ใหญ่เกิน/ชนิดไม่รองรับ/หาไม่พบ → ข้ามพร้อมเหตุผล)
+ * @returns {{ blocks: object[], used: string[], skipped: {path:string, reason:string}[] }}
+ */
+export function reviewImageBlocks(job, files, { max = 3, maxBytes = 4_500_000 } = {}) {
+  const out = { blocks: [], used: [], skipped: [] };
+  if (!job || !Array.isArray(files) || !files.length) return out;
+  for (const f of files.slice(-max)) {
+    const mime = String(f?.mime || "").toLowerCase();
+    if (!REVIEW_IMAGE_MIME.has(mime)) { out.skipped.push({ path: f?.path, reason: `ชนิดไฟล์ ${mime || "?"} ส่งให้ตรวจไม่ได้` }); continue; }
+    let r;
+    try { r = resolveJobFile(job, f.path); } catch (err) { out.skipped.push({ path: f.path, reason: err.message }); continue; }
+    if (r.size > maxBytes) { out.skipped.push({ path: f.path, reason: `ไฟล์ใหญ่ ${(r.size / 1e6).toFixed(1)} MB เกิน ${(maxBytes / 1e6).toFixed(1)} MB` }); continue; }
+    let data;
+    try { data = fs.readFileSync(r.abs).toString("base64"); } catch (err) { out.skipped.push({ path: f.path, reason: err.message }); continue; }
+    out.blocks.push({ type: "text", text: `ภาพ ${f.path} (${f.width}×${f.height}):` }, { type: "image", source: { type: "base64", media_type: mime, data } });
+    out.used.push(f.path);
+  }
+  return out;
+}
+/** แนบ content block ภาพหน้าข้อความของ user message (ภาพก่อนข้อความตามแนวทางของ Claude) — prompt เดิมเป็น string หรือ array (มีบล็อก <project_files> ที่ cache ไว้ก่อน) */
+function withImages(content, blocks) {
+  if (!blocks.length) return content;
+  if (typeof content === "string") return [...blocks, { type: "text", text: content }];
+  return [...content.slice(0, -1), ...blocks, content[content.length - 1]];
 }
 
 const REVIEW_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["approved", "score", "summary", "feedback"],
+  required: ["approved", "score", "summary", "feedback", "redoImage"],
   properties: {
     approved: { type: "boolean", description: "ผ่านเกณฑ์หรือไม่ (คะแนน >= 70)" },
     score: { type: "integer", minimum: 0, maximum: 100 },
     summary: { type: "string", description: "สรุปผลการตรวจ 1-2 ประโยค" },
     feedback: { type: "string", description: "สิ่งที่ต้องแก้ เป็นข้อ ๆ (ว่างได้ถ้าผ่านโดยไม่มีข้อแก้)" },
+    redoImage: { type: "boolean", description: "true เฉพาะเมื่อไม่ผ่านเพราะตัวภาพและต้องสร้างภาพใหม่ · false เมื่อแก้ได้ด้วยข้อความ/คำอธิบาย (ใช้ภาพเดิม ไม่เสียค่าสร้างภาพ) หรืองานนี้ไม่มีภาพ" },
   },
 };
 
-function taskPrompt(task, context) {
+function taskPrompt(task, context, policy = null) {
   const inputs = (context.inputs || [])
     .map((i) => `--- ผลงานจาก ${i.agentName} (${i.roleLabel}) — "${i.title}" ---\n${i.output}`)
     .join("\n\n");
+  let images = "";
+  if (policy?.prior?.length) { // ทำใหม่หลัง QA: บอกภาพที่มีอยู่แล้ว + จะสร้างใหม่ได้หรือไม่ (เครื่องมือสร้างภาพถูกถอดออกในรอบ reuse/quota)
+    const list = policy.prior.map((f) => `- ${f.path} (${f.width}×${f.height}) — prompt: ${shorten(f.prompt || "", 160)}`).join("\n");
+    const latest = policy.prior.at(-1).path;
+    const how = policy.reason === "reuse"
+      ? `feedback ของ QA ไม่ได้ขอให้เปลี่ยนตัวภาพ → ใช้ภาพเดิม อ้างถึงด้วย ![คำอธิบาย](${latest}) และแก้เฉพาะส่วนที่ QA ระบุ (รอบนี้ไม่มีเครื่องมือสร้างภาพ)`
+      : policy.reason === "quota"
+        ? `งานนี้สร้างภาพครบโควตาแล้ว → ใช้ภาพเดิม อ้างถึงด้วย ![คำอธิบาย](${latest}) แล้วแก้ส่วนอื่นตาม feedback (รอบนี้ไม่มีเครื่องมือสร้างภาพ)`
+        : `QA ขอให้แก้ตัวภาพ → สร้างภาพใหม่ได้อีกไม่เกิน ${policy.remaining} ภาพ (เขียน prompt ใหม่ตาม feedback) แต่ถ้าแก้ได้โดยไม่ต้องสร้างใหม่ให้ใช้ภาพเดิม`;
+    images = `\nภาพที่งานนี้สร้างไว้แล้วในรอบก่อน (ยังอยู่ในโฟลเดอร์ผลงาน อ้างถึงได้ทันที):\n${list}\n${how}`;
+  }
   return [
     `โจทย์หลักของทีม: "${context.goal}"`,
     `งานของคุณ: ${task.title}`,
     `รายละเอียด: ${task.description}`,
     inputs ? `\nผลงานจากเพื่อนร่วมทีมที่ต้องใช้ประกอบ:\n${inputs}` : "",
     task.feedback ? `\nงานนี้ถูก QA ส่งกลับมาแก้ (รอบที่ ${task.attempts}) โดยมี feedback ที่ต้องแก้ให้ครบ:\n${task.feedback}` : "",
+    images,
     `\nส่งผลงานฉบับสมบูรณ์เป็นภาษาไทย`,
   ]
     .filter(Boolean)
@@ -691,6 +762,7 @@ function taskPrompt(task, context) {
 
 function reviewPrompt(task, context) {
   const target = context.reviewTarget;
+  const n = target?.files?.length || 0;
   return [
     `โจทย์หลักของทีม: "${context.goal}"`,
     `งานตรวจสอบ: ${task.title}`,
@@ -698,6 +770,10 @@ function reviewPrompt(task, context) {
     target
       ? `\nผลงานที่ต้องตรวจ — "${target.title}" โดย ${target.agentName} (${target.roleLabel}) รอบที่ ${target.attempts}:\n${target.output}`
       : "\n(ไม่พบผลงานที่ต้องตรวจ ให้ประเมินจากบริบทที่มี)",
+    n
+      ? `\nภาพที่แนบมาด้านบนคือไฟล์จริงที่งานนี้สร้าง ตรวจจากภาพจริง (ความตรงกับคำขอ องค์ประกอบ ความชัด ข้อความบนภาพ ลิขสิทธิ์/เครื่องหมายการค้า) ไม่ใช่จากคำบรรยาย` +
+        `\nถ้าไม่ผ่าน ตอบ redoImage = true เฉพาะเมื่อปัญหาอยู่ที่ตัวภาพและต้องวาดใหม่ · ถ้าแก้ได้ด้วยข้อความ/คำอธิบาย ตอบ redoImage = false (ใช้ภาพเดิม ประหยัดค่าสร้างภาพ)`
+      : `\nงานนี้ไม่มีภาพ ตอบ redoImage = false`,
     `\nให้คะแนน 0-100 และตัดสินว่าผ่านเมื่อ >= ${context.project?.qa?.passScore ?? 70} ถ้าไม่ผ่านให้ feedback เป็นข้อ ๆ ที่แก้ได้ทันที`,
   ].join("\n");
 }
@@ -738,13 +814,23 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
   const mcp = !isReview ? await createMcpTools({ agent, task, context, onProgress, role }) : null; // เครื่องมือของระบบภายนอก (MCP) ตามสิทธิ์ตำแหน่ง/โปรเจกต์/คน — ไม่ให้ QA; ต่อไม่ได้ = ข้ามพร้อม note
   const sys = buildSystem(agent, task, context, { mcpHint: mcp?.hint || "" });
   const tools = sys.tools;
-  const imageTool = sys.imageTool && !isReview ? createImageTool({ agent, task, context, onProgress }) : null; // client tool สร้างภาพ (ไม่ให้ QA)
+  // client tool สร้างภาพ (ไม่ให้ QA): ทำใหม่หลัง QA แล้ว feedback ไม่เกี่ยวกับภาพ หรือใช้โควตารวมครบ → ไม่ให้เครื่องมือ ใช้ภาพเดิม (ไม่เสียค่าภาพซ้ำ)
+  const policy = sys.imageTool && !isReview ? imagePolicy(task) : null;
+  const imageTool = policy?.allowNew ? createImageTool({ agent, task, context, onProgress }) : null;
+  if (policy && !policy.allowNew && policy.prior.length) onProgress?.({ note: reuseNote(policy, imageConfig().maxPerTask) });
+  let prompt = withProjectData(context.project, isReview ? reviewPrompt(task, context) : taskPrompt(task, context, policy), context.files);
+  if (isReview && context.reviewTarget?.files?.length) { // QA เห็นภาพจริงที่งานสร้าง (ไม่ใช่แค่ชื่อไฟล์/prompt)
+    const img = reviewImageBlocks(getJob(task.jobId), context.reviewTarget.files);
+    prompt = withImages(prompt, img.blocks);
+    if (img.used.length) onProgress?.({ note: `QA ตรวจจากภาพจริง ${img.used.length} ภาพ: ${img.used.join(", ")}` });
+    for (const s of img.skipped) onProgress?.({ note: `ส่งภาพ ${s.path} ให้ QA ไม่ได้: ${s.reason}`, level: "warn" });
+  }
   let lastPhase = "กำลังคิด";
   let toolCalls = 0;
   const { text, usage: llmUsage, model } = await llm.streamText({
     model: agent.model,
     system: sys.blocks,
-    prompt: withProjectData(context.project, isReview ? reviewPrompt(task, context) : taskPrompt(task, context), context.files),
+    prompt,
     effort,
     maxTokens: agent.maxTokens || 16000,
     outputSchema: isReview ? REVIEW_SCHEMA : undefined,
@@ -784,6 +870,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
       review = { approved: true, score: 70, summary: text.slice(0, 200), feedback: "" };
     }
     review.approved = review.approved && review.score >= passScore;
+    if (typeof review.redoImage !== "boolean") delete review.redoImage; // ไม่มีคำตอบ → orchestrator/รอบถัดไปดูจากคำใน feedback แทน
     result.review = review;
     result.output = `คะแนน ${review.score}/100 — ${review.approved ? "ผ่าน ✅" : "ส่งกลับแก้ 🔁"}\n${review.summary}${review.feedback ? `\n\nสิ่งที่ต้องแก้:\n${review.feedback}` : ""}`;
   }
@@ -940,21 +1027,40 @@ const REJECT_REASONS = [
   "ภาษายังปนศัพท์เทคนิคมาก ควรปรับให้ผู้บริหารอ่านเข้าใจได้โดยไม่ต้องมีพื้นฐาน",
 ];
 
-function simReview(context) {
+// ผลตรวจจำลองของงานที่มีภาพ: เหตุผลที่ต้องวาดใหม่ (redoImage = true) และเหตุผลที่แก้ได้ด้วยข้อความ (ใช้ภาพเดิม)
+const REJECT_IMAGE_REDO = [
+  "องค์ประกอบภาพยังไม่สื่อคำขอ ควรให้ตัวเอกเด่นกลางภาพและลดของประกอบ",
+  "โทนสีจืดเกินไปสำหรับโพสต์โซเชียล ควรใช้สีสดและคอนทราสต์สูงขึ้น",
+  "พื้นหลังรกแย่งความสนใจ ควรทำพื้นหลังเรียบ",
+];
+const REJECT_IMAGE_TEXT = [
+  "คำอธิบายการนำไปใช้ยังสั้น ควรระบุช่องทางที่จะโพสต์และข้อความประกอบโพสต์",
+  "ควรแจ้งผู้ใช้ให้ชัดว่าออกแบบตัวละครใหม่แทนตัวละครที่ผู้ใช้อ้างถึง และเหตุผล",
+  "ควรเสนอแคปชันประกอบโพสต์ 2 แบบให้เลือก",
+];
+/** ค่าจาก env สำหรับทดสอบ: SIM_QA_PASS = โอกาสผ่าน 0–1 (ไม่ตั้ง = ตามรอบ), SIM_QA_REDO_IMAGE = 1|0 บังคับว่าต้องวาดใหม่หรือไม่ (ไม่ตั้ง = สุ่ม) */
+const envProb = (name) => { const v = process.env[name]; if (v === undefined || v === "") return null; const n = Number(v); return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : null; };
+export function simReview(context) {
   const target = context.reviewTarget;
   const attempts = target?.attempts || 1;
   const passScore = context.project?.qa?.passScore ?? 70;
-  const passProb = attempts >= 2 ? 0.92 : 0.62;
+  const passProb = envProb("SIM_QA_PASS") ?? (attempts >= 2 ? 0.92 : 0.62);
   const approved = Math.random() < passProb;
   const score = approved ? Math.round(rand(passScore + 2, Math.min(100, passScore + 26))) : Math.round(rand(Math.max(0, passScore - 22), Math.max(0, passScore - 2)));
-  const reasons = approved ? [] : [pick(REJECT_REASONS), pick(REJECT_REASONS)].filter((v, i, a) => a.indexOf(v) === i);
+  const files = target?.files || [];
+  const redoForced = envProb("SIM_QA_REDO_IMAGE");
+  const redoImage = !approved && files.length ? (redoForced === null ? Math.random() < 0.5 : redoForced >= 0.5) : false;
+  const pool = !files.length ? REJECT_REASONS : redoImage ? REJECT_IMAGE_REDO : REJECT_IMAGE_TEXT;
+  const reasons = approved ? [] : [pick(pool), pick(pool)].filter((v, i, a) => a.indexOf(v) === i);
+  const seen = files.length ? ` (ตรวจจากภาพ ${files.at(-1).path})` : "";
   return {
     approved,
     score,
     summary: approved
-      ? `ผลงาน "${target?.title || ""}" ครบถ้วนตามโจทย์ โครงสร้างชัดเจน พร้อมส่งมอบ`
-      : `ผลงาน "${target?.title || ""}" ยังไม่ผ่านเกณฑ์ มีจุดที่ต้องปรับ ${reasons.length} ข้อ`,
+      ? `ผลงาน "${target?.title || ""}" ครบถ้วนตามโจทย์ โครงสร้างชัดเจน พร้อมส่งมอบ${seen}`
+      : `ผลงาน "${target?.title || ""}" ยังไม่ผ่านเกณฑ์ มีจุดที่ต้องปรับ ${reasons.length} ข้อ${seen}${files.length ? (redoImage ? " — ต้องวาดภาพใหม่" : " — ใช้ภาพเดิมได้ แก้เฉพาะข้อความ") : ""}`,
     feedback: reasons.map((r, i) => `${i + 1}. ${r}`).join("\n"),
+    redoImage,
   };
 }
 
@@ -971,7 +1077,12 @@ function simEditToolPhases(grant) {
 async function simRun({ agent, task, context, signal, onProgress, grant = null }) {
   const role = workRole(agent, task);
   const phases = (role === agent.role && SIM_PHASES_BY_JOB[agent.jobId]) || SIM_PHASES[role] || SIM_PHASES.researcher;
-  const toolPhases = grant ? simEditToolPhases(grant) : simToolPhases(role, context, agent, task);
+  const imageRole = !grant && role !== "reviewer" && imageToolAllowed(role, context.project?.pack || null, Array.isArray(agent?.toolAllow) ? agent.toolAllow : null) && agent?.toolsEnabled !== false && IMAGE_INTENT_RE.test(String(task.title || ""));
+  const policy = imageRole ? imagePolicy(task) : null; // ทำใหม่หลัง QA: ใช้ภาพเดิมเมื่อ feedback ไม่เกี่ยวกับภาพ / โควตารวมครบ (เหมือนโหมด live)
+  const reused = policy && !policy.allowNew && policy.prior.length ? [policy.prior.at(-1)] : [];
+  if (reused.length) onProgress?.({ note: reuseNote(policy, imageConfig().maxPerTask) });
+  if (role === "reviewer" && context.reviewTarget?.files?.length) onProgress?.({ note: `QA ตรวจจากภาพจริง ${Math.min(3, context.reviewTarget.files.length)} ภาพ: ${context.reviewTarget.files.slice(-3).map((f) => f.path).join(", ")}` });
+  const toolPhases = grant ? simEditToolPhases(grant) : simToolPhases(role, context, agent, task, policy);
   // เครื่องมือสร้างภาพในโหมด sim ทำงานจริง (PNG placeholder ลง files/ + manifest) เพื่อให้ flow ผลงานจับต้องได้ทดสอบได้ครบโดยไม่เสียเงิน
   const imageTool = toolPhases.some((t) => t.tool === IMAGE_TOOL_NAME) ? createImageTool({ agent, task, context, onProgress, sim: true }) : null;
   // ประกอบ system prompt จริงแม้ในโหมดจำลอง เพื่อให้เห็นขนาดบริบท/ต้นทุนเมื่อมีโปรเจกต์ (และจับบั๊กของการประกอบ prompt ได้โดยไม่เสียเงิน)
@@ -1020,8 +1131,10 @@ async function simRun({ agent, task, context, signal, onProgress, grant = null }
   const madeFiles = imageTool?.files || [];
   const useOf = (f) => (Object.values(IMAGE_KINDS).find((k) => String(f.name || "").startsWith(k.file)) || IMAGE_KINDS.illustration).use;
   const ipNote = FRANCHISE_RE.test(`${context.goal} ${task.title}`) ? "คำขออ้างถึงตัวละคร/แบรนด์ที่มีลิขสิทธิ์ จึงออกแบบตัวละครใหม่ในสไตล์ใกล้เคียงแทน (ผู้ให้บริการภาพจริงมักปฏิเสธการวาดตัวละครของผู้อื่น) · " : "";
-  const finalOutput = madeFiles.length
-    ? `${finalText}\n\n## ภาพที่สร้าง\n${madeFiles.map((f) => `![${f.name}](${f.path})\n- \`${f.path}\` ${f.width}×${f.height} — ใช้เป็น${useOf(f)} (prompt: ${shorten(f.prompt, 140)})`).join("\n")}\n\n> ${ipNote}ภาพนี้เป็น placeholder จากโหมดจำลอง — เมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE จะได้ภาพจริง`
+  const shown = madeFiles.length ? madeFiles : reused;
+  const heading = madeFiles.length ? "## ภาพที่สร้าง" : "## ภาพที่ใช้ (ภาพเดิมจากรอบก่อน — ไม่สร้างใหม่)";
+  const finalOutput = shown.length
+    ? `${finalText}\n\n${heading}\n${shown.map((f) => `![${f.name}](${f.path})\n- \`${f.path}\` ${f.width}×${f.height} — ใช้เป็น${useOf(f)} (prompt: ${shorten(f.prompt, 140)})`).join("\n")}\n\n> ${ipNote}${reused.length ? "แก้ตาม feedback โดยใช้ภาพเดิม (ไม่เสียค่าสร้างภาพเพิ่ม) · " : ""}ภาพนี้เป็น placeholder จากโหมดจำลอง — เมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE จะได้ภาพจริง`
     : finalText;
   const cacheRead = context.project ? Math.round(((context.project.data?.length || 0) / 3) * 0.8) : 0; // สมมติว่า 80% ของบล็อกข้อมูลโปรเจกต์อ่านจากแคช
   const usage = {

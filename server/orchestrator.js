@@ -3,7 +3,7 @@
 // → รับงานกลับ/ส่งต่อ (handoff) → ตรวจคุณภาพ → รวบรวมผลลัพธ์สุดท้าย
 import { bus } from "./bus.js";
 import { state, createJob as newJob, createTask, getAgent, getTask, getJob, workers, captain, agentView, snapshot } from "./state.js";
-import { planJob, runTask, synthesizeJob, isLive } from "./executor.js";
+import { planJob, runTask, synthesizeJob, isLive, isImageOnlyGoal, imageFilesOf } from "./executor.js";
 import { recordUsage, recordDone, recordFailed, recordInterrupted, recordHandoff, recordQuality, recordToolUse, fmtDuration } from "./metrics.js";
 import { ROLES, estimateCost, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH, MAX_NAME_LENGTH, MAX_NICK_LENGTH } from "./agents.js";
 import { liveAvailable } from "./llm.js";
@@ -58,6 +58,12 @@ function captainFree(cap) {
 /** จำนวนรอบสูงสุดของงาน (ปรับได้ต่อโปรเจกต์ใน project.json qa.maxAttempts) */
 function maxAttemptsFor(job) {
   return getJobContext(job?.id)?.pack?.config?.qa?.maxAttempts || MAX_ATTEMPTS;
+}
+/** รอบสูงสุดที่ QA ส่งกลับแก้ได้: คำขอภาพอย่างเดียวทำใหม่ได้ไม่เกิน 1 รอบ (IMAGE_JOB_MAX_ATTEMPTS ค่าเริ่มต้น 2 = รอบแรก + ทำใหม่ 1) เพื่อคุมค่าสร้างภาพ — ไม่กระทบการลองใหม่เมื่องานล้มเหลว */
+export const IMAGE_JOB_MAX_ATTEMPTS = Math.max(1, Math.round(Number(process.env.IMAGE_JOB_MAX_ATTEMPTS) || 2));
+function qaMaxAttemptsFor(job) {
+  const base = maxAttemptsFor(job);
+  return job && isImageOnlyGoal(job.goal) ? { max: Math.min(base, IMAGE_JOB_MAX_ATTEMPTS), imageOnly: true } : { max: base, imageOnly: false };
 }
 
 /** ชื่อที่ใช้เรียกคนนี้ใน log/ผลงานของโจทย์นั้น: ชื่อเฉพาะโปรเจกต์ (project.json) ถ้าโจทย์ผูกกับโปรเจกต์ ไม่งั้นชื่อกลาง */
@@ -323,6 +329,7 @@ function buildContext(task) {
         roleLabel: ROLES[p.role]?.label || p.role,
         output: p.output,
         attempts: p.attempts,
+        files: imageFilesOf(p), // ภาพที่งานนั้นสร้าง (ทุกรอบ) → QA ในโหมด live ได้เห็นภาพจริง (executor แนบภาพล่าสุดเป็น image block)
       };
     }
   }
@@ -486,12 +493,12 @@ function handleReview(reviewTask, reviewer) {
     bus.log(`🏅 ${dn(reviewer, producer.jobId)} ให้ "${producer.title}" ${r.score}/100 — ผ่าน`, { taskId: producer.id });
     return;
   }
-  const maxA = maxAttemptsFor(getJob(producer.jobId));
+  const { max: maxA, imageOnly } = qaMaxAttemptsFor(getJob(producer.jobId));
   if (producer.attempts >= maxA) {
     producer.review = { ...r, acceptedWithNotes: true };
     recordQuality(producerAgent, r.score);
     emitTask("task.review", producer, { approved: false, score: r.score, accepted: true });
-    bus.log(`⚠️ "${producer.title}" ไม่ผ่าน QA ครบ ${maxA} รอบ — กัปตันรับงานพร้อมหมายเหตุ`, { taskId: producer.id, level: "warn" });
+    bus.log(`⚠️ "${producer.title}" ไม่ผ่าน QA ครบ ${maxA} รอบ${imageOnly ? ` (คำขอภาพอย่างเดียว ทำใหม่ได้ไม่เกิน ${maxA - 1} รอบ เพื่อคุมค่าสร้างภาพ)` : ""} — กัปตันรับงานพร้อมหมายเหตุ`, { taskId: producer.id, level: "warn" });
     return;
   }
 
@@ -516,7 +523,9 @@ function handleReview(reviewTask, reviewer) {
   recordHandoff(reviewer, producerAgent);
   emitTask("task.handoff", producer, { from: reviewer.id, to: producer.pinnedAgentId, reason: producer.feedback, manual: false, score: r.score });
   emitTask("task.updated", reviewTask);
-  bus.log(`🔁 ${dn(reviewer, producer.jobId)} ส่ง "${producer.title}" กลับให้ ${dn(producerAgent, producer.jobId)} แก้ (คะแนน ${r.score}/100)`, { taskId: producer.id });
+  const imgs = imageFilesOf(producer).length;
+  const imgNote = imgs ? (r.redoImage === false ? " · ใช้ภาพเดิม ไม่สร้างใหม่" : r.redoImage === true ? " · QA ขอให้วาดภาพใหม่" : "") : "";
+  bus.log(`🔁 ${dn(reviewer, producer.jobId)} ส่ง "${producer.title}" กลับให้ ${dn(producerAgent, producer.jobId)} แก้ (คะแนน ${r.score}/100${imgNote})`, { taskId: producer.id });
 }
 
 function fail(task, agent, err) {

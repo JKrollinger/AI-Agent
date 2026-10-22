@@ -18,6 +18,7 @@ const D = await import(new URL("../../server/deliverables.js", import.meta.url).
 const A = await import(new URL("../../server/agents.js", import.meta.url).href);
 const P = await import(new URL("../../server/projects.js", import.meta.url).href);
 const E = await import(new URL("../../server/executor.js", import.meta.url).href);
+const ST = await import(new URL("../../server/state.js", import.meta.url).href);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- 1) PNG encoder ----------
@@ -260,7 +261,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const r2 = await tool.def.run({ prompt: "b", size: "wide" }, {});
   assert.ok(!r2.is_error); assert.equal(r2.data.file.width, 1920);
   const r3 = await tool.def.run({ prompt: "c" }, {});
-  assert.equal(r3.is_error, true); assert.match(r3.content, /เกินจำนวนภาพต่องาน \(2\)/);
+  assert.equal(r3.is_error, true); assert.match(r3.content, /ครบ 2 ภาพแล้ว \(นับรวมรอบก่อน\)/);
   assert.equal((await tool.def.run({ prompt: "" }, {})).is_error, true);
   assert.equal(tool.files.length, 2); assert.equal(tool.count, 2); assert.deepEqual(tool.usage(), { requests: 2, imageUsd: 0 });
   const fileNotes = progress.filter((p) => p.toolFile);
@@ -359,6 +360,68 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.deepEqual(I.pngSize(ph1.buffer), { width: 1024, height: 1024 });
   assert.ok(I.placeholderPng(c.prompt, c.size, { style: c.style }).buffer.equals(ph1.buffer), "ยัง deterministic");
   console.log("✅ SIM: คำขอภาพอย่างเดียว → นักการตลาด + QA, คำขอผสม → แผนเต็ม + งานภาพ, ชนิดภาพ → prompt/ขนาด/สไตล์/ไฟล์, แฟรนไชส์ → ORIGINAL, displayText ไทย → [TH] ไม่มีกล่อง");
+}
+
+// ---------- 10) ทำใหม่หลัง QA: นับภาพรวมทุกรอบ, ใช้ภาพเดิม, QA เห็นภาพจริง, ผลตรวจจำลองของงานภาพ ----------
+{
+  const cfg2 = { ...I.imageConfig(), maxPerTask: 2 };
+  const job = ST.createJob("สร้างภาพการ์ตูนแมว");
+  const task = { id: "task-redo-1", jobId: job.id, title: "สร้างภาพการ์ตูน: แมว", role: "marketer", deliverables: [] };
+  const agent = { id: "mkt-1", name: "ริน" };
+  // รอบแรกสร้าง 1 ภาพ → ไฟล์จริง + task.deliverables (ผู้ประสานงานต่อท้ายให้ในระบบจริง)
+  const t1 = E.createImageTool({ agent, task, context: { goal: job.goal }, sim: true, cfg: cfg2 });
+  const r1 = await t1.def.run({ prompt: "cute cartoon cat, original character", size: "square", filename: "cat" });
+  assert.ok(!r1.is_error); task.deliverables.push(r1.data.file);
+  assert.match(r1.content, /ใช้ไปแล้ว 1\/2 ภาพ \(รวมทุกรอบของงานนี้\)/); assert.deepEqual(t1.usage(), { requests: 1, imageUsd: 0 });
+  // MCP ภาพไม่นับ
+  task.deliverables.push({ kind: "image", provider: "mcp:playwright", path: "files/shot.png" });
+  assert.deepEqual(E.imageFilesOf(task).map((f) => f.path), [r1.data.file.path]);
+  // รอบที่ 2: เครื่องมือใหม่เริ่มนับจาก 1 → สร้างได้อีก 1 แล้วเกิน
+  const t2 = E.createImageTool({ agent, task, context: { goal: job.goal }, sim: true, cfg: cfg2 });
+  assert.equal(t2.count, 1);
+  const r2 = await t2.def.run({ prompt: "cute cartoon cat v2", size: "square", filename: "cat" });
+  assert.ok(!r2.is_error); assert.match(r2.content, /ใช้ไปแล้ว 2\/2/);
+  const r3 = await t2.def.run({ prompt: "cute cartoon cat v3", size: "square" });
+  assert.equal(r3.is_error, true); assert.match(r3.content, /ครบ 2 ภาพแล้ว \(นับรวมรอบก่อน\)/);
+  assert.deepEqual(t2.usage(), { requests: 1, imageUsd: 0 }, "ค่าใช้จ่ายรอบนี้นับเฉพาะภาพที่สร้างในรอบนี้");
+  task.deliverables.push(r2.data.file);
+  // นโยบาย
+  const base = { deliverables: [r1.data.file] };
+  assert.equal(E.imagePolicy(base, cfg2).reason, "first", "ยังไม่มี feedback = รอบปกติ");
+  assert.equal(E.imagePolicy({ deliverables: [] , feedback: "x" }, cfg2).reason, "first", "ไม่มีภาพเดิม → สร้างได้");
+  let p = E.imagePolicy({ ...base, feedback: "1. ควรเสนอแคปชัน", review: { redoImage: false } }, cfg2);
+  assert.equal(p.allowNew, false); assert.equal(p.reason, "reuse"); assert.equal(p.prior.length, 1);
+  p = E.imagePolicy({ ...base, feedback: "1. ควรเสนอแคปชัน", review: { redoImage: true } }, cfg2);
+  assert.equal(p.reason, "redo"); assert.equal(p.remaining, 1); assert.equal(p.allowNew, true);
+  assert.equal(E.imagePolicy({ ...base, feedback: "1. โทนสีจืดเกินไป", review: { score: 50 } }, cfg2).reason, "redo", "ไม่มี redoImage → ดูคำใน feedback (สี = เกี่ยวกับภาพ)");
+  assert.equal(E.imagePolicy({ ...base, feedback: "1. ควรเพิ่มแคปชันอีก 2 แบบ", review: {} }, cfg2).reason, "reuse", "feedback ไม่เกี่ยวกับภาพ → ใช้ภาพเดิม");
+  p = E.imagePolicy({ deliverables: [r1.data.file, r2.data.file], feedback: "x", review: { redoImage: true } }, cfg2);
+  assert.equal(p.reason, "quota"); assert.equal(p.allowNew, false);
+  assert.equal(E.feedbackNeedsNewImage({ feedback: "background too busy" }), true); assert.equal(E.feedbackNeedsNewImage({ feedback: "add a caption" }), false);
+  // QA เห็นภาพจริง
+  const ib = E.reviewImageBlocks(job, [r1.data.file, r2.data.file, { path: "files/none.png", mime: "image/png", width: 1, height: 1 }, { path: "files/x.svg", mime: "image/svg+xml" }]);
+  assert.deepEqual(ib.used, [r2.data.file.path], "max 3 ล่าสุด: ตัดภาพแรก, ไฟล์ไม่มี/ชนิดไม่รองรับถูกข้าม");
+  assert.equal(ib.skipped.length, 2); assert.ok(ib.skipped.some((s) => /svg/.test(s.reason)) && ib.skipped.some((s) => s.path === "files/none.png"));
+  const ib2 = E.reviewImageBlocks(job, [r1.data.file]);
+  assert.equal(ib2.blocks.length, 2); assert.equal(ib2.blocks[0].type, "text"); assert.match(ib2.blocks[0].text, /^ภาพ files\/cat/);
+  assert.equal(ib2.blocks[1].type, "image"); assert.equal(ib2.blocks[1].source.type, "base64"); assert.equal(ib2.blocks[1].source.media_type, "image/png");
+  assert.ok(Buffer.from(ib2.blocks[1].source.data, "base64").subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "เป็น PNG จริงจากดิสก์");
+  assert.deepEqual(E.reviewImageBlocks(job, [r1.data.file], { maxBytes: 100 }).used, [], "ไฟล์ใหญ่เกิน → ข้าม");
+  assert.deepEqual(E.reviewImageBlocks(null, [r1.data.file]).blocks, []);
+  // ผลตรวจจำลองของงานภาพ
+  process.env.SIM_QA_PASS = "0"; process.env.SIM_QA_REDO_IMAGE = "0";
+  let rv = E.simReview({ reviewTarget: { title: "สร้างภาพการ์ตูน", attempts: 1, files: [r1.data.file] } });
+  assert.equal(rv.approved, false); assert.equal(rv.redoImage, false); assert.match(rv.summary, /ตรวจจากภาพ files\/cat/); assert.match(rv.summary, /ใช้ภาพเดิมได้/);
+  assert.ok(!/สี|องค์ประกอบ|พื้นหลัง/.test(rv.feedback), "เหตุผลแบบแก้ข้อความ: " + rv.feedback);
+  process.env.SIM_QA_REDO_IMAGE = "1";
+  rv = E.simReview({ reviewTarget: { title: "x", attempts: 1, files: [r1.data.file] } });
+  assert.equal(rv.redoImage, true); assert.match(rv.summary, /ต้องวาดภาพใหม่/);
+  rv = E.simReview({ reviewTarget: { title: "x", attempts: 1 } });
+  assert.equal(rv.redoImage, false, "งานไม่มีภาพ → redoImage false");
+  process.env.SIM_QA_PASS = "1";
+  assert.equal(E.simReview({ reviewTarget: { title: "x", attempts: 1, files: [r1.data.file] } }).approved, true);
+  delete process.env.SIM_QA_PASS; delete process.env.SIM_QA_REDO_IMAGE;
+  console.log("✅ ทำใหม่หลัง QA: เพดานภาพรวมทุกรอบ (usage นับเฉพาะรอบนี้), imagePolicy first/redo/reuse/quota, QA ได้ภาพจริง (base64 PNG, ล่าสุด 3, ข้ามไฟล์ใหญ่/ไม่มี/ไม่รองรับ), simReview redoImage + SIM_QA_PASS/SIM_QA_REDO_IMAGE");
 }
 
 console.log("\ntest-image ผ่านทั้งหมด");
