@@ -24,3 +24,9 @@ tools/office3d/.bin/
 # ภาพใบหน้าพนักงานที่ผู้ใช้วางเอง (มักเป็นภาพจากเกม/ภาพส่วนตัว) — ดู docs/09-office3d.md §8
 public/office3d/portraits/*
 !public/office3d/portraits/README.md
+
+# Impeccable (สกิลออกแบบ): ภาพ/ไฟล์ชั่วคราวของรอบตรวจ ไม่เข้า git — PRODUCT.md, DESIGN.md, .impeccable/surfaces, .impeccable/critique เข้า git
+.impeccable/review/
+.impeccable/live/
+.impeccable/mocks/
+.impeccable/build/
