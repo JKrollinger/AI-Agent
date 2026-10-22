@@ -73,7 +73,7 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"><svg class="i"><use href="#i-sword"/></svg></span>
+      <span class="brand-mark" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sword"/></svg></span>
       <div class="brand-text">
         <h1>AI Workforce Control Center</h1>
         <span class="brand-sub">ศูนย์ควบคุมพนักงาน AI</span>
@@ -85,8 +85,8 @@
     </div>
     <time id="clock" class="clock" title="เวลาปัจจุบันของเครื่องที่เปิดหน้าเว็บ"><b>--:--:--</b><small></small></time>
     <div class="topbar-actions">
-      <button type="button" id="settingsBtn" class="btn ghost" title="ตั้งค่าโหมด SIM/LIVE และโมเดล/หน้าที่/เครื่องมือต่อคน"><svg class="i"><use href="#i-settings"/></svg><span>ตั้งค่า AI</span></button>
-      <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i"><use href="#i-logout"/></svg></button>
+      <button type="button" id="settingsBtn" class="btn ghost" title="ตั้งค่าโหมด SIM/LIVE และโมเดล/หน้าที่/เครื่องมือต่อคน"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>ตั้งค่า AI</span></button>
+      <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
     </div>
   </header>
 
@@ -96,10 +96,10 @@
     <main class="main" id="main">
       <form id="jobForm" class="command card" autocomplete="off">
         <label class="sr-only" for="goalInput">โจทย์ที่ต้องการมอบหมายให้ทีม AI</label>
-        <input id="goalInput" type="text" maxlength="2000" placeholder="พิมพ์โจทย์ เช่น วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้าภายใน 90 วัน" />
+        <input id="goalInput" type="text" maxlength="2000" placeholder="พิมพ์โจทย์ เช่น วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้าภายใน 90 วัน  (กด / เพื่อมาที่ช่องนี้)" />
         <label class="sr-only" for="projectSelect">โปรเจกต์</label>
         <select id="projectSelect" class="proj-select hidden" title="โปรเจกต์ที่จะให้ทีม AI ทำงานให้ (ลงทะเบียนด้วย tools/grock.mjs init)"><option value="">ไม่ระบุโปรเจกต์</option></select>
-        <button type="submit" class="btn primary"><svg class="i"><use href="#i-send"/></svg><span>มอบหมายงาน</span></button>
+        <button type="submit" class="btn primary"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>มอบหมายงาน</span></button>
         <button type="button" id="demoBtn" class="btn ghost" title="สั่งโจทย์ตัวอย่างเพื่อดูทีมทำงาน">ลองงานตัวอย่าง</button>
       </form>
 
@@ -107,7 +107,7 @@
 
       <section class="card stage-card" id="stageCard">
         <header class="card-head">
-          <h2 class="card-title"><svg class="i"><use href="#i-building"/></svg>ออฟฟิศ 3 มิติ <span class="r-sub">ตัวละครเคลื่อนไหวตามสถานะงานจริง · แตะตัวละคร = รายละเอียด · แตะจอคอม = หน้าจอการทำงาน</span></h2>
+          <h2 class="card-title"><svg class="i" aria-hidden="true"><use href="#i-building"/></svg>ออฟฟิศ 3 มิติ <span class="r-sub">แตะตัวละคร = รายละเอียด · แตะจอคอม = หน้าจอการทำงาน</span></h2>
           <div class="card-tools">
             <label class="speed" id="speedCtl"><span>ความเร็วจำลอง</span>
               <select id="speedRange" aria-label="ความเร็วจำลอง">
@@ -115,12 +115,12 @@
               </select>
             </label>
             <button type="button" id="camReset" class="btn ghost small" title="กลับมุมกล้องเริ่มต้น (หรือดับเบิลคลิกพื้นในฉาก) — ลากซ้ายหมุน · ลากขวาเลื่อน · ล้อซูม"><svg class="i"><use href="#i-rotate"/></svg><span>มุมกล้อง</span></button>
-            <button type="button" id="stageToggle" class="btn ghost small" aria-expanded="true" aria-controls="stage"><svg class="i"><use href="#i-collapse"/></svg><span>ยุบ</span></button>
+            <button type="button" id="stageToggle" class="btn ghost small" aria-expanded="true" aria-controls="stage"><svg class="i" aria-hidden="true"><use href="#i-collapse"/></svg><span>ยุบ</span></button>
           </div>
         </header>
         <div class="stage" id="stage">
           <!-- ฉากออฟฟิศ 3 มิติ (public/office3d/) — คุยกับ app.js ด้วย postMessage (แตะตัวละคร → drawer, แตะจอ → หน้าจอการทำงานจริง) -->
-          <iframe id="office3d" class="office3d" src="office3d/index.html?embed=1&amp;theme=light" title="ออฟฟิศทีม AI 3 มิติ: ตัวละครเคลื่อนไหวตามสถานะงานจริง" loading="lazy"></iframe>
+          <iframe id="office3d" class="office3d" src="office3d/index.html?embed=1&amp;theme=light" title="ออฟฟิศทีม AI 3 มิติ: ตัวละครเคลื่อนไหวตามสถานะงานจริง" tabindex="-1"></iframe>
         </div>
       </section>
 
@@ -146,6 +146,7 @@
   <dialog id="screen" class="modal-dialog" aria-labelledby="screenTitle"></dialog>
   <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle"></dialog>
   <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
+  <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="app.js"></script>
 </body>

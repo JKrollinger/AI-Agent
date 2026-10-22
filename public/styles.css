@@ -72,7 +72,7 @@ p { margin: 0; }
 .brand-mark { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--primary); color: #fff; flex: none; }
 .brand-mark .i { width: 18px; height: 18px; vertical-align: 0; }
 .brand-text { display: flex; flex-direction: column; min-width: 0; }
-.brand h1 { font-size: var(--fs-lg); white-space: nowrap; }
+.brand h1 { font-size: var(--fs-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-sub { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 .topbar-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pill {
@@ -80,8 +80,8 @@ p { margin: 0; }
   font-size: var(--fs-xs); font-weight: 600; line-height: 18px; border: 1px solid var(--line); background: var(--card-2); color: var(--muted); white-space: nowrap;
 }
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
-.pill.mode.sim { color: var(--yellow-text); background: var(--yellow-soft); border-color: #f7dfa6; }
-.pill.mode.live { color: var(--ok-text); background: var(--ok-soft); border-color: #bfe6c5; }
+.pill.mode.sim { color: var(--info-text); background: var(--info-soft); border-color: #bcd6f1; }
+.pill.mode.live { color: var(--warn-text); background: var(--warn-soft); border-color: #f5c9a8; }
 .pill.conn.on { color: var(--ok-text); background: var(--ok-soft); border-color: #bfe6c5; }
 .pill.conn.off { color: var(--bad-text); background: var(--bad-soft); border-color: #f0bcbc; }
 .clock { margin-left: auto; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
@@ -170,8 +170,8 @@ select { appearance: auto; }
   background: #eef1f5; color: var(--muted); border: 1px solid transparent;
 }
 .chip.planning, .chip.synthesizing { background: var(--yellow-soft); color: var(--yellow-text); }
-.chip.running, .chip.assigned, .chip.working { background: var(--ok-soft); color: var(--ok-text); }
-.chip.queued { background: var(--info-soft); color: var(--info-text); }
+.chip.running, .chip.assigned, .chip.working { background: var(--info-soft); color: var(--info-text); }
+.chip.queued { background: #eef1f5; color: var(--muted); }
 .chip.done { background: var(--ok-soft); color: var(--ok-text); }
 .chip.failed { background: var(--bad-soft); color: var(--bad-text); }
 .chip.cancelled, .chip.idle { background: #eef1f5; color: var(--muted); }
@@ -219,7 +219,7 @@ button.kpi:hover { border-color: #c3cad3; }
 
 /* ---------- Stage (ฉากออฟฟิศ 3 มิติ) ---------- */
 .stage-card .card-head { border-bottom-color: var(--line); }
-.stage { position: relative; height: clamp(240px, 40vh, 520px); background: #dfe3e8; border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
+.stage { position: relative; height: clamp(200px, 32vh, 420px); background: #dfe3e8; border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
 .stage-card.collapsed .stage { display: none; }
 .stage-card.collapsed .card-head { border-bottom: 0; }
 .stage .office3d { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #dfe3e8; }
@@ -238,7 +238,7 @@ button.kpi:hover { border-color: #c3cad3; }
 .tabs .count { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; background: #eef1f5; padding: 0 7px; border-radius: 999px; line-height: 18px; }
 .tabs .count:empty { display: none; }
 .tabs .count .pending-badge { color: var(--warn-text); margin-left: 4px; }
-.tab-body { padding: 0 0 4px; overflow-x: auto; min-width: 0; position: relative; }
+.tab-body { padding: 0 0 4px; overflow-x: auto; min-width: 0; position: relative; container-type: inline-size; container-name: panel; }
 .tab-body:focus-visible { outline-offset: -2px; }
 .tab-body > .ttable { min-width: 760px; }
 .empty { color: var(--muted); text-align: center; padding: 40px 16px; display: grid; gap: 10px; justify-items: center; }
@@ -249,6 +249,7 @@ button.kpi:hover { border-color: #c3cad3; }
 .ttable { width: 100%; border-collapse: collapse; }
 .ttable th { position: relative; text-align: left; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); padding: 8px 12px; background: var(--card-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
 .ttable th .th-legend { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+.ttable th .th-legend.short { display: none; }
 .ttable td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .ttable tbody tr:last-child td { border-bottom: 0; }
 .ttable .num, .ttable .c-meta { font-variant-numeric: tabular-nums; }
@@ -258,7 +259,9 @@ button.kpi:hover { border-color: #c3cad3; }
 /* ตารางงาน (Planner): แถวหัวโจทย์ → แถวงาน (ไม่ซ้อนการ์ด) */
 .task-row { cursor: pointer; transition: background var(--dur) var(--ease); }
 .task-row:hover { background: var(--card-2); }
-.task-row[aria-selected="true"] { background: var(--primary-soft); }
+.task-row.selected { background: var(--primary-soft); }
+.task-row.is-done .tl-dot.on { background: #bfe6c5; border-color: #bfe6c5; }
+.task-row.is-done .tl-dot.on + .tl-dot.on::before { background: #bfe6c5; }
 .task-row .c-title { max-width: 300px; min-width: 180px; }
 .tasks-table th, .tasks-table td { padding-left: 10px; padding-right: 10px; }
 .task-row .sub { color: var(--muted); font-size: var(--fs-xs); display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
@@ -374,6 +377,9 @@ button.kpi:hover { border-color: #c3cad3; }
 .tool-log img.mini { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); margin-top: 4px; display: block; }
 
 /* ---------- Drawer (รายละเอียดคน/งาน) ---------- */
+@media (min-width: 1280px) {
+  body.drawer-open .main { margin-right: 480px; }
+}
 .drawer {
   position: fixed; top: var(--top-h); right: 0; bottom: 0; width: min(480px, 100vw); z-index: 40;
   background: var(--card); border-left: 1px solid var(--line); box-shadow: var(--shadow-lg); display: flex; flex-direction: column;
@@ -404,6 +410,11 @@ button.kpi:hover { border-color: #c3cad3; }
 .stream.diff .del { color: var(--bad-text); }
 .stream.diff .hk { color: var(--info-text); }
 .stream.diff .hd { color: var(--muted); }
+.more { margin-top: 10px; }
+.more summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; padding: 4px 0; }
+.more summary:hover { color: var(--text); }
+.more[open] summary { margin-bottom: 8px; }
+.md.compact { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); max-height: 320px; max-width: none; }
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
 .kv div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--line); padding: 3px 0; }
 .kv b { font-weight: 600; }
@@ -482,6 +493,8 @@ button.kpi:hover { border-color: #c3cad3; }
 
 /* หน้าจอการทำงานจริง */
 .scr-term { max-height: 280px; overflow: auto; background: #1d2430; border: 1px solid #2c3542; border-radius: var(--radius); }
+.scr-term.done { background: transparent; border: 0; }
+.scr-term.done .md.compact { max-height: 280px; }
 .scr-term pre { margin: 0; padding: 10px 12px; font: var(--fs-xs)/1.6 var(--mono); color: #d8e3f0; white-space: pre-wrap; word-break: break-word; }
 .scr-term pre.live::after { content: "▍"; animation: blink 1s steps(1) infinite; color: #3fd1a8; }
 .tool-log { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
@@ -509,6 +522,7 @@ button.kpi:hover { border-color: #c3cad3; }
 /* ---------- Responsive ---------- */
 @media (max-width: 1400px) {
   .ttable th .th-legend { display: none; }
+  .ttable th .th-legend.short { display: inline; }
 }
 @media (max-width: 1280px) {
   :root { --rail-w: 224px; }
@@ -519,8 +533,8 @@ button.kpi:hover { border-color: #c3cad3; }
   .tab-body > .ttable { min-width: 0; }
   .c-prog { min-width: 130px; }
 }
-/* จอแคบกว่า 1100: ตารางงานเป็นรายการ (แต่ละงานเป็นบล็อก: ชื่อ/สถานะ → ผู้รับ → ไทม์ไลน์ → ความคืบหน้า → QA·เครื่องมือ·ต้นทุน) */
-@media (max-width: 1100px) {
+/* กล่องตารางแคบกว่า 820px (จอแคบ หรือ drawer ดัน main ให้แคบ): ตารางงานเป็นรายการบล็อกต่องาน */
+@container panel (max-width: 820px) {
   .ttable.tasks-table thead { display: none; }
   .tab-body > .ttable.tasks-table { min-width: 0; }
   .ttable.tasks-table, .ttable.tasks-table tbody, .ttable.tasks-table tr, .ttable.tasks-table td { display: block; }
@@ -547,6 +561,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .roster { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .roster-head { display: none; }
+  .roster { mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .roster-row { grid-template-columns: 28px minmax(0, 1fr); gap: 8px; width: auto; flex: none; padding: 6px 10px 6px 6px; margin: 0; border-color: var(--line); border-radius: 999px; min-height: 44px; align-items: center; }
   .r-avatar { width: 28px; height: 28px; }
   .r-avatar .avatar-face, .r-avatar .avatar-emoji { width: 28px; height: 28px; }
@@ -568,7 +583,9 @@ button.kpi:hover { border-color: #c3cad3; }
   .topbar { gap: 8px; padding: 0 12px; }
   .brand-mark { width: 28px; height: 28px; border-radius: 6px; }
   .brand h1 { font-size: var(--fs); }
-  .topbar-status .pill.conn { display: none; }
+  .brand-text { min-width: 0; }
+  .topbar-status .pill.conn { width: 10px; height: 10px; padding: 0; font-size: 0; border-radius: 50%; overflow: hidden; }
+  .topbar-status .pill.conn::before { width: 100%; height: 100%; }
   .clock { display: none; }
   .topbar-actions { margin-left: auto; }
   #settingsBtn span { display: none; }
