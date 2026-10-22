@@ -261,7 +261,8 @@ button.kpi:hover { border-color: #c3cad3; }
 .task-row { cursor: pointer; transition: background var(--dur) var(--ease); }
 .task-row:hover { background: var(--card-2); }
 .task-row[aria-selected="true"] { background: var(--primary-soft); }
-.task-row .c-title { max-width: 320px; min-width: 180px; }
+.task-row .c-title { max-width: 300px; min-width: 180px; }
+.tasks-table th, .tasks-table td { padding-left: 10px; padding-right: 10px; }
 .task-row .sub { color: var(--muted); font-size: var(--fs-xs); display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .task-row .c-who { white-space: nowrap; }
 .who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
@@ -280,8 +281,9 @@ button.kpi:hover { border-color: #c3cad3; }
 .job-meta .sep { color: var(--line-2); }
 .c-status { white-space: nowrap; }
 .c-tl { white-space: nowrap; }
-.c-prog { min-width: 150px; max-width: 260px; }
-.c-meta { color: var(--muted); font-size: var(--fs-xs); min-width: 120px; }
+.c-prog { min-width: 150px; max-width: 220px; }
+.c-meta { color: var(--muted); font-size: var(--fs-xs); min-width: 110px; }
+.tasks-table th:last-child { white-space: normal; min-width: 110px; }
 .c-meta .qa { font-weight: 600; color: var(--ok-text); }
 .c-meta .qa.low { color: var(--warn-text); }
 .done-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-text); font-size: var(--fs-xs); font-weight: 600; }
