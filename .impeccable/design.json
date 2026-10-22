@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-22T09:40:00+07:00",
+  "generatedAt": "2026-10-22T11:20:00+07:00",
   "title": "Design System: AI Workforce Control Center",
   "extensions": {
     "colorMeta": {
@@ -39,6 +39,7 @@
       "chip-neutral": { "role": "neutral", "displayName": "Chip Grey", "canonical": "#eef1f5", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(86% 0.008 250)", "oklch(95% 0.005 250)", "oklch(98% 0.003 250)"] },
       "track": { "role": "neutral", "displayName": "Track", "canonical": "#e6e9ee", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(86% 0.008 250)", "oklch(93% 0.006 250)", "oklch(98% 0.003 250)"] },
       "dot-slate": { "role": "neutral", "displayName": "Dot Slate", "canonical": "#8b97ad", "tonalRamp": ["oklch(15% 0.02 255)", "oklch(26% 0.025 255)", "oklch(40% 0.03 255)", "oklch(52% 0.03 255)", "oklch(64% 0.03 255)", "oklch(76% 0.025 255)", "oklch(88% 0.015 255)", "oklch(96% 0.006 255)"] },
+      "warn-hover": { "role": "secondary", "displayName": "Attention Orange Hover", "canonical": "#fbe0cf", "tonalRamp": ["oklch(15% 0.06 45)", "oklch(28% 0.10 45)", "oklch(40% 0.14 45)", "oklch(52% 0.17 45)", "oklch(68% 0.19 45)", "oklch(80% 0.14 45)", "oklch(92% 0.05 45)", "oklch(96% 0.03 45)"] },
       "stage-floor": { "role": "neutral", "displayName": "Stage Floor", "canonical": "#dfe3e8", "tonalRamp": ["oklch(15% 0.01 250)", "oklch(26% 0.01 250)", "oklch(40% 0.01 250)", "oklch(55% 0.01 250)", "oklch(70% 0.01 250)", "oklch(82% 0.01 250)", "oklch(91% 0.007 250)", "oklch(97% 0.004 250)"] }
     },
     "typographyMeta": {
@@ -69,10 +70,10 @@
     "breakpoints": [
       { "name": "legend-hide", "value": "1400px" },
       { "name": "rail-narrow", "value": "1280px" },
-      { "name": "table-drop-meta", "value": "@container panel (max-width: 1000px) — .tab-body is the container; table-layout: fixed with column widths 31/16/17/17/19 %, hides .c-meta + its th and .tl-label, short legend wraps on its own line, cells ellipsize" },
-      { "name": "table-to-list", "value": "@container panel (max-width: 700px) — block rows; triggers on narrow viewports and when the drawer pushes .main" },
+      { "name": "table-fixed", "value": "@container panel (max-width: 1000px) — .tab-body is the container; 5-column table-layout: fixed with widths 32/17/17/15/19 %, hides .tl-label and both legends (th carries title), clamps .c-who b to 2 lines, cells ellipsize" },
+      { "name": "table-to-list", "value": "@container panel (max-width: 700px) — block rows (title status / who / tl / prog); triggers on narrow viewports and when the drawer pushes .main" },
       { "name": "drawer-push", "value": "(min-width: 1280px) body.drawer-open .main { margin-right: var(--drawer-w) } — --drawer-w is 400px at 1280–1520 and 480px above" },
-      { "name": "drawer-push-mid", "value": "(min-width: 1000px) and (max-width: 1279px) body.drawer-open .main { margin-right: 400px } and .drawer { width: 400px }" },
+      { "name": "drawer-push-mid", "value": "(min-width: 1000px) and (max-width: 1279px) body.drawer-open .main { margin-right: 360px }, .drawer { width: 360px }; .kpis stack as short rows (same pattern as ≤600) and .card-title takes the full row" },
       { "name": "brand-detail-hide", "value": "1100px" },
       { "name": "single-column", "value": "900px" },
       { "name": "phone", "value": "600px" },
