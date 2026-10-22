@@ -205,7 +205,7 @@ button.kpi { cursor: pointer; }
 button.kpi:hover { border-color: #c3cad3; }
 .kpi .l { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; grid-column: 1 / -1; }
 .kpi .v { font-size: var(--fs-xl); font-weight: 700; line-height: 1.15; }
-.kpi .v .unit { font-size: var(--fs); font-weight: 600; color: var(--muted); margin-left: 4px; }
+.kpi .v .unit { font-size: var(--fs); font-weight: 600; color: var(--muted); }
 .kpi .d { color: var(--muted); font-size: var(--fs-xs); grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .kpi .ic { grid-row: 2; grid-column: 2; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--card-2); color: var(--muted); }
 .kpi.attention .ic { background: var(--warn-soft); color: var(--warn-text); }
@@ -378,7 +378,18 @@ button.kpi:hover { border-color: #c3cad3; }
 
 /* ---------- Drawer (รายละเอียดคน/งาน) ---------- */
 @media (min-width: 1280px) {
-  body.drawer-open .main { margin-right: 480px; }
+  body.drawer-open .main { margin-right: var(--drawer-w, 480px); }
+  body.drawer-open .drawer { width: var(--drawer-w, 480px); }
+}
+@media (min-width: 1280px) and (max-width: 1520px) {
+  :root { --drawer-w: 400px; }
+}
+/* กล่องตารางแคบลง (drawer ดัน): ซ่อนคอลัมน์ QA·เครื่องมือ·ต้นทุน และบีบความคืบหน้าก่อนจะกลายเป็นบล็อก */
+@container panel (max-width: 1000px) {
+  .tasks-table .c-meta, .tasks-table th:last-child { display: none; }
+  .tasks-table .c-prog { min-width: 120px; max-width: 180px; }
+  .task-row .c-title { max-width: 240px; }
+  .tasks-table .th-legend { display: none !important; }
 }
 .drawer {
   position: fixed; top: var(--top-h); right: 0; bottom: 0; width: min(480px, 100vw); z-index: 40;
@@ -393,7 +404,7 @@ button.kpi:hover { border-color: #c3cad3; }
 .d-head .role { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .d-head .d-tools { display: flex; gap: 6px; align-items: center; flex: none; }
 .d-body { padding: 14px 16px 24px; overflow: auto; flex: 1; display: grid; gap: 16px; align-content: start; scrollbar-width: thin; }
-.section h3 { margin: 0 0 8px; font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 6px; }
+.section > h3 { margin: 0 0 8px; font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 6px; }
 .section .body { font-size: var(--fs); }
 .duty { background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }
 .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -534,7 +545,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .c-prog { min-width: 130px; }
 }
 /* กล่องตารางแคบกว่า 820px (จอแคบ หรือ drawer ดัน main ให้แคบ): ตารางงานเป็นรายการบล็อกต่องาน */
-@container panel (max-width: 820px) {
+@container panel (max-width: 700px) {
   .ttable.tasks-table thead { display: none; }
   .tab-body > .ttable.tasks-table { min-width: 0; }
   .ttable.tasks-table, .ttable.tasks-table tbody, .ttable.tasks-table tr, .ttable.tasks-table td { display: block; }
@@ -545,7 +556,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .task-row .c-who { grid-area: who; }
   .task-row .c-tl { grid-area: tl; margin-top: 4px; }
   .task-row .c-prog { grid-area: prog; min-width: 0; max-width: none; }
-  .task-row .c-meta { grid-area: meta; min-width: 0; }
+  .task-row .c-meta { grid-area: meta; min-width: 0; display: block; }
   .row-btn { white-space: normal; }
   .patch-row td { padding: 0 12px 12px; }
   .job-head { flex-wrap: wrap; }
@@ -639,6 +650,8 @@ button.kpi:hover { border-color: #c3cad3; }
 }
 @media (pointer: coarse) {
   .btn, .tabs button, .roster-row, .result .head, .mini-row { min-height: 44px; }
+  .d-head .close, .m-head .close { width: 44px; min-height: 44px; }
+  .more summary { min-height: 44px; display: flex; align-items: center; }
   .row-btn { min-height: 44px; display: flex; align-items: center; padding: 0; margin: 0; }
   .btn.small { min-height: 40px; }
   .toast .close { min-width: 36px; min-height: 36px; }

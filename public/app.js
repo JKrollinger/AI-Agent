@@ -399,16 +399,16 @@ function renderKpis() {
     </button>
     <button type="button" class="card kpi${t.running ? " busy" : " zero"}" data-kpi="running" title="ไปยังแท็บงาน">
       <div class="l">กำลังทำ</div>
-      <div class="v">${t.running ?? 0}<span class="unit">งาน</span></div>
+      <div class="v">${t.running ?? 0}<span class="unit"> งาน</span></div>
       <span class="ic">${icon("activity")}</span>
       <div class="d">รอคิว ${t.queued ?? 0} · ว่าง ${freeWorkers}/${t.workersTotal ?? 0} คน · เสร็จแล้ว ${t.done ?? 0}</div>
     </button>
-    <div class="card kpi">
+    <button type="button" class="card kpi" data-kpi="cost" title="ไปยังแท็บตัวชี้วัด (ต้นทุนต่อคน)">
       <div class="l">ต้นทุนวันนี้</div>
       <div class="v"><span title="${fmtUsdFull(cost)}">${fmtUsd(cost)}</span></div>
       ${S.spark.length ? sparkline(S.spark) : sparkline([{ t: Date.now(), v: 0 }])}
       <div class="d"><span class="spark-cap">${S.spark.length > 1 && spanMin >= 2 ? `ย้อนหลัง ${spanMin} นาที` : S.spark.length > 1 ? `${S.spark.length} จุดวันนี้` : "ยังไม่มีประวัติวันนี้"} · </span>รวมทั้งหมด ${usd(t.costUsd)} · ${S.mode === "live" ? "เรียก Claude จริง" : "โหมดจำลอง ไม่คิดเงินจริง"}</div>
-    </div>`;
+    </button>`;
   $("#cntTasks").innerHTML = (S.tasks.size ? String(S.tasks.size) : "") + (patches ? ` <span class="pending-badge" title="patch ของ Developer ที่รอคุณอนุมัติ">${patches} รออนุมัติ</span>` : "");
   const doneJobs = [...S.jobs.values()].filter((j) => j.status === "done").length;
   $("#cntResults").innerHTML = (doneJobs ? String(doneJobs) : "") + (pushes ? ` <span class="pending-badge" title="ผลงานที่รอคุณอนุมัติ push ขึ้น remote">${pushes} รอ push</span>` : "");
@@ -438,7 +438,7 @@ function renderRoster() {
           <span class="r-line1"><b>${esc(a.name)}</b><span class="chip ${stCls}" data-rchip>${esc(st)}</span></span>
           <span class="r-line2">${esc(a.roleLabel)}${a.nick && a.nick !== a.name ? ` · ${esc(a.nick)}` : ""}</span>
           ${task ? `<span class="r-task"><span class="t">${esc(trunc(task.title, 40))}</span>${a.activeTool ? `<span class="tool-chip" data-toolchip>${toolChip(a.activeTool)}</span>` : ""}</span>`
-            : `<span class="r-line2">เสร็จวันนี้ ${doneToday} งาน${a.metrics?.toolCalls ? ` · ใช้เครื่องมือ ${a.metrics.toolCalls}` : ""}</span>`}
+            : a.role === "captain" ? `<span class="r-line2">วางแผน ${[...S.jobs.values()].filter((j) => (j.createdAt || 0) >= todayMs).length} โจทย์วันนี้</span>` : `<span class="r-line2">เสร็จวันนี้ ${doneToday} งาน${a.metrics?.toolCalls ? ` · ใช้เครื่องมือ ${a.metrics.toolCalls}` : ""}</span>`}
         </span></button>`;
     }).join("");
 }
@@ -470,7 +470,7 @@ function progressHtml(t, who) {
     return `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-label="ความคืบหน้า ${esc(t.title)}"><i style="width:${p}%"></i></div>
       <div class="prog-meta"><span class="pct">${p}%</span><span class="tool-chip${t.activeTool ? "" : " hidden"}" data-toolchip>${toolChip(t.activeTool)}</span><span class="phase">${esc(t.phase || (who ? `${who.name} กำลังเริ่ม…` : "รอรับงาน"))}</span></div>`;
   }
-  if (t.status === "done") return `<span class="done-mark">${icon("circle-check")} เสร็จใน ${fmtMs(t.durationMs)}</span>`;
+  if (t.status === "done") return `<span class="wait-mark">—</span>`;
   if (t.status === "failed") return `<span class="done-mark" style="color:var(--bad-text)">${icon("circle-x")} ${esc(trunc(t.error || "ล้มเหลว", 48))}</span>`;
   if (t.status === "cancelled") return `<span class="wait-mark">ยกเลิกโดยผู้ควบคุม</span>`;
   const deps = (t.dependsOn || []).map((d) => S.tasks.get(d)).filter((d) => d && d.status !== "done");
@@ -497,7 +497,7 @@ function taskRow(t) {
   return `<tr class="task-row${selected ? " selected" : ""}${t.status === "done" ? " is-done" : ""}" data-task="${t.id}">
       <td class="c-title"><button type="button" class="row-btn" data-open-task="${t.id}" title="${esc(t.title)}"${selected ? ' aria-current="true"' : ""}>${esc(t.title)}</button><div class="sub">${sub.join(" · ")}</div></td>
       <td class="c-who">${whoHtml(t)}</td>
-      <td class="c-status"><span class="chip ${esc(t.status)}">${esc(STATUS_TH[t.status] || t.status)}</span></td>
+      <td class="c-status"><span class="chip ${esc(t.status)}">${t.status === "done" ? `${icon("check", "sm")} เสร็จ · ${fmtMs(t.durationMs)}` : esc(STATUS_TH[t.status] || t.status)}</span></td>
       <td class="c-tl">${timelineHtml(t)}</td>
       <td class="c-prog" data-prog>${progressHtml(t, who)}</td>
       <td class="c-meta">${meta || "—"}</td>
@@ -725,15 +725,16 @@ function closeDrawer() {
 function focusAgent(id, trigger) { openDrawer("agent", id, trigger); S.sceneSel = id; office.send("select", id); }
 
 const liveCostNote = () => (S.mode === "live" ? `<div class="warn-note">${icon("alert")}<span>โหมด LIVE: การทำงานใหม่เรียก Claude อีกครั้ง มีค่าใช้จ่ายเพิ่ม (ประมาณ $0.1–0.4 ต่องาน)</span></div>` : "");
-function agentOptions(excludeId) {
-  return [...S.agents.values()].filter((a) => a.role !== "captain" && a.id !== excludeId)
-    .map((a) => `<option value="${a.id}">${esc(a.name)} · ${esc(a.roleLabel)}${a.status === "idle" ? " (ว่าง)" : a.status === "paused" ? " (หยุด)" : ""}</option>`).join("");
+function agentOptions(excludeId, role) {
+  const list = [...S.agents.values()].filter((a) => a.role !== "captain" && a.id !== excludeId)
+    .sort((a, b) => (a.role === role ? -1 : b.role === role ? 1 : 0) || (a.status === "idle" ? -1 : b.status === "idle" ? 1 : 0));
+  return `<option value="" disabled selected>เลือกคนที่จะรับงาน…</option>` + list.map((a) => `<option value="${a.id}">${esc(a.name)} · ${esc(a.roleLabel)}${a.status === "idle" ? " (ว่าง)" : a.status === "paused" ? " (หยุด)" : " (กำลังทำงานอื่น)"}</option>`).join("");
 }
 function handoffControls(task, excludeId) {
   return `<div class="controls" data-handoff="${task.id}">
-    <select class="to" aria-label="ส่งต่อให้">${agentOptions(excludeId)}</select>
+    <select class="to" aria-label="ส่งต่อให้">${agentOptions(excludeId, task.role)}</select>
     <input type="text" class="reason" placeholder="เหตุผล/คำแนะนำ (ไม่บังคับ)" aria-label="เหตุผลการส่งต่อ" />
-    <button type="button" class="btn small go">${icon("exchange", "sm")} ส่งต่องาน</button>
+    <button type="button" class="btn small go" disabled>${icon("exchange", "sm")} ส่งต่องาน</button>
   </div>`;
 }
 const reviewBox = (r) => `<div class="review-box"><div class="score ${r.approved ? "ok" : "warn"}">${r.score}/100 <span style="font-size:var(--fs)">${r.approved ? "ผ่าน" : r.acceptedWithNotes ? "รับพร้อมหมายเหตุ" : "ส่งกลับแก้"}</span></div>
@@ -961,7 +962,7 @@ function renderScreen(force = false) {
     : t
     ? `<div><b>${working ? "งานปัจจุบัน" : "งานล่าสุด"}:</b> ${esc(t.title)}${t.attempts > 1 ? ` <span class="chip">รอบที่ ${t.attempts}</span>` : ""} <span class="chip ${esc(t.status)}">${ENTRY_TH[t.status] || esc(t.status)}</span></div>
        <div class="r-sub">เฟส: ${esc(t.phase || "—")} · ${pct(t.progress)}${t.activeTool ? ` · <span class="tool-chip">${toolChip(t.activeTool)}</span>` : ""}${t.toolCalls ? ` · ใช้เครื่องมือ ${t.toolCalls} ครั้ง` : ""}</div>
-       <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctN(t.progress)}" aria-label="ความคืบหน้า ${esc(t.title)}"><i style="width:${pctN(t.progress)}%"></i></div>`
+       ${["assigned", "running"].includes(t.status) ? `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pctN(t.progress)}" aria-label="ความคืบหน้า ${esc(t.title)}"><i style="width:${pctN(t.progress)}%"></i></div>` : ""}`
     : `<div class="muted">${working ? "กำลังเริ่มงาน…" : "ยังไม่มีงาน"}</div>`;
   $("#scrTermTitle").textContent = isCap ? (working ? "สิ่งที่กัปตันกำลังทำ (สด)" : "ผลสรุปของโจทย์ล่าสุด") : working ? "ข้อความที่สตรีมออกมา (สด)" : "ผลงาน";
   const pre = $("#scrTerm"); if (pre.textContent !== body) pre.textContent = body; pre.classList.toggle("live", !!working);
@@ -972,7 +973,7 @@ function renderScreen(force = false) {
   if (stick) { const w = $("#screen .scr-term"); w.scrollTop = w.scrollHeight; }
   $("#scrTools").innerHTML = tools.length
     ? tools.map((x) => `<li><div>${fmtTime(x.t)} ${toolChip(x.tool)}${x.ok === false ? " · ไม่สำเร็จ" : ""}</div>${x.input ? `<code>${esc(x.input)}</code>` : ""}${x.result ? `<div class="res">→ ${esc(x.result)}</div>` : ""}${x.file?.url ? `<a href="${esc(x.file.url)}" target="_blank" rel="noopener"><img class="mini" src="${esc(x.file.url)}" alt="${esc(x.file.name || "")}" loading="lazy"></a>` : ""}</li>`).join("")
-    : `<li class="muted" style="list-style:none;margin-left:-20px">${t ? "ยังไม่ได้ใช้เครื่องมือในงานนี้" : "—"}</li>`;
+    : `<li class="muted" style="list-style:none;margin-left:-20px">${t ? t.toolCalls ? `ใช้เครื่องมือ ${t.toolCalls} ครั้ง — รายละเอียด (คำค้น/คำสั่ง) มีเฉพาะขณะดูสดตั้งแต่เปิดหน้า` : "ยังไม่ได้ใช้เครื่องมือในงานนี้" : "—"}</li>`;
   const files = t?.deliverables || [];
   $("#scrFilesBox").classList.toggle("hidden", !files.length);
   const key = files.map((f) => f.path).join("|");
@@ -1080,7 +1081,7 @@ function initOffice() {
   $("#camReset")?.addEventListener("click", () => office.send("resetView"));
   $("#stageToggle")?.addEventListener("click", () => setStage($("#stageCard").classList.contains("collapsed")));
   const savedStage = store.get(STAGE_KEY, null);
-  setStage(savedStage ? savedStage !== "closed" : window.innerHeight >= 720, { save: false });
+  setStage(savedStage ? savedStage !== "closed" : window.innerHeight >= 720 && !matchMedia("(pointer: coarse)").matches, { save: false });
   window.addEventListener("message", (e) => {
     if (!office.frame || e.source !== office.frame.contentWindow || e.origin !== location.origin) return; // รับเฉพาะจาก iframe ของเราเอง
     const d = e.data || {};
@@ -1128,7 +1129,7 @@ function confirmDialog({ title, body = "", buttons, focus, danger = false }) {
   return new Promise((resolve) => {
     resolveConfirm("cancel");
     confirmResolver = resolve;
-    openModal(dlg, `#confirm [data-confirm="${focus || "cancel"}"]`);
+    openModal(dlg, `#confirm .m-foot [data-confirm="${focus || "cancel"}"]`);
   });
 }
 $("#confirm").addEventListener("click", (e) => { const b = e.target.closest("[data-confirm]"); if (b) resolveConfirm(b.dataset.confirm); });
@@ -1286,6 +1287,7 @@ function scrollToJob(id, tries = 10) {
 }
 $("#demoBtn").addEventListener("click", runDemo);
 $("#speedRange").addEventListener("change", (e) => act(api("/api/settings", { speed: Number(e.target.value) }), () => {}));
+document.addEventListener("change", (e) => { if (e.target.matches?.("[data-handoff] .to")) { const go = e.target.closest("[data-handoff]").querySelector(".go"); if (go) go.disabled = !e.target.value; } });
 $("#settings").addEventListener("input", () => updateDirty());
 $("#settings").addEventListener("change", () => updateDirty());
 $("#tab-log").addEventListener("input", (e) => { if (e.target.id === "logFilter") { S.logFilter = e.target.value; renderLog(); } });
@@ -1294,6 +1296,7 @@ document.addEventListener("click", async (e) => {
   const el = e.target instanceof Element ? e.target : null; if (!el) return;
   const kpi = el.closest("[data-kpi]");
   if (kpi) {
+    if (kpi.dataset.kpi === "cost") { selectTab("metrics"); $("#tab-metrics")?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }); return; }
     if (kpi.dataset.kpi === "approvals" && pendingPushes() && !pendingPatches()) { selectTab("results"); $("#tab-results .push-controls")?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }); return; }
     selectTab("tasks");
     const row = kpi.dataset.kpi === "approvals" ? $("#tab-tasks .patch-row") : $$("#tab-tasks .task-row").find((r) => r.querySelector(".chip.running, .chip.assigned"));
@@ -1302,9 +1305,9 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const jobToggle = el.closest(".job-toggle");
-  if (jobToggle) { const id = jobToggle.dataset.job; S.collapsed.has(id) ? S.collapsed.delete(id) : S.collapsed.add(id); return renderTasks(); }
+  if (jobToggle) { const id = jobToggle.dataset.job; S.collapsed.has(id) ? S.collapsed.delete(id) : S.collapsed.add(id); renderTasks(); $(`#tab-tasks .job-toggle[data-job="${id}"]`)?.focus(); return; }
   const resHead = el.closest("[data-result]");
-  if (resHead) { const id = resHead.dataset.result; S.expandedResults.has(id) ? S.expandedResults.delete(id) : S.expandedResults.add(id); return renderResults(); }
+  if (resHead) { const id = resHead.dataset.result; S.expandedResults.has(id) ? S.expandedResults.delete(id) : S.expandedResults.add(id); renderResults(); $(`#tab-results [data-result="${id}"]`)?.focus(); return; }
   const copyText = el.closest("[data-copytext]");
   if (copyText) { navigator.clipboard?.writeText(copyText.dataset.copytext).then(() => toast("คัดลอกแล้ว", "ok", 2500)); return; }
   const dl = el.closest("[data-download]");
@@ -1372,6 +1375,7 @@ document.addEventListener("click", async (e) => {
   if (el.closest(".controls .go")) {
     const box = el.closest("[data-handoff]");
     const agentId = box.querySelector(".to").value;
+    if (!agentId) { toast("เลือกคนที่จะรับงานก่อน", "warn", 3000); box.querySelector(".to").focus(); return; }
     const reason = box.querySelector(".reason").value.trim();
     const t = S.tasks.get(box.dataset.handoff);
     const activeNow = t && ["assigned", "running"].includes(t.status);
