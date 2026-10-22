@@ -185,6 +185,14 @@ MCP_CONNECT_TIMEOUT_MS=90000   # เวลารอการเชื่อม�
 | `context7` | เอกสารไลบรารีล่าสุด (Context7) | stdio `npx -y @upstash/context7-mcp` | — (คีย์ `CONTEXT7_API_KEY` ไม่บังคับ) | coder, engineer |
 | `memory` | ความจำแบบกราฟความรู้ | stdio `npx -y @modelcontextprotocol/server-memory` | — | ทุกตำแหน่ง — จดข้อเท็จจริงข้ามโจทย์ |
 | `sequential-thinking` | คิดเป็นขั้น | stdio `npx -y @modelcontextprotocol/server-sequential-thinking` | — | engineer, finance |
+| `chrome-devtools` | Chrome DevTools (ของ Google) 59 เครื่องมือ: ควบคุมหน้า, console/network, performance trace, Lighthouse, heap snapshot | stdio `npx -y chrome-devtools-mcp@latest --headless --isolated` | Google Chrome ในเครื่อง | coder, engineer, researcher — ตรวจ/ดีบักเว็บของตัวเอง |
+| `duckduckgo` | ค้นเว็บ DuckDuckGo ไม่ต้องมีคีย์ (community) | stdio `uvx duckduckgo-mcp-server` | Python + uv | researcher, marketer |
+| `line` | LINE Official Account (Messaging API, ของ LINE, preview) | stdio `npx -y @line/line-bot-mcp-server` | คีย์ `LINE_CHANNEL_ACCESS_TOKEN` | marketer — push/broadcast/Flex, rich menu, โควตา (broadcast ส่งจริงทันที จำกัด tools) |
+| `mcp-toolbox` | MCP Toolbox for Databases (ของ Google) | stdio `npx -y @toolbox-sdk/server --prebuilt=postgres --stdio` + env `POSTGRES_*` | คีย์ `POSTGRES_PASSWORD` (ผู้ใช้ read-only) | finance, coder — list_tables/execute_sql หรือ query ที่ล็อกใน tools.yaml |
+| `git` | Git ของ repository ที่กำหนด (reference, Python) | stdio `uvx mcp-server-git --repository <พาธ>` | Python + uv | coder, engineer (มีเครื่องมือเขียน — จำกัด tools ถ้าต้องการแค่อ่าน) |
+| `time` | เวลาปัจจุบัน/แปลงโซนเวลา (reference, Python) | stdio `uvx mcp-server-time --local-timezone Asia/Bangkok` | Python + uv | ทุกตำแหน่ง |
+
+ติดตั้ง uv (ให้มีคำสั่ง `uvx`) บน Windows: `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"` (ไปอยู่ที่ `%USERPROFILE%\.local\bin` และถูกเพิ่มใน PATH ของผู้ใช้ — รีสตาร์ตเซิร์ฟเวอร์ให้เห็น PATH ใหม่)
 
 แคตตาล็อกเป็นเพียงค่าเริ่มต้นให้กรอกน้อยลง — ชื่อแพ็กเกจ/URL ของผู้ให้บริการเปลี่ยนได้ ปุ่ม "ทดสอบ" คือตัวตัดสินว่าใช้ได้จริง
 MCP server อื่นจาก GitHub: ดู README ของแพ็กเกจนั้นว่ารันด้วยคำสั่งอะไร (ส่วนใหญ่เป็น `npx -y <package>` หรือ `uvx <package>`) และต้องการตัวแปร env ชื่ออะไร แล้วกรอกในฟอร์ม "เพิ่มเอง"
