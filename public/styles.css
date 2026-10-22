@@ -1,6 +1,6 @@
 /* ---------------------------------------------------------------------------
    AI Workforce Control Center — โทนสว่างแบบ Tabler (DESIGN.md)
-   type scale 4 ขั้น: 12 (ป้าย/เมตา) · 14 (เนื้อหา) · 16 (หัวข้อ) · 24 (ตัวเลขหลัก)
+   type scale 4 ขั้น: 12 (ป้าย/เมตา) · 14 (เนื้อหา) · 18 (หัวข้อ) · 24 (ตัวเลขหลัก)
    สีประจำตำแหน่ง 7 สี มาจากเซิร์ฟเวอร์ (inline) ใช้เป็นวงอวาตาร์/จุด/แถบเท่านั้น ไม่ใช้เป็นสีตัวอักษร
 --------------------------------------------------------------------------- */
 :root {
@@ -573,7 +573,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .roster-row.working .r-line1 b { color: var(--ok-text); }
   .main { padding: 12px; gap: 12px; }
   .kpis { gap: 12px; }
-  .stage { height: min(40vh, 420px); }
+  .stage { height: min(32vh, 360px); }
   .drawer { top: 0; width: 100vw; }
   .sum { flex-basis: 50%; }
 }
@@ -611,7 +611,7 @@ button.kpi:hover { border-color: #c3cad3; }
   #camReset { width: 44px; padding: 0; justify-content: center; }
   .btn.small, .card-tools .btn.small, .speed select { min-height: 44px; }
   .job-toggle { min-height: 44px; }
-  .stage { height: min(40vh, 360px); border-radius: 0 0 var(--radius) var(--radius); }
+  .stage { height: min(32vh, 320px); border-radius: 0 0 var(--radius) var(--radius); }
   .tabs button { flex: 1; justify-content: center; padding: 12px 8px; }
   .modal-dialog, .modal-dialog#screen { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
   .m-body { padding: 12px; }
