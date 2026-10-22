@@ -471,7 +471,7 @@ function progressHtml(t, who) {
       <div class="prog-meta"><span class="pct">${p}%</span><span class="tool-chip${t.activeTool ? "" : " hidden"}" data-toolchip>${toolChip(t.activeTool)}</span><span class="phase">${esc(t.phase || (who ? `${who.name} กำลังเริ่ม…` : "รอรับงาน"))}</span></div>`;
   }
   if (t.status === "done") return `<span class="wait-mark">—</span>`;
-  if (t.status === "failed") return `<span class="done-mark" style="color:var(--bad-text)">${icon("circle-x")} ${esc(trunc(t.error || "ล้มเหลว", 48))}</span>`;
+  if (t.status === "failed") return `<span class="fail-mark">${icon("circle-x")} ${esc(trunc(t.error || "ล้มเหลว", 48))}</span>`;
   if (t.status === "cancelled") return `<span class="wait-mark">ยกเลิกโดยผู้ควบคุม</span>`;
   const deps = (t.dependsOn || []).map((d) => S.tasks.get(d)).filter((d) => d && d.status !== "done");
   return `<span class="wait-mark">${deps.length ? `รอผลจาก ${esc(trunc(deps[0].title, 30))}${deps.length > 1 ? ` +${deps.length - 1}` : ""}` : t.preferredAgentId ? `รอ ${esc(agentName(t.preferredAgentId))} ว่าง` : "รอคิว"}</span>`;

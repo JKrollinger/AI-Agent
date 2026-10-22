@@ -288,6 +288,7 @@ button.kpi:hover { border-color: #c3cad3; }
 .c-meta .qa { font-weight: 600; color: var(--ok-text); }
 .c-meta .qa.low { color: var(--warn-text); }
 .done-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--ok-text); font-size: var(--fs-xs); font-weight: 600; }
+.fail-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--bad-text); font-size: var(--fs-xs); font-weight: 600; }
 .wait-mark { color: var(--muted); font-size: var(--fs-xs); }
 .patch-row td { padding: 0 12px 12px 48px; background: var(--card-2); }
 .patch-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #f5c9a8; background: var(--warn-soft); border-radius: var(--radius); }

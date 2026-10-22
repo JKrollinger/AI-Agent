@@ -218,6 +218,8 @@ components:
   drawer:
     backgroundColor: "{colors.card}"
     width: "480px"
+  drawer-narrow:
+    width: "400px"
   modal-dialog:
     backgroundColor: "{colors.card}"
     textColor: "{colors.text}"
@@ -276,7 +278,7 @@ components:
 - **Blue Tint** (`primary-soft`): พื้นของแถวที่เลือก (roster-row ที่ aria-current, task-row `.selected` ซึ่งปุ่มชื่องานถือ aria-current), chip โปรเจกต์, พื้นที่ใต้ sparkline, สีไฮไลต์ข้อความ (::selection)
 
 ### Secondary — สีสถานะ (แต่ละโทนมี 3 ระดับ: solid / -text / -soft)
-- **Working Green** (`ok` / `ok-text` / `ok-soft`): "เสร็จ" เท่านั้นในหมู่สถานะงาน (chip done, done-mark); จุดสถานะคนที่กำลังทำงาน; จุดไทม์ไลน์ที่ผ่านแล้ว (จางเป็น #bfe6c5 เมื่อทั้งแถวเสร็จแล้ว); switch ที่เปิด; pill "เชื่อมต่อแล้ว"; คะแนน QA ปกติ; ปุ่ม ok (นำ patch เข้าโปรเจกต์ / Push)
+- **Working Green** (`ok` / `ok-text` / `ok-soft`): "เสร็จ" เท่านั้นในหมู่สถานะงาน (chip done พร้อมไอคอน check และเวลา); จุดสถานะคนที่กำลังทำงาน; จุดไทม์ไลน์ที่ผ่านแล้ว (จางเป็น #bfe6c5 เมื่อทั้งแถวเสร็จแล้ว); switch ที่เปิด; pill "เชื่อมต่อแล้ว"; คะแนน QA ปกติ; ปุ่ม ok (นำ patch เข้าโปรเจกต์ / Push)
 - **Attention Orange** (`warn` / `warn-text` / `warn-soft`): โหมด LIVE (pill ขอบ #f5c9a8 — โหมดที่เสียเงินจึงเป็นสีเตือน), ตรวจ QA, หยุดชั่วคราว, patch รออนุมัติ (กล่อง patch-inline ขอบ #f5c9a8), KPI "รอการอนุมัติ" เมื่อมีของรอ, warn-note ในกล่องยืนยัน (รวมหมายเหตุค่าใช้จ่ายเมื่อ LIVE), toast ประเภท warn
 - **Failure Red** (`bad` / `bad-text` / `bad-soft`): ล้มเหลว, ยกเลิกแบบย้อนไม่ได้, pill การเชื่อมต่อหลุด, ปุ่ม danger (ขอบ #f0bcbc), จุดไทม์ไลน์ที่พัง, บรรทัดลบใน diff
 - **Queue Blue** (`info` / `info-text` / `info-soft`): โหมด SIM (pill ขอบ #bcd6f1), งานกำลังทำ/มอบหมายแล้ว/คนที่กำลังทำงาน (chip running/assigned/working), แหล่งที่มา (src), tool-chip เครื่องมือที่กำลังใช้ (ขอบ #bcd6f1), chip คลาวด์, บรรทัด hunk ใน diff — "กำลังเกิดขึ้น" เป็นฟ้า "เสร็จแล้ว" จึงเป็นเขียว
@@ -313,7 +315,7 @@ components:
 **Character:** ตระกูลเดียว น้ำหนักสาม (400/600/700) ขนาดสี่ ตัวเลขเป็น tabular-nums ทั้งหน้า (ตั้งที่ body) เพื่อให้ต้นทุน เวลา และ % เรียงหลักกันในตาราง หัวข้อใช้ text-wrap: balance
 
 ### Hierarchy
-- **KPI Number** (700, 24px, 1.15): ตัวเลขหลักสามตัวบนแถว KPI และคะแนน QA ใน review-box เท่านั้น หน่วย ("งาน") ต่อท้ายที่ 14px/600 สี muted; บนจอ ≤ 600px ลดเป็น 22px
+- **KPI Number** (700, 24px, 1.15): ตัวเลขหลักสามตัวบนแถว KPI และคะแนน QA ใน review-box เท่านั้น หน่วย (" งาน" — เว้นวรรคในข้อความ ไม่ใช้ margin) ต่อท้ายที่ 14px/600 สี muted; บนจอ ≤ 600px ลดเป็น 22px
 - **Title** (600, 18px, 1.3): ชื่อผลิตภัณฑ์ใน topbar, หัวการ์ด, หัว drawer/dialog, ตัวเลขสรุปในแท็บตัวชี้วัด (700), h3 ใน markdown ผลงาน
 - **Body** (400, 14px, 1.5): ข้อความทั่วไป ชื่องาน ชื่อคน ปุ่ม input stream; ชื่อแถวที่กดได้และชื่อคนใน roster เป็น 600; markdown ผลงานบรรทัด 1.6 กว้างสุด 80ch
 - **Label** (600, 12px, 18px line, 0.02em): ป้าย KPI และหัวตาราง (uppercase), chip, pill, tool-chip, tl-label, ตัวนับบนแท็บ, ปุ่ม small; ป้ายหมวดใน drawer (section h3) uppercase 0.04em; เมตาทั้งหมด (r-sub, r-line2, job-meta, c-meta, prog-meta, timeline-list) เป็น 400 สี muted ที่ขนาดเดียวกัน
@@ -326,25 +328,26 @@ components:
 
 ## Layout
 
-โครงเป็นแอดมินมาตรฐาน: topbar sticky สูง 56px (48px บนโทรศัพท์) → shell เป็น grid สองคอลัมน์ `264px | minmax(0, 1fr)` โดย rail ซ้ายเป็นรายชื่อทีม sticky สูงเต็มจอใต้ topbar (เลื่อนในตัวเอง scrollbar บาง) และ main เป็นคอลัมน์เดียว gap 16px padding 16px ลำดับใน main ตายตัว: แถบสั่งงาน (การ์ด) → KPI 3 ใบ (grid 3 คอลัมน์ gap 16) → การ์ดฉาก 3 มิติ (สูง `clamp(200px, 32vh, 420px)`; ครั้งแรกที่เปิดบนจอที่ innerHeight < 720 จะยุบอัตโนมัติ และจำสถานะใน localStorage `grock.stage`) → การ์ดแท็บ (งาน · ตัวชี้วัด · บันทึก · ผลงาน) ความกว้างไม่จำกัด (fluid) ทุกคอลัมน์ใช้ `minmax(0, …)` เพื่อไม่ให้ตารางดันหน้า
+โครงเป็นแอดมินมาตรฐาน: topbar sticky สูง 56px (48px บนโทรศัพท์) → shell เป็น grid สองคอลัมน์ `264px | minmax(0, 1fr)` โดย rail ซ้ายเป็นรายชื่อทีม sticky สูงเต็มจอใต้ topbar (เลื่อนในตัวเอง scrollbar บาง) และ main เป็นคอลัมน์เดียว gap 16px padding 16px ลำดับใน main ตายตัว: แถบสั่งงาน (การ์ด) → KPI 3 ใบ (grid 3 คอลัมน์ gap 16) → การ์ดฉาก 3 มิติ (สูง `clamp(200px, 32vh, 420px)`; ครั้งแรกที่เปิดบนจอที่ innerHeight < 720 หรือจอสัมผัส (`pointer: coarse`) จะยุบอัตโนมัติ และจำสถานะใน localStorage `grock.stage`) → การ์ดแท็บ (งาน · ตัวชี้วัด · บันทึก · ผลงาน) ความกว้างไม่จำกัด (fluid) ทุกคอลัมน์ใช้ `minmax(0, …)` เพื่อไม่ให้ตารางดันหน้า
 
 จังหวะระยะเป็นทวีคูณของ 4: 4 (gap ในเมตา), 6 (gap ไอคอน-ข้อความ, gap ปุ่มในแถว), 8 (gap ควบคุม, padding แถว roster), 10 (padding หัวตาราง/แถว, gap ภายในแถว), 12 (padding แถบสั่งงาน/drawer head/toast), 14–16 (padding การ์ดและ body ของ drawer/modal, gap ระหว่างการ์ด) ตารางใช้ padding 8×12 ที่หัวและ 10×12 ที่เซลล์; ตารางงานบีบเหลือ 10 ซ้าย-ขวา
 
-ชั้นซ้อน (z-index): topbar 30 → drawer 40 (fixed ขวา กว้าง `min(480px, 100vw)` ใต้ topbar; ที่ ≥ 1280px `body.drawer-open` ดัน `.main` ด้วย margin-right 480px แทนการทับ จึงยังอ่านตารางได้ขณะ drawer เปิด) → toasts 60 (fixed ขวาบน กว้าง `min(380px, 100vw − 32px)`) → `<dialog>` อยู่บน top layer ของเบราว์เซอร์ skip-link 100
+ชั้นซ้อน (z-index): topbar 30 → drawer 40 (fixed ขวา กว้าง `min(480px, 100vw)` ใต้ topbar; ที่ ≥ 1280px `body.drawer-open` ดัน `.main` ด้วย margin-right เท่าความกว้าง drawer `--drawer-w` แทนการทับ — 400px ที่ 1280–1520 และ 480px เหนือกว่านั้น — จึงยังอ่านตารางเป็นตารางได้ขณะ drawer เปิด) → toasts 60 (fixed ขวาบน กว้าง `min(380px, 100vw − 32px)`) → `<dialog>` อยู่บน top layer ของเบราว์เซอร์ skip-link 100
 
 Breakpoints ที่มีจริง (max-width ทั้งหมด) และ container query หนึ่งตัว:
 - **1400px**: legend ขั้นไทม์ไลน์ในหัวตารางสลับจากแบบเต็ม "สั่งงาน → รับงาน → …" เป็นแบบสั้น `th-legend.short` "สั่ง · รับ · ทำ · QA · เสร็จ"
 - **1280px**: rail แคบเป็น 224px; ชื่อคนใน roster ตัดได้ 2 บรรทัด chip สถานะตกบรรทัด; ตารางงานเลิกบังคับ min-width 760; คอลัมน์ความคืบหน้าแคบเป็น 130px
-- **@container panel (max-width: 820px)** — `.tab-body` เป็น container (`container-name: panel`): ตารางงานเปลี่ยนเป็นรายการบล็อกตามความกว้างของกล่อง ไม่ใช่ viewport (ซ่อน thead; แต่ละแถวเป็น grid พื้นที่ `title status / who / tl / prog / meta` padding 12 คั่นด้วย hairline; เมตาหัวโจทย์ลงมาเต็มแถว) จึงเกิดทั้งบนจอแคบและเมื่อ drawer ดัน main ให้แคบ
+- **@container panel (max-width: 1000px)** — `.tab-body` เป็น container (`container-name: panel`) ขั้นแรก: ซ่อนคอลัมน์ QA · เครื่องมือ · ต้นทุน (`.c-meta` และ th ของมัน) ซ่อน legend ไทม์ไลน์ บีบความคืบหน้าเหลือ 120–180px และชื่องาน 240px — ตารางยังเป็นตาราง
+- **@container panel (max-width: 700px)** — ขั้นสอง: ตารางงานเปลี่ยนเป็นรายการบล็อกตามความกว้างของกล่อง ไม่ใช่ viewport (ซ่อน thead; แต่ละแถวเป็น grid พื้นที่ `title status / who / tl / prog / meta` padding 12 คั่นด้วย hairline; `.c-meta` กลับมาแสดง; เมตาหัวโจทย์ลงมาเต็มแถว) จึงเกิดทั้งบนจอแคบและเมื่อ drawer ดัน main ให้แคบ
 - **1100px**: ซ่อนชื่อรอง นาฬิกาวันที่ และคำอธิบายหัวการ์ด
-- **900px**: shell เหลือคอลัมน์เดียว; roster กลายเป็นแถบชิปแนวนอนเหนือเนื้อหา (แต่ละคนเป็น pill 999px สูง ≥ 44px มีอวาตาร์ 28px + ชื่อ ซ่อนตำแหน่ง/งาน) เลื่อนข้างได้ไม่โชว์ scrollbar; main padding/gap 12; ฉาก `min(32vh, 360px)`; แถบ roster มี mask จางขอบขวา 28px บอกว่าเลื่อนต่อได้; drawer เต็มจอกว้างจากขอบบน; สรุปตัวชี้วัดเป็น 2 คอลัมน์
-- **600px**: topbar 48px ชื่อผลิตภัณฑ์ 14px ตัดด้วย … pill การเชื่อมต่อย่อเป็นจุด 10px (ตัวอักษรซ่อน สีคงเดิม) ซ่อนนาฬิกาและข้อความบนปุ่มตั้งค่า (ปุ่มเป็น 44×44); แถบสั่งงาน input/select/ปุ่มสูง 44 ปุ่มหลักเหลือไอคอน 44×44 ปุ่มตัวอย่างเต็มแถว; KPI เป็นคอลัมน์เดียวแบบแถวเตี้ย (ป้าย 12px ไม่ uppercase ซ้าย ตัวเลข 22px ขวา ซ่อนไอคอน/sparkline); แท็บแบ่งเท่ากันเต็มแถว; dialog กว้าง `100vw − 16px`; toast ยืดเต็มความกว้าง; mode-row ในตั้งค่าเป็นคอลัมน์เดียว; ตารางตั้งค่าต่อคนกลายเป็นการ์ดต่อคน (ป้ายคอลัมน์มาจาก `data-label`)
-- **pointer: coarse**: ปุ่ม แท็บ แถว roster หัวผลงาน mini-row สูง ≥ 44px; ปุ่ม small ≥ 40; ปุ่มปิด toast ≥ 36
+- **900px**: shell เหลือคอลัมน์เดียว; roster กลายเป็นแถบชิปแนวนอนเหนือเนื้อหา (แต่ละคนเป็น pill 999px สูง ≥ 44px มีอวาตาร์ 28px + ชื่อ ซ่อนตำแหน่ง/งาน) เลื่อนข้างได้ไม่โชว์ scrollbar; main padding/gap 12; ฉาก `min(32vh, 360px)` (≤ 600: `min(32vh, 320px)`); แถบ roster มี mask จางขอบขวา 28px บอกว่าเลื่อนต่อได้; drawer เต็มจอกว้างจากขอบบน; สรุปตัวชี้วัดเป็น 2 คอลัมน์
+- **600px**: topbar 48px — `.brand` ยืดหด (flex 1) ส่วน `.topbar-status` ไม่หด (flex none) ชื่อผลิตภัณฑ์ 14px จึงตัดด้วย … และ pill การเชื่อมต่อย่อเป็นจุด 10×10 จริง (ตัวอักษรซ่อน สีคงเดิม) ซ่อนนาฬิกาและข้อความบนปุ่มตั้งค่า (ปุ่มเป็น 44×44); แถบสั่งงาน input/select/ปุ่มสูง 44 ปุ่มหลักเหลือไอคอน 44×44 ปุ่มตัวอย่างเต็มแถว; KPI เป็นคอลัมน์เดียวแบบแถวเตี้ย (ป้าย 12px ไม่ uppercase ซ้าย ตัวเลข 22px ขวา ซ่อนไอคอน/sparkline); แท็บแบ่งเท่ากันเต็มแถว; dialog กว้าง `100vw − 16px`; toast ยืดเต็มความกว้าง; mode-row ในตั้งค่าเป็นคอลัมน์เดียว; ตารางตั้งค่าต่อคนกลายเป็นการ์ดต่อคน (ป้ายคอลัมน์มาจาก `data-label`)
+- **pointer: coarse**: ปุ่ม แท็บ แถว roster หัวผลงาน mini-row สูง ≥ 44px; ปุ่มชื่องาน `row-btn` 44px (flex, ไม่มี margin ลบ); ปุ่มปิด drawer/dialog 44×44; summary ของ `details.more` 44px; ปุ่ม small ≥ 40; ปุ่มปิด toast ≥ 36; ฉาก 3 มิติยุบไว้ก่อนเมื่อเปิดครั้งแรก
 
 ### Named Rules
 **The Human-First Order Rule.** ลำดับใน main ไม่สลับ: สิ่งที่รอผู้ควบคุม (KPI รอการอนุมัติ) อยู่ใต้ช่องสั่งงานทันที ฉาก 3 มิติเป็นการ์ดใบหนึ่งสูงไม่เกิน 32vh (ยุบเองบนจอเตี้ย) ไม่ใช่ครึ่งหน้า
 
-**The No-Horizontal-Scroll Rule.** เมื่อกล่องตารางแคบกว่า 820px (จอแคบหรือ drawer ดัน) ตารางงานเป็นรายการบล็อก และที่ 390/360px ไม่มี scroll แนวนอนที่ระดับหน้า (ตารางอื่นเลื่อนในกรอบ tab-body ของตัวเอง)
+**The No-Horizontal-Scroll Rule.** เมื่อกล่องตารางแคบกว่า 1000px ตารางงานทิ้งคอลัมน์ท้ายก่อน และแคบกว่า 700px (จอแคบหรือ drawer ดัน) จึงเป็นรายการบล็อก และที่ 390/360px ไม่มี scroll แนวนอนที่ระดับหน้า (ตารางอื่นเลื่อนในกรอบ tab-body ของตัวเอง)
 
 ## Elevation & Depth
 
@@ -405,7 +408,7 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด) แล
 ### KPI Card (3 ใบ)
 - **Character:** ตัวเลขใหญ่หนึ่งตัวต่อใบ ป้าย uppercase ด้านบน บรรทัดอธิบายด้านล่าง ไอคอน 32px ในกล่อง card-2 มุม 8 หรือ sparkline 112×32 ชิดขวา
 - **Shape/Padding:** การ์ด 6px padding 14×16 grid `1fr auto`
-- **Interactive:** สองใบแรกเป็น `<button class="card kpi">` hover เปลี่ยนขอบเป็น #c3cad3 (ไม่มีเงา); ใบต้นทุนไม่กด
+- **Interactive:** ทั้งสามใบเป็น `<button class="card kpi">` hover เปลี่ยนขอบเป็น #c3cad3 (ไม่มีเงา) — รอการอนุมัติพาไปแถว patch/push, กำลังทำพาไปแถวที่กำลังทำ, ต้นทุน (`data-kpi="cost"`) เปิดแท็บตัวชี้วัด; ไม่มีรายการให้ไปจะบอกด้วย toast
 - **States:** `.attention` (มีของรอ) ตัวเลขและกล่องไอคอนเป็นโทน warn; `.busy` กล่องไอคอนโทน ok; `.zero` ตัวเลข Slate น้ำหนัก 600 — ศูนย์ไม่ต้องตะโกน
 - **Sparkline:** polyline Blue 1.5px, polygon `primary-soft`, จุดสุดท้าย r 2.5 Blue
 - **Mobile (≤ 600):** แถวเตี้ย 56px ป้ายซ้าย ตัวเลข 22px ขวา ซ่อนไอคอน/sparkline
@@ -438,8 +441,8 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด) แล
 - **Job Row (หัวโจทย์):** td padding 0 พื้น card-2; ปุ่ม toggle (chevron หมุน −90° เมื่อยุบ, 180ms) + ชื่อโจทย์ 600 ตัดบรรทัดเดียว; เมตาชิดขวา 12 muted คั่นด้วย `·` สี line-2 + chip โปรเจกต์/ที่มา/สถานะ
 - **Task Row:** คอลัมน์ งาน (ชื่อเป็น `row-btn` 600 hover Blue + บรรทัดรอง ตำแหน่ง · รอบที่) / ผู้รับ (อวาตาร์ 24 + ชื่อ 500) / สถานะ (chip) / ไทม์ไลน์ 5 ขั้น / ความคืบหน้า (150–220px) / QA · เครื่องมือ · ต้นทุน (12 muted; QA 600 ok-text หรือ warn-text เมื่อต่ำ); hover พื้น card-2; `.selected` พื้น primary-soft โดยปุ่มชื่องานถือ `aria-current="true"` (ไม่ใช้ aria-selected บน tr); `.is-done` จุดไทม์ไลน์ที่ผ่านแล้วและเส้นเชื่อมจางเป็น #bfe6c5 ให้แถวที่กำลังเดินเด่นกว่าแถวที่จบแล้ว; cursor pointer
 - **Patch Row:** แถวย่อยใต้งาน padding `0 12px 12px 48px` พื้น card-2 บรรจุกล่อง `patch-inline` (ขอบ #f5c9a8 พื้น warn-soft มุม 6 ข้อความ 12/600 warn-text + ปุ่ม "นำ patch เข้าโปรเจกต์" (btn ok) / ปฏิเสธ — นำเข้าต้องผ่านกล่องยืนยันที่ระบุไฟล์)
-- **Done/Wait Marks:** `done-mark` ไอคอน circle-check + "เสร็จใน X วิ" 12/600 ok-text แทนที่แถบ %; `wait-mark` 12 muted
-- **กล่องแคบกว่า 820px:** เป็นรายการบล็อกผ่าน container query (ดู Layout)
+- **Done rows:** งานที่เสร็จบอกสถานะและเวลาในชิปเดียว — chip `done` โทน ok มีไอคอน check 14px + "เสร็จ · X วิ" ที่คอลัมน์สถานะ ส่วนช่องความคืบหน้าเป็น `wait-mark` "—" 12 muted (ไม่มีแถบ % และไม่มี done-mark ซ้ำ); งานที่ยังไม่เริ่มก็ใช้ `wait-mark`; งานที่ล้มเหลวแสดงไอคอน circle-x + ข้อความผิดพลาด 12/600 สี bad-text ในช่องเดียวกัน
+- **กล่องแคบกว่า 1000px / 700px:** ทิ้งคอลัมน์ QA · เครื่องมือ · ต้นทุนก่อน แล้วจึงเป็นรายการบล็อก ผ่าน container query (ดู Layout)
 
 ### Timeline (tl — ท่าประจำของหน้า)
 - **Structure:** `<span class="tl" role="img" aria-label="ไทม์ไลน์ ขั้น n/5: …">` บรรจุจุด 5 จุด (`<i class="tl-dot">`) ตามขั้น สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ และป้ายข้อความ 12/600 muted ห่าง 10px (ซ่อนได้)
@@ -452,20 +455,20 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด) แล
 - **Bar:** สูง 6 มุม 3 ราง `track`; fill `<i>` Blue มุม 3 เปลี่ยนความกว้าง 200ms ease-out; `role="progressbar"` + aria-valuenow
 - **Meta:** บรรทัดใต้แถบ 12 muted: % 600 Ink → tool-chip (ถ้ามี) → เฟสตัดบรรทัดเดียว
 - **Utilization (แท็บตัวชี้วัด):** รูปเดียวกันกว้าง 90 inline; fill เป็นสีตำแหน่ง (inline) — ที่เดียวที่สีตำแหน่งเป็นแถบ
-- **Rule:** แถบความคืบหน้าปรากฏครั้งเดียวต่อบริบท (แถวงาน, drawer, หน้าจอการทำงาน) และเมื่อเสร็จถูกแทนด้วย done-mark
+- **Rule:** แถบความคืบหน้าปรากฏเฉพาะงานที่กำลังเดิน (assigned/running) และครั้งเดียวต่อบริบท (แถวงาน, drawer, หน้าจอการทำงาน); งานที่จบแล้วไม่วาดแถบ — ในตารางเป็น "—" และเวลาไปอยู่ใน chip สถานะ
 
 ### Drawer (รายละเอียดคน/งาน)
 - **Shape:** fixed ขวา ใต้ topbar กว้าง `min(480px, 100vw)` พื้นขาว เส้นซ้าย hairline เงา Overlay; `role="dialog" aria-modal="false"` ปิดด้วย Esc / ปุ่ม / คลิกนอก; ที่ ≥ 1280 เปิดแล้ว `body.drawer-open` ดัน main ขวา 480px (ไม่ทับตาราง) ต่ำกว่านั้นทับ
 - **Enter:** keyframes `slide` 180ms (เลื่อนจาก 16px ขวา + fade)
 - **Head:** padding 12×16 เส้นล่าง: อวาตาร์ 40 + h2 18/600 ตัดบรรทัดเดียว + บรรทัดบทบาท 12 muted (ตำแหน่ง · โมเดล · chip สถานะ) + ปุ่ม ghost ชิดขวา
-- **Body:** padding 14×16×24 grid gap 16 เลื่อนในตัว; แต่ละ `section` นำด้วย h3 12 uppercase 0.04em muted + ไอคอน
-- **Boxes inside:** duty / stream (pre-wrap สูงสุด 260, `.live` มีเคอร์เซอร์ ▍ สี ok — ใช้เฉพาะขณะกำลังทำ; งานที่จบแล้วแสดงผลงานเป็น markdown ใน `.md.compact` ขอบ hairline มุม 6 สูงสุด 320) / `details.more` (summary 12/600 Slate hover Ink — ซ่อนการส่งต่อของงานที่จบแล้ว) / review-box (คะแนน 24/700 ok-text หรือ warn-text) / patch-box (ขอบ #f5c9a8) / kv (2 คอลัมน์ เส้นประ hairline) / timeline-list (60px | 1fr, 12px) / mini-row (ปุ่มขอบ hairline มุม 4 hover card-2) — ทั้งหมดพื้น card-2 ขอบ hairline มุม 6 ไม่มีเงา
+- **Body:** padding 14×16×24 grid gap 16 เลื่อนในตัว; แต่ละ `section` นำด้วย h3 ลูกโดยตรง (`.section > h3`) 12 uppercase 0.04em muted + ไอคอน — หัวข้อ markdown ที่ซ้อนอยู่ข้างในยังใช้ขนาดของ `.md`
+- **Boxes inside:** duty / stream (pre-wrap สูงสุด 260, `.live` มีเคอร์เซอร์ ▍ สี ok — ใช้เฉพาะขณะกำลังทำ; งานที่จบแล้วแสดงผลงานเป็น markdown ใน `.md.compact` ขอบ hairline มุม 6 สูงสุด 320) / `details.more` (summary 12/600 Slate hover Ink — ซ่อนการส่งต่อของงานที่จบแล้ว) / กล่องส่งต่อ (select เริ่มที่ตัวเลือก placeholder ปิดใช้งาน "เลือกคนที่จะรับงาน…" คนตำแหน่งเดียวกับงานขึ้นก่อน แล้วคนว่าง; ปุ่ม "ส่งต่องาน" disabled จนกว่าจะเลือกคน) / review-box (คะแนน 24/700 ok-text หรือ warn-text) / patch-box (ขอบ #f5c9a8) / kv (2 คอลัมน์ เส้นประ hairline) / timeline-list (60px | 1fr, 12px) / mini-row (ปุ่มขอบ hairline มุม 4 hover card-2) — ทั้งหมดพื้น card-2 ขอบ hairline มุม 6 ไม่มีเงา
 
 ### Modal Dialog (ตั้งค่า / หน้าจอการทำงาน / ยืนยัน)
 - **Element:** `<dialog class="modal-dialog">` จริง padding 0 ไม่มีขอบ มุม 8 เงา Overlay backdrop `rgba(24,36,51,.45)`; กว้าง `min(1040px, 100vw − 32px)` (ตั้งค่า) / 900 (หน้าจอ) / 460 (`.confirm`) สูงสุด `100vh − 32px`
 - **Work screen terminal:** ขณะทำงาน `.scr-term` เป็นพื้นเข้ม #1d2430 ขอบ #2c3542 ตัวอักษร mono #d8e3f0; เมื่อจบ `.scr-term.done` ถอดพื้นเข้มและขอบออก แสดงผลงานเป็น `.md.compact` สูงสุด 280 — พื้นเข้มมีความหมายว่า "กำลังสตรีม" เท่านั้น
 - **Structure:** `.m-head` padding 12×16 เส้นล่าง (h2 18/600 + m-sub 12 muted + ปุ่มปิด ghost icon-only ชิดขวา) → `.m-body` padding 16 grid gap 16 เลื่อนในตัว → `.m-foot` padding 12×16 เส้นบน พื้น card-2 (ข้อความช่วย 12 ชิดซ้าย ปุ่มชิดขวา)
-- **Confirm:** body grid gap 10 มี `ul` และ `warn-note` (พื้น warn-soft ตัวอักษร warn-text 12/500 มุม 6 ไอคอน alert) ปุ่มยืนยันเป็น primary หรือ danger.solid ตามความเสี่ยง โฟกัสเริ่มที่ "ยกเลิก" โดยปริยาย; ด่านนี้กั้นทุกการกระทำที่เสียเงินหรือย้อนไม่ได้: เปิด LIVE, ยกเลิกงาน, หยุดคน, ปฏิเสธ patch/push, ทำใหม่ (retry), ส่งต่อ (handoff), นำ patch เข้าโปรเจกต์ — เมื่ออยู่ในโหมด LIVE กล่องแนบ warn-note ค่าใช้จ่าย
+- **Confirm:** body grid gap 10 มี `ul` และ `warn-note` (พื้น warn-soft ตัวอักษร warn-text 12/500 มุม 6 ไอคอน alert) ปุ่มยืนยันเป็น primary หรือ danger.solid ตามความเสี่ยง โฟกัสเริ่มที่ปุ่ม "ยกเลิก" ใน `.m-foot` โดยปริยาย (ไม่ใช่ปุ่มปิดที่หัว); ด่านนี้กั้นทุกการกระทำที่เสียเงินหรือย้อนไม่ได้: เปิด LIVE, ยกเลิกงาน, หยุดคน, ปฏิเสธ patch/push, ทำใหม่ (retry), ส่งต่อ (handoff), นำ patch เข้าโปรเจกต์ — เมื่ออยู่ในโหมด LIVE กล่องแนบ warn-note ค่าใช้จ่าย
 - **Settings mode-row:** grid `1fr auto 1fr` padding 12×16 ขอบ hairline มุม 6 พื้น card-2; ตัวเลือกที่เปิดอยู่ (`mode-opt.on`) ชื่อเป็น Blue; โฟกัสแรกของ dialog ตั้งค่าอยู่ที่ switch; ตารางตั้งค่าต่อคนใช้ ttable หัว sticky แถว dirty พื้น yellow-soft + chip "แก้แล้ว"
 
 ### Switch (SIM/LIVE)
@@ -487,7 +490,7 @@ Breakpoints ที่มีจริง (max-width ทั้งหมด) แล
 - **Do** ใช้น้ำเงินหลัก #0054a6 เฉพาะปุ่มหลัก ลิงก์ สิ่งที่เลือก และตัวชี้ความคืบหน้า (The Action-Only Blue Rule)
 - **Do** ให้ทุกงานพกไทม์ไลน์ 5 ขั้น (สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ) ในแถวของตัวเอง จุดปัจจุบันเต้นด้วย `tlpulse` และปิดเมื่อ `prefers-reduced-motion`
 - **Do** เปลี่ยนสถานะด้วย transition 180ms `cubic-bezier(0.2, 0.7, 0.2, 1)` (ความกว้างแถบ % 200ms) ไม่มี choreography ตอนโหลด; การเลื่อนไปแถวใหม่ใช้ smooth scroll เฉพาะเมื่อไม่ได้ขอ reduced-motion
-- **Do** ทำให้ของที่กดได้เป็น `<button>` จริง มี focus-visible outline 2px น้ำเงิน และสูง ≥ 44px บน pointer: coarse; iframe ฉาก 3 มิติอยู่นอก tab order (`tabindex=-1`) และเหตุการณ์ที่มาถี่ประกาศผ่าน live region `#liveStatus` (sr-only, รวมทุก 2 วิ)
+- **Do** ทำให้ของที่กดได้เป็น `<button>` จริง มี focus-visible outline 2px น้ำเงิน และสูง ≥ 44px บน pointer: coarse (รวมปุ่มชื่องานในตาราง ปุ่มปิด drawer/dialog 44×44 และ summary ของ details); iframe ฉาก 3 มิติอยู่นอก tab order (`tabindex=-1`), skip link พาไปที่ช่องสั่งงาน `#goalInput`, เหตุการณ์ที่มาถี่ประกาศผ่าน live region `#liveStatus` (sr-only, รวมทุก 2 วิ) และการยุบ/ขยายที่วาดใหม่ต้องคืนโฟกัสให้ปุ่มเดิม
 - **Do** กั้นทุกการกระทำที่เสียเงินหรือย้อนไม่ได้ (LIVE, ยกเลิก, หยุด, ปฏิเสธ, ทำใหม่, ส่งต่อ, นำ patch เข้า) ด้วย confirm dialog ที่บอกผลลัพธ์และค่าใช้จ่าย
 - **Do** แยกพื้นผิวภายในการ์ดด้วยเส้น hairline หรือพื้น card-2 (เช่น แถวหัวโจทย์ หัวตาราง กล่องใน drawer)
 - **Do** ใช้สีประจำตำแหน่งจากเซิร์ฟเวอร์เป็น inline style เฉพาะ `border-color` ของอวาตาร์ จุด และ `background` ของแถบ utilization
