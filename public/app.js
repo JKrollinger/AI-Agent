@@ -342,9 +342,20 @@ function jobCost(j) { return j.costUsd || (j.taskIds || []).reduce((s, id) => s 
 function todayCost() { const t0 = startOfToday(); return [...S.jobs.values()].filter((j) => (j.createdAt || 0) >= t0).reduce((s, j) => s + jobCost(j), 0); }
 const SPARK_KEY = "grock.costSpark.v1";
 /** เก็บตัวอย่างต้นทุนวันนี้ 1 จุดต่อนาที (สูงสุด 180 จุด = 3 ชั่วโมง) — ข้อมูลจากฝั่ง client เท่านั้น เซิร์ฟเวอร์ไม่มีประวัติรายนาที */
+/** จุดต้นทุนสะสมจากโจทย์วันนี้ (เรียงตามเวลาเสร็จ/สร้าง) — ใช้เป็นประวัติเมื่อเบราว์เซอร์ยังไม่มีตัวอย่างรายนาที */
+function costPointsFromJobs() {
+  const t0 = startOfToday();
+  const jobs = [...S.jobs.values()].filter((j) => (j.createdAt || 0) >= t0).sort((a, b) => (a.finishedAt || a.createdAt) - (b.finishedAt || b.createdAt));
+  const pts = []; let acc = 0;
+  for (const j of jobs) { const t = Math.floor((j.finishedAt || j.createdAt) / 60_000) * 60_000; acc += jobCost(j); const last = pts[pts.length - 1]; if (last && last.t === t) last.v = acc; else pts.push({ t, v: acc }); }
+  return pts;
+}
 function sampleCost(v) {
   const t0 = startOfToday();
-  if (!S.spark.length) S.spark = (store.get(SPARK_KEY, []) || []).filter((p) => p && p.t >= t0);
+  if (!S.spark.length) {
+    const saved = (store.get(SPARK_KEY, []) || []).filter((p) => p && p.t >= t0);
+    S.spark = saved.length > 1 ? saved : costPointsFromJobs();
+  }
   const bucket = Math.floor(Date.now() / 60_000) * 60_000;
   const last = S.spark[S.spark.length - 1];
   if (last && last.t === bucket) last.v = v; else S.spark.push({ t: bucket, v });
@@ -352,10 +363,11 @@ function sampleCost(v) {
   store.set(SPARK_KEY, S.spark);
 }
 function sparkline(points) {
+  if (points.length === 1) points = [{ t: points[0].t - 60_000, v: points[0].v }, points[0]]; // จุดเดียว → เส้นฐานแบน
   if (points.length < 2) return "";
   const w = 112, h = 32, pad = 2;
-  const vs = points.map((p) => p.v), min = Math.min(...vs), max = Math.max(...vs), span = max - min || 1;
-  const xy = points.map((p, i) => [pad + (i / (points.length - 1)) * (w - pad * 2), h - pad - ((p.v - min) / span) * (h - pad * 2)]);
+  const vs = points.map((p) => p.v), min = Math.min(...vs), max = Math.max(...vs), flat = max - min === 0, span = max - min || 1;
+  const xy = points.map((p, i) => [pad + (i / (points.length - 1)) * (w - pad * 2), flat ? h / 2 : h - pad - ((p.v - min) / span) * (h - pad * 2)]);
   const line = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   const area = `${xy[0][0].toFixed(1)},${h} ${line} ${xy[xy.length - 1][0].toFixed(1)},${h}`;
   const [lx, ly] = xy[xy.length - 1];
@@ -371,13 +383,13 @@ function renderKpis() {
   const freeWorkers = (t.workersTotal ?? 0) - (t.workersBusy ?? 0);
   const waitParts = [patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
   $("#kpis").innerHTML = `
-    <button type="button" class="card kpi${waiting ? " attention" : ""}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
+    <button type="button" class="card kpi${waiting ? " attention" : " zero"}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
       <div class="l">รอการอนุมัติของคุณ</div>
       <div class="v">${waiting}</div>
       <span class="ic">${icon("inbox")}</span>
       <div class="d">${waiting ? waitParts.join(" · ") : "ไม่มีอะไรรอคุณตอนนี้"}${failedJobs ? ` · <span style="color:var(--bad-text)">โจทย์ล้มเหลว ${failedJobs}</span>` : ""}</div>
     </button>
-    <button type="button" class="card kpi${t.running ? " busy" : ""}" data-kpi="running" title="ไปยังแท็บงาน">
+    <button type="button" class="card kpi${t.running ? " busy" : " zero"}" data-kpi="running" title="ไปยังแท็บงาน">
       <div class="l">กำลังทำ</div>
       <div class="v">${t.running ?? 0}<span class="unit">งาน</span></div>
       <span class="ic">${icon("activity")}</span>
@@ -386,8 +398,8 @@ function renderKpis() {
     <div class="card kpi">
       <div class="l">ต้นทุนวันนี้</div>
       <div class="v"><span title="${fmtUsdFull(cost)}">${fmtUsd(cost)}</span></div>
-      ${S.spark.length > 1 ? sparkline(S.spark) : `<span class="ic">${icon("coin")}</span>`}
-      <div class="d">${spanMin >= 2 ? `ย้อนหลัง ${spanMin} นาที · ` : ""}รวมทั้งหมด ${usd(t.costUsd)} · ${S.mode === "live" ? "เรียก Claude จริง" : "โหมดจำลอง ไม่คิดเงินจริง"}</div>
+      ${S.spark.length ? sparkline(S.spark) : sparkline([{ t: Date.now(), v: 0 }])}
+      <div class="d">${S.spark.length > 1 && spanMin >= 2 ? `ย้อนหลัง ${spanMin} นาที` : S.spark.length > 1 ? `${S.spark.length} จุดวันนี้` : "ยังไม่มีประวัติวันนี้"} · รวมทั้งหมด ${usd(t.costUsd)} · ${S.mode === "live" ? "เรียก Claude จริง" : "โหมดจำลอง ไม่คิดเงินจริง"}</div>
     </div>`;
   $("#cntTasks").innerHTML = (S.tasks.size ? String(S.tasks.size) : "") + (patches ? ` <span class="pending-badge" title="patch ของ Developer ที่รอคุณอนุมัติ">${patches} รออนุมัติ</span>` : "");
   const doneJobs = [...S.jobs.values()].filter((j) => j.status === "done").length;
@@ -436,11 +448,12 @@ function stepOf(t) {
   if (t.status === "done") reached = 5;
   return reached;
 }
-function timelineHtml(t) {
+function timelineHtml(t, { withLabel = "auto" } = {}) {
   const reached = stepOf(t);
   const bad = t.status === "failed" || t.status === "cancelled";
   const label = bad ? STATUS_TH[t.status] : STEPS[reached - 1] || "ยังไม่เริ่ม";
-  return `<span class="tl" role="img" aria-label="ไทม์ไลน์ ขั้น ${reached}/5: ${esc(label)}">${STEPS.map((s, i) => `<i class="tl-dot${i < reached ? " on" : ""}${i === reached - 1 && !bad && t.status !== "done" ? " now" : ""}${bad && i === reached - 1 ? " bad" : ""}" title="${s}"></i>`).join("")}<span class="tl-label${bad ? " bad" : t.status === "done" ? " done" : ""}">${esc(label)}</span></span>`;
+  const showLabel = withLabel === true || (withLabel === "auto" && label !== (STATUS_TH[t.status] || t.status));
+  return `<span class="tl" role="img" aria-label="ไทม์ไลน์ ขั้น ${reached}/5: ${esc(label)}">${STEPS.map((s, i) => `<i class="tl-dot${i < reached ? " on" : ""}${i === reached - 1 && !bad && t.status !== "done" ? " now" : ""}${bad && i === reached - 1 ? " bad" : ""}" title="${s}"></i>`).join("")}${showLabel ? `<span class="tl-label${bad ? " bad" : t.status === "done" ? " done" : ""}">${esc(label)}</span>` : ""}</span>`;
 }
 function progressHtml(t, who) {
   const active = t.status === "running" || t.status === "assigned";
@@ -782,7 +795,7 @@ function renderDrawer() {
         <div class="d-tools">${who ? `<button type="button" class="btn small" data-screen="${who.id}" title="หน้าจอการทำงานของ ${esc(who.name)}">${icon("desktop", "sm")} หน้าจอ</button>` : ""}
         <button type="button" class="btn ghost small icon-only close" aria-label="ปิดรายละเอียด (Esc)">${icon("x")}</button></div></div>
       <div class="d-body">
-        <div class="section"><h3>ไทม์ไลน์ 5 ขั้น</h3>${timelineHtml(t)}</div>
+        <div class="section"><h3>ไทม์ไลน์ 5 ขั้น</h3>${timelineHtml(t, { withLabel: true })}</div>
         <div class="section"><h3>โจทย์หลัก</h3><div class="body">${esc(job?.goal || "")}</div></div>
         <div class="section"><h3>รายละเอียดงาน</h3><div class="body">${esc(t.description)}</div>
           ${deps.length ? `<div class="r-sub" style="margin-top:4px">รอผลจาก: ${deps.map((d) => esc(d.title)).join(", ")}</div>` : ""}</div>
