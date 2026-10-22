@@ -557,7 +557,7 @@ function renderTasks() {
   // โจทย์ที่จบแล้ว (ยกเว้นใบล่าสุด และใบที่ยังรอ push) ยุบไว้ตั้งแต่แรก — ผู้ใช้ขยายเองได้และระบบจะไม่ยุบซ้ำ
   const finished = jobs.filter((j) => j.status === "done" || j.status === "failed");
   finished.slice(1).forEach((j) => { if (j.git?.status !== "pending" && !S.userToggled.has(j.id) && !S.autoCollapsed.has(j.id)) { S.collapsed.add(j.id); S.autoCollapsed.add(j.id); } });
-  const matches = (t) => S.taskFilter === "all" ? true : S.taskFilter === "active" ? ["queued", "assigned", "running"].includes(t.status) : S.taskFilter === "waiting" ? t.patch?.status === "pending" : ["done", "failed", "cancelled"].includes(t.status);
+  const matches = (t) => S.taskFilter === "all" ? true : S.taskFilter === "active" ? ["queued", "assigned", "running"].includes(t.status) : S.taskFilter === "waiting" ? (t.patch?.status === "pending" || S.jobs.get(t.jobId)?.git?.status === "pending") : ["done", "failed", "cancelled"].includes(t.status);
   const FILTERS = [["all", "ทั้งหมด"], ["active", "กำลังทำ"], ["waiting", "รอคุณ"], ["done", "เสร็จแล้ว"]];
   const allFinishedCollapsed = finished.length > 0 && finished.every((j) => S.collapsed.has(j.id));
   const visibleJobs = jobs.filter((j) => S.taskFilter === "all" || j.taskIds.some((id) => { const t = S.tasks.get(id); return t && matches(t); }));
@@ -631,7 +631,7 @@ function renderLog() {
   $("#logCount").textContent = q ? `${list.length}/${S.logs.length}` : S.logs.length ? `${S.logs.length} รายการ` : "";
   setHtml($("#logList"), list.length
     ? list.map((e) => `<div class="log-item ${esc(e.data?.level || "")}"><time>${fmtTime(e.ts)}</time><div>${esc(e.data?.message)}</div></div>`).join("")
-    : `<div class="empty">${S.logs.length ? "ไม่พบบันทึกที่ตรงกับคำค้น" : "ยังไม่มีบันทึกเหตุการณ์ตั้งแต่เปิดหน้า — เซิร์ฟเวอร์ส่งประวัติให้เมื่อเปิดเก็บบันทึก (LOG_EVENTS)"}</div>`);
+    : `<div class="empty">${S.logs.length ? "ไม่พบบันทึกที่ตรงกับคำค้น" : "ยังไม่มีเหตุการณ์ตั้งแต่เปิดหน้านี้ — เซิร์ฟเวอร์นี้ปิดการเก็บประวัติ จึงเห็นเฉพาะเหตุการณ์ใหม่"}</div>`);
 }
 
 // ---------------------------------------------------------------------------
@@ -747,7 +747,7 @@ function openDrawer(type, id, trigger) {
 }
 function closeDrawer() {
   if (!S.selected) return;
-  S.selected = null; $("#drawer").hidden = true; $("#drawer").innerHTML = ""; document.body.classList.remove("drawer-open");
+  S.selected = null; $("#drawer").hidden = true; $("#drawer").innerHTML = ""; $("#drawer").dataset.sig = ""; document.body.classList.remove("drawer-open");
   if (history.state?.grockLayer === "drawer") history.back();
   if (S.sceneSel) { S.sceneSel = null; office.send("select", null); } // เอาวงเลือกในฉาก 3 มิติออกด้วย
   mark("roster", "tasks");
@@ -780,10 +780,17 @@ function renderDrawer() {
   if (!S.selected) { box.hidden = true; return; }
   const { type, id } = S.selected;
   // เก็บค่าที่ผู้ใช้กำลังพิมพ์/เลือกในกล่องส่งต่อไว้ ไม่ให้หายเมื่อมี event ใหม่เข้ามา
-  const keep = { to: $("#drawer .controls .to")?.value, reason: $("#drawer .controls .reason")?.value, note: $("#drawer .patch-controls .note")?.value };
+  const keep = { to: $("#drawer .controls .to")?.value, reason: $("#drawer .controls .reason")?.value, note: $("#drawer .patch-controls .note")?.value,
+    openDetails: $$("#drawer details[open] > summary").map((e) => e.textContent.trim()), scrollTop: $("#drawer .d-body")?.scrollTop || 0 };
   const hadFocus = box.contains(document.activeElement) ? document.activeElement : null;
   const focusKey = hadFocus ? (hadFocus.className || "") + "|" + (hadFocus.dataset ? JSON.stringify(hadFocus.dataset) : "") : null;
   let html = "";
+  // ลายเซ็นของสิ่งที่แสดง — event ที่ไม่เปลี่ยนข้อมูลของคน/งานนี้ (เช่น metrics ของคนอื่น) ไม่ต้องวาดใหม่ (ข้อความสดอัปเดตใน liveUpdate อยู่แล้ว)
+  const sigObj = type === "agent" ? { a: S.agents.get(id), live: !!S.live.get(id), tasks: [...S.tasks.values()].filter((t) => t.assignedTo === id || t.history?.some((h) => h.agentId === id)).map((t) => [t.id, t.status, t.progress, t.attempts]) }
+    : { t: S.tasks.get(id), job: S.jobs.get(S.tasks.get(id)?.jobId)?.goal, agents: [...S.agents.values()].map((x) => [x.id, x.name, x.status]) };
+  const sig = JSON.stringify(sigObj);
+  if (!box.hidden && box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
   if (type === "agent") {
     const a = S.agents.get(id);
     if (!a) return closeDrawer();
@@ -847,7 +854,7 @@ function renderDrawer() {
           <div class="prog-meta"><span class="pct" id="dPct">${pct(t.progress)}</span><span class="tool-chip${t.activeTool ? "" : " hidden"}" id="dToolChip">${toolChip(t.activeTool)}</span><span class="phase" id="dPhase">${esc(t.phase || "")}</span> · ใช้เครื่องมือ <span id="dTools">${t.toolCalls || 0}</span> ครั้ง</div></div>` : ""}
         <div class="section"><h3>ควบคุม</h3>
           ${active ? `${handoffControls(t, t.assignedTo)}<div class="controls" style="margin-top:8px"><button type="button" class="btn small danger" data-cancel="${t.id}" data-tasktitle="${esc(t.title)}" data-name="${esc(who?.name || "")}">${icon("stop", "sm")} ยกเลิกงาน</button></div>`
-            : `<div class="controls"><button type="button" class="btn small" data-retry="${t.id}">${icon("refresh", "sm")} ทำใหม่</button></div><details class="more"><summary>ส่งต่อให้คนอื่นทำใหม่</summary>${handoffControls(t, t.assignedTo)}</details>`}
+            : `<div class="controls"><button type="button" class="btn small" data-retry="${t.id}">${icon("refresh", "sm")} ทำใหม่</button></div><details class="more"><summary>${icon("chevron-right", "sm")} ส่งต่อให้คนอื่นทำใหม่</summary>${handoffControls(t, t.assignedTo)}</details>`}
         </div>
         ${patchSection(t)}
         ${(t.deliverables || []).length ? `<div class="section"><h3>${icon("photo")} ไฟล์ที่สร้าง (${t.deliverables.length})</h3>${fileThumbs(t.deliverables)}</div>` : ""}
@@ -863,9 +870,11 @@ function renderDrawer() {
   if (reasonIn && keep.reason) reasonIn.value = keep.reason;
   const noteIn = $("#drawer .patch-controls .note"); if (noteIn && keep.note) noteIn.value = keep.note;
   const sb = $("#streamBox"); if (sb) sb.scrollTop = sb.scrollHeight;
-  if (focusKey) { // วาดใหม่ขณะผู้ใช้โฟกัสอยู่ในกล่อง → คืนโฟกัสให้ปุ่ม/ช่องเดิมถ้ายังมี
-    const same = $$("#drawer button, #drawer input, #drawer select").find((el) => (el.className || "") + "|" + JSON.stringify(el.dataset) === focusKey);
-    if (same) same.focus();
+  $$("#drawer details").forEach((d) => { if (keep.openDetails.includes(d.querySelector("summary")?.textContent.trim())) d.open = true; });
+  const body = $("#drawer .d-body"); if (body && keep.scrollTop) body.scrollTop = keep.scrollTop;
+  if (focusKey) { // วาดใหม่ขณะผู้ใช้โฟกัสอยู่ในกล่อง → คืนโฟกัสให้ปุ่ม/ช่อง/summary เดิมถ้ายังมี
+    const same = $$("#drawer button, #drawer input, #drawer select, #drawer summary").find((el) => (el.className || "") + "|" + JSON.stringify(el.dataset) === focusKey);
+    if (same) same.focus({ preventScroll: true });
   }
 }
 
