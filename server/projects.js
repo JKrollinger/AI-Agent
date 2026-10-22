@@ -46,8 +46,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   // { "dev-1": { write: ["src/**", "tests/**"], deny: [".env*", "**/*.pem"], tools: ["Edit", "Write", "Bash(npm test)"], maxUsd: 5, timeoutSec: 900 } }
   permissions: {},
   // เครื่องมือของทีมในโปรเจกต์นี้: image = เครื่องมือสร้างภาพ (generate_image; ตำแหน่งที่ได้ตั้งใน IMAGE_TOOL_ROLES) — false = ปิดทั้งโปรเจกต์
-  // จำกัดต่อตำแหน่ง: roles.<role>.tools = ["web_search", "web_fetch", "code_execution", "generate_image"] (allowlist; ไม่ตั้ง = ตามค่ากลาง)
-  tools: { image: true },
+  // mcp = ระบบภายนอกผ่าน MCP (docs/12-integrations.md) — false = ปิดทั้งโปรเจกต์
+  // จำกัดต่อตำแหน่ง: roles.<role>.tools = ["web_search", "web_fetch", "code_execution", "generate_image", "mcp:github", "mcp:playwright/browser_navigate", "mcp:*"] (allowlist; ไม่ตั้ง = ตามค่ากลาง)
+  tools: { image: true, mcp: true },
   qa: { maxAttempts: 3, passScore: 70 },
   budget: { maxUsdPerJob: null }, // null = ไม่ได้ตั้ง (ใช้ env MAX_USD_PER_JOB), 0 = ไม่จำกัดชัดเจน (ตรวจจาก usage จริงทุกครั้งที่มอบหมายงาน)
   output: { dir: ".grock/out" },
@@ -300,6 +301,9 @@ export function listProjects() {
 // ---------------------------------------------------------------------------
 const packCache = new Map(); // id -> { key, pack }
 const asArray = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()) : null);
+// ชื่อเครื่องมือใน allowlist: ชื่อในตัว (KNOWN_TOOL_NAMES) หรือระบบภายนอก mcp:<id> | mcp:<id>/<tool> | mcp:* (integrations.js ตรวจอีกชั้นว่าระบบนั้นมีจริง)
+const MCP_TOOL_REF_RE = /^mcp:(\*|[a-z0-9][a-z0-9_-]{0,31}(\/[A-Za-z0-9_.-]{1,128})?)$/;
+export const isKnownToolName = (t) => typeof t === "string" && (KNOWN_TOOL_NAMES.includes(t) || MCP_TOOL_REF_RE.test(t));
 const clampInt = (v, lo, hi, dflt) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : dflt);
 
 function validateOverride(src = {}, { allowDuties = true, allowInstructions = false } = {}, warnings, where) {
@@ -321,13 +325,13 @@ function validateOverride(src = {}, { allowDuties = true, allowInstructions = fa
   const cleanName = (v, max) => (typeof v === "string" ? stripCtl(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
   if (src.name !== undefined) { const n = cleanName(src.name, 40); if (n) out.name = n; else warnings.push(`${where}: name ต้องเป็นข้อความ 1–40 ตัวอักษร — ข้าม`); }
   if (src.nick !== undefined) { const k = cleanName(src.nick, 24); if (k) out.nick = k; else warnings.push(`${where}: nick ต้องเป็นข้อความ 1–24 ตัวอักษร — ข้าม`); }
-  if (src.tools !== undefined) { // allowlist ชื่อเครื่องมือ (server tools + generate_image) ของตำแหน่ง/คนนี้ในโปรเจกต์นี้ — [] = ไม่มีเครื่องมือเลย
+  if (src.tools !== undefined) { // allowlist ชื่อเครื่องมือ (server tools + generate_image + ระบบภายนอก mcp:<id> | mcp:<id>/<tool> | mcp:*) ของตำแหน่ง/คนนี้ในโปรเจกต์นี้ — [] = ไม่มีเครื่องมือเลย
     const list = asArray(src.tools);
-    if (!list) warnings.push(`${where}: tools ต้องเป็นอาร์เรย์ชื่อเครื่องมือ (${KNOWN_TOOL_NAMES.join(", ")}) — ข้าม`);
+    if (!list) warnings.push(`${where}: tools ต้องเป็นอาร์เรย์ชื่อเครื่องมือ (${KNOWN_TOOL_NAMES.join(", ")}, mcp:<id>) — ข้าม`);
     else {
-      const bad = list.filter((t) => !KNOWN_TOOL_NAMES.includes(t));
+      const bad = list.filter((t) => !isKnownToolName(t));
       if (bad.length) warnings.push(`${where}: ไม่รู้จักเครื่องมือ ${bad.map((b) => `"${stripCtl(String(b)).slice(0, 30)}"`).join(", ")} — ข้ามชื่อนั้น`);
-      out.tools = [...new Set(list.filter((t) => KNOWN_TOOL_NAMES.includes(t)))];
+      out.tools = [...new Set(list.filter(isKnownToolName))];
     }
   }
   const known = new Set(["model", "effort", "toolsEnabled", "duties", "instructions", "maxTokens", "skillMode", "name", "nick", "tools"]);
@@ -494,14 +498,16 @@ function normalizeConfig(raw, warnings) {
     planRoles.length = 0;
   }
   const placement = ctx.placement === "system" ? "system" : "user";
-  // เครื่องมือระดับโปรเจกต์: tools.image = false ปิดเครื่องมือสร้างภาพทั้งโปรเจกต์ (คีย์อื่นยังไม่รู้จัก → เตือน)
+  // เครื่องมือระดับโปรเจกต์: tools.image = false ปิดเครื่องมือสร้างภาพทั้งโปรเจกต์, tools.mcp = false ปิดระบบภายนอก (MCP) ทั้งโปรเจกต์ (คีย์อื่นยังไม่รู้จัก → เตือน)
   const toolsRaw = c.tools;
   let imageTool = DEFAULT_CONFIG.tools.image;
+  let mcpTools = DEFAULT_CONFIG.tools.mcp;
   if (toolsRaw !== undefined) {
-    if (!toolsRaw || typeof toolsRaw !== "object" || Array.isArray(toolsRaw)) warnings.push('tools ต้องเป็น object { "image": true|false } — ข้าม');
+    if (!toolsRaw || typeof toolsRaw !== "object" || Array.isArray(toolsRaw)) warnings.push('tools ต้องเป็น object { "image": true|false, "mcp": true|false } — ข้าม');
     else {
       if (toolsRaw.image !== undefined) imageTool = toolsRaw.image !== false;
-      for (const k of Object.keys(toolsRaw)) if (k !== "image") warnings.push(`tools: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
+      if (toolsRaw.mcp !== undefined) mcpTools = toolsRaw.mcp !== false;
+      for (const k of Object.keys(toolsRaw)) if (k !== "image" && k !== "mcp") warnings.push(`tools: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
     }
   }
   // ชื่อแม่แบบที่ใช้สร้าง .grock/ (ไว้แสดงใน context/doctor ไม่มีผลต่อการทำงาน)
@@ -530,7 +536,7 @@ function normalizeConfig(raw, warnings) {
     roles,
     agents,
     permissions: normalizePermissions(c.permissions, warnings),
-    tools: { image: imageTool },
+    tools: { image: imageTool, mcp: mcpTools },
     qa: { maxAttempts: clampInt(qa.maxAttempts, 1, 5, DEFAULT_CONFIG.qa.maxAttempts), passScore: clampInt(qa.passScore, 0, 100, DEFAULT_CONFIG.qa.passScore) },
     budget: { maxUsdPerJob: budget.maxUsdPerJob === undefined || budget.maxUsdPerJob === null ? null : Number.isFinite(Number(budget.maxUsdPerJob)) && Number(budget.maxUsdPerJob) >= 0 ? Number(budget.maxUsdPerJob) : null },
     output: { dir: outDirOk ? outDir : DEFAULT_CONFIG.output.dir },

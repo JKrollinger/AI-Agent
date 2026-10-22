@@ -35,7 +35,14 @@ const TOOL_UI = {
   claude_code: { icon: "tool", label: "Claude Code" },
   generate_image: { icon: "photo", label: "สร้างภาพ" },
 };
-const toolUi = (name) => (name ? TOOL_UI[name] || { icon: "tool", label: name } : null);
+// เครื่องมือภายนอกผ่าน MCP (docs/12): allowlist "mcp:<id>" และชื่อเครื่องมือจริง "<id>__<tool>" → ไอคอนปลั๊ก + ชื่อย่อ
+const toolUi = (name) => {
+  if (!name) return null;
+  if (TOOL_UI[name]) return TOOL_UI[name];
+  if (name.startsWith("mcp:")) return { icon: "plug", label: name.slice(4) };
+  if (name.includes("__")) return { icon: "plug", label: name.split("__").slice(1).join("__") };
+  return { icon: "tool", label: name };
+};
 const toolChip = (name) => { const t = toolUi(name); return t ? `${icon(t.icon)} ${esc(t.label)}` : ""; };
 const toolIcons = (names) => (names || []).map((n) => `<span title="${esc(toolUi(n).label)}">${icon(toolUi(n).icon)}</span>`).join("");
 

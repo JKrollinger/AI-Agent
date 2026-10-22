@@ -27,6 +27,10 @@
 | `executor.js` | การ "ลงมือทำ" ของพนักงานแต่ละคน มี 2 โหมด: `live` (เรียก Claude) และ `sim` (จำลองเป็นเฟส ๆ) |
 | `llm.js` | ตัวกลางเรียก Anthropic SDK แบบ streaming + structured output + server-side fallback + server tools (จับ event เครื่องมือระหว่าง stream และต่อ turn เมื่อ `pause_turn`) + tool-use loop ของ client tools (`generate_image`) |
 | `adapters/image.js` | เครื่องมือสร้างภาพ: prompt → PNG ผ่าน OpenAI / Gemini / Stability (fetch ตรง, timeout, ลองใหม่, ราคาต่อภาพ) หรือ placeholder ในโหมด sim (PNG encoder ในตัว) — ดู §8.2 |
+| `integrations.js` | ระบบภายนอกผ่าน MCP: ทะเบียน `data/integrations.json`, พูลการเชื่อมต่อ, สิทธิ์ต่อตำแหน่ง/โปรเจกต์/คน, แปลงเครื่องมือของ MCP server เป็น client tools (`<id>__<tool>`), audit `integration.call`, ข้อมูลหน้า `/settings` — ดู §8.3, docs/12 |
+| `mcp.js` | MCP client (JSON-RPC 2.0 ไม่มี dependency): transport stdio (รันคำสั่ง, env ที่กรองแล้ว, ฆ่าโปรเซสลูกทั้งต้น) และ Streamable HTTP (JSON/SSE, Mcp-Session-Id) — initialize, tools/list, tools/call, ping, cancelled |
+| `secrets.js` | คลังคีย์ลับ `data/secrets.json`: ตั้ง/ลบจากหน้า `/settings`, อ้างด้วย `${secret:NAME}` / `${env:NAME}`, คีย์ของผู้ให้บริการในตัวเข้า `process.env` เมื่อ `.env` ไม่ได้ตั้ง |
+| `integrations-catalog.js` | แคตตาล็อก MCP server ยอดนิยม (GitHub, Playwright, filesystem, fetch, Brave Search, Context7, memory, sequential-thinking) ให้กรอกฟอร์มน้อยลง |
 | `deliverables.js` | ไฟล์ผลงานจับต้องได้ของโจทย์: `files/<ชื่อ>.png` + `manifest.json` ในโฟลเดอร์ผลงาน (โปรเจกต์หรือ `data/out/`), เสิร์ฟผ่าน `GET /api/jobs/:id/files/<path>` |
 | `metrics.js` | บันทึกตัวชี้วัดต่อคน (งานเสร็จ เวลาที่ใช้ โทเคน ต้นทุน ส่งต่อ คุณภาพ จำนวนครั้งที่ใช้เครื่องมือ) |
 | `bus.js` | Event bus กลาง + history + บันทึกไฟล์ JSONL |
@@ -185,12 +189,29 @@ server tools ให้ผลเป็นข้อความเท่านั�
 
 ทดสอบ: `node tools/tests/run.mjs llm` (tool-use loop กับ API จำลอง SSE), `run.mjs image` (adapter กับ fake server ของผู้ให้บริการ + PNG encoder + สิทธิ์), `run.mjs e2e-image` (โจทย์โปสเตอร์ในโหมด sim → ไฟล์ .png)
 
+### 8.3 เครื่องมือจากระบบภายนอกผ่าน MCP (`server/integrations.js` + `server/mcp.js`)
+
+ชั้นที่สามของเครื่องมือ: MCP server ใด ๆ (GitHub, Playwright, ระบบไฟล์, ฐานข้อมูล, ERP/CRM ที่มี MCP) ลงทะเบียนได้จากหน้า `/settings` โดยไม่ต้องแก้โค้ด
+ศูนย์ควบคุมเป็น MCP client (stdio หรือ Streamable HTTP, JSON-RPC 2.0 เขียนเองไม่มี dependency) และแปลงเครื่องมือของ server เป็น client tools ชื่อ `<integrationId>__<tool>`
+ส่งให้ Claude ร่วมกับ server tools และ `generate_image` ในลูปเดียวกับ §8.2:
+
+```
+executor.liveRun → integrations.createMcpTools({ role, agent, task })   (เฉพาะโหมด live, ไม่ให้ QA/กัปตัน)
+  → integration ที่ enabled และ roles มีตำแหน่งนี้ (+ allowlist โปรเจกต์: tools.mcp / roles.<role>.tools "mcp:<id>", ปิดต่อคนด้วย toolsEnabled)
+  → พูลการเชื่อมต่อ (1 client ต่อ integration ใช้ร่วมกันทุกงาน) → tools/list → นิยาม tool + run()
+  → โมเดล tool_use → run() → integrations.callIntegration → tools/call (timeout, จำกัด maxCallsPerTask ต่องาน, ตัดผลที่ MCP_RESULT_CAP)
+  → tool_result · audit event "integration.call" + note ใน task.history + บรรทัดในแท็บบันทึก · ภาพที่ server ส่งกลับ → files/ ของโจทย์
+```
+
+คีย์อยู่ใน `data/secrets.json` (อ้างจาก env/headers ด้วย `${secret:NAME}`) ไม่ส่งกลับหน้าเว็บ; โปรเซส MCP ได้ environment ที่กรองแล้ว (ไม่สืบทอด `.env` ทั้งก้อน);
+integration แบบ stdio (รันคำสั่งบนเครื่อง) ตั้งได้จาก localhost เท่านั้น — รายละเอียด สคีมา REST API และแคตตาล็อก: **docs/12-integrations.md**
+
 ## 9. การขยายไปใช้งานจริงในองค์กร
 
 | ด้าน | ต้นแบบนี้ | แนวทางขยาย |
 |---|---|---|
 | ตำแหน่ง/ทีม | 7 อาชีพใน `DEFAULT_TEAM` (captain, marketer, researcher, finance, engineer, coder, reviewer) + คู่มือทักษะ `server/skills/<role>.md` | ย้ายไปไฟล์/ฐานข้อมูล, เพิ่มตำแหน่งตามแผนก (ขาย, บัญชี, HR), หลายคนต่อตำแหน่ง |
-| เครื่องมือ | server tools ของ Claude ต่อตำแหน่ง (web search, web fetch, code execution) | เพิ่ม MCP connector เชื่อมระบบภายใน (ERP, CRM, ไฟล์) และ custom tools ที่รันฝั่งเรา (ต้องเพิ่ม tool loop / tool runner) |
+| เครื่องมือ | server tools ของ Claude ต่อตำแหน่ง (web search, web fetch, code execution) + client tools (`generate_image`) + **MCP server ภายนอกลงทะเบียนจากหน้า /settings** (§8.3, docs/12) | เพิ่ม MCP server ของระบบภายใน (ERP, CRM, ไฟล์, ฐานข้อมูล) — ระบบที่ไม่มี MCP ห่อเป็น MCP server เล็ก ๆ แบบ `tools/mcp-server.mjs` (docs/12 §9) |
 | ความจำ | บริบทต่อโจทย์ | เพิ่ม memory store / RAG ของความรู้องค์กร |
 | คิวงาน | in-memory, 1 process | Redis/BullMQ หรือ Vercel Queues; หลาย worker process |
 | สถานะ | in-memory | Postgres/SQLite + event sourcing จาก `events.jsonl` |

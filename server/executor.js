@@ -3,6 +3,7 @@
 //   live : เรียก Claude ผ่าน Anthropic SDK (streaming) — ต้องมี ANTHROPIC_API_KEY
 //   sim  : จำลองการทำงานเป็นเฟส ๆ พร้อมข้อความค่อย ๆ พิมพ์ออกมา เพื่อให้เห็นภาพการทำงานบน dashboard ได้ทันที
 import { ROLES, CAPTAIN_MODEL, TOOL_META, estimateCost, toolsFor, toolHintFor, imageToolAllowed, imageToolHint } from "./agents.js";
+import { createMcpTools, toolMetaFor } from "./integrations.js"; // เครื่องมือของระบบภายนอกผ่าน MCP (docs/12-integrations.md)
 import { state, workers, captain, getJob } from "./state.js";
 import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
@@ -662,7 +663,7 @@ const workRole = (agent, task) => (ROLES[task.role] ? task.role : agent.role);
  * ประกอบ system prompt ของคนทำงาน 1 ชิ้น (ใช้ทั้ง live และ sim เพื่อให้ sim สะท้อนขนาด prompt จริง)
  * ลำดับบล็อก: [brief ของโปรเจกต์ (ร่วมกันทุกคน, cache)] → [<project_files> ถ้า placement=system] → [คำแนะนำตำแหน่ง + prompt ประจำตำแหน่ง → หน้าที่ → คู่มือทักษะ (+ทักษะเฉพาะโปรเจกต์) → เครื่องมือ → คำแนะนำเฉพาะคน] (cache)
  */
-export function buildSystem(agent, task, context = {}) {
+export function buildSystem(agent, task, context = {}, { mcpHint = "" } = {}) { // mcpHint = คำแนะนำเครื่องมือของระบบภายนอกจาก integrations.createMcpTools (เฉพาะ live)
   const role = workRole(agent, task);
   const roleDef = ROLES[role] || ROLES.researcher;
   const project = context.project || null;
@@ -677,7 +678,7 @@ export function buildSystem(agent, task, context = {}) {
   const ps = project ? projectSkillFor(project.pack, role) : null;
   if (ps) skill = ps.replace || agent.skillMode === "replace" ? ps.text : `${skill}\n\n[ทักษะเพิ่มเฉพาะโปรเจกต์]\n${ps.text}`;
   const skillBlock = skill ? `\n\n[คู่มือทักษะประจำตำแหน่ง]\n${skill}` : "";
-  const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${imageHint ? `\n\n${imageHint}` : ""}${agentInstructionsBlock(agent, project, role)}`;
+  const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${imageHint ? `\n\n${imageHint}` : ""}${mcpHint ? `\n\n${mcpHint}` : ""}${agentInstructionsBlock(agent, project, role)}`;
   const parts = projectSystemParts(project, base);
   return { blocks: llm.systemBlocks(parts, { ttl: cacheTtl(project) }), tools, imageTool, chars: parts.reduce((n, p) => n + (typeof p === "string" ? p.length : p.text.length), 0) };
 }
@@ -688,7 +689,8 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
   const effort = agent.effort || (role === "coder" ? "high" : "medium");
   const expectedChars = isReview ? 900 : 3200;
   const passScore = context.project?.qa?.passScore ?? 70;
-  const sys = buildSystem(agent, task, context);
+  const mcp = !isReview ? await createMcpTools({ agent, task, context, onProgress, role }) : null; // เครื่องมือของระบบภายนอก (MCP) ตามสิทธิ์ตำแหน่ง/โปรเจกต์/คน — ไม่ให้ QA; ต่อไม่ได้ = ข้ามพร้อม note
+  const sys = buildSystem(agent, task, context, { mcpHint: mcp?.hint || "" });
   const tools = sys.tools;
   const imageTool = sys.imageTool && !isReview ? createImageTool({ agent, task, context, onProgress }) : null; // client tool สร้างภาพ (ไม่ให้ QA)
   let lastPhase = "กำลังคิด";
@@ -701,7 +703,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     maxTokens: agent.maxTokens || 16000,
     outputSchema: isReview ? REVIEW_SCHEMA : undefined,
     tools,
-    clientTools: imageTool ? [imageTool.def] : [],
+    clientTools: [...(imageTool ? [imageTool.def] : []), ...(mcp?.defs || [])],
     signal,
     onThinking: (summary) => {
       lastPhase = "กำลังคิด";
@@ -715,7 +717,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     // toolStep/toolInput/toolResult ไปกับ task.progress ให้หน้าจอ (dashboard + office3d) แสดงคำค้น/URL/คำสั่งและผลลัพธ์ของแต่ละครั้งได้
     onTool: ({ name, phase, summary, ok, data }) => {
       if (phase === "continue") return onProgress?.({ phase: `กำลังทำงานต่อ (${summary})` });
-      const meta = TOOL_META[name] || { label: name, phase: `กำลังใช้ ${name}` };
+      const meta = TOOL_META[name] || toolMetaFor(name) || { label: name, phase: `กำลังใช้ ${name}` }; // toolMetaFor = เครื่องมือของระบบภายนอก (<id>__<tool>)
       if (phase === "start") {
         toolCalls += 1;
         onProgress?.({ phase: meta.phase, tool: name, toolStarted: true, toolStep: "start", progress: 0.12 });
@@ -727,7 +729,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     },
   });
   const usage = llm.mergeUsage(llmUsage, imageTool?.usage() ? { image_generation: imageTool.usage() } : null); // ค่าภาพรวมเข้าต้นทุนงาน (estimateCost)
-  const result = { output: text, usage, model, toolCalls, files: imageTool?.files || [] };
+  const result = { output: text, usage, model, toolCalls, files: imageTool?.files || [], integrationCalls: mcp?.calls() || 0 };
   if (isReview) {
     let review;
     try {

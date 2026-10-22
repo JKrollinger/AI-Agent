@@ -202,6 +202,8 @@ export const MAX_NICK_LENGTH = 24;
 export const ALLOWED_MODELS = Object.keys(PRICING);
 export const ALLOWED_EFFORTS = ["low", "medium", "high", "xhigh"];
 
+/** ชื่อเครื่องมือในตัวของตำแหน่ง (server tools + generate_image) — ไม่รวมระบบภายนอก (integrations.js เติม mcp:<id>) */
+export const baseToolNames = (role) => [...toolsFor(role).map((t) => t.name), ...(imageToolAllowed(role) ? [IMAGE_TOOL_NAME] : [])];
 export function makeAgent(def) {
   const role = ROLES[def.role];
   return {
@@ -217,7 +219,7 @@ export function makeAgent(def) {
     effort: def.effort || (def.role === "coder" ? "high" : "medium"), // ความลึกการคิดในโหมด live
     toolsEnabled: def.toolsEnabled !== false,
     duties: String(def.duties || role.description || "").slice(0, MAX_DUTIES_LENGTH), // หน้าที่ (แก้ได้จาก dashboard)
-    tools: [...toolsFor(def.role).map((t) => t.name), ...(imageToolAllowed(def.role) ? [IMAGE_TOOL_NAME] : [])], // ชื่อเครื่องมือที่ตำแหน่งนี้ใช้ได้ (แสดงบน dashboard) รวม client tool สร้างภาพ
+    tools: baseToolNames(def.role), // ชื่อเครื่องมือที่ตำแหน่งนี้ใช้ได้ (แสดงบน dashboard) รวม client tool สร้างภาพ — integrations.refreshAgentTools ต่อท้าย mcp:<id> ให้ตอนสตาร์ต/แก้ระบบภายนอก
     status: "idle", // idle | working | paused
     currentTaskId: null,
     phase: "",

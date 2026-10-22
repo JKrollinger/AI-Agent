@@ -85,10 +85,13 @@ function summarizeInput(name, input = {}) {
       return oneLine(input.code, 60);
     case "generate_image": // client tool ของเรา (adapters/image.js)
       return oneLine(`${input.size ? `[${input.size}] ` : ""}${input.prompt || ""}`, 90);
-    default:
-      return "";
+    default: // เครื่องมือของระบบภายนอก (MCP, ชื่อ <id>__<tool>) ฯลฯ → ค่าข้อความ/ตัวเลขของ input แบบย่อ
+      return oneLine(Object.values(input || {}).filter((v) => typeof v === "string" || typeof v === "number").map(String).join(" · "), 90);
   }
 }
+
+/** ล้าง client ที่สร้างไว้ (เมื่อคีย์ ANTHROPIC_* ถูกตั้ง/เปลี่ยนจากหน้า /settings — client ใหม่จะอ่าน env ปัจจุบัน) */
+export function resetClient() { client = null; }
 
 /** สรุปผลลัพธ์ของเครื่องมือ — block ผลลัพธ์มาครบในเหตุการณ์ content_block_start */
 function summarizeResult(block) {

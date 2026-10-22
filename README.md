@@ -24,6 +24,7 @@
 - **พนักงานมีเครื่องมือจริง (server tools ของ Claude)** — นักวิจัยค้นเว็บ/อ่านหน้าเว็บ นักวิเคราะห์และนักพัฒนารันโค้ดใน sandbox QA เปิดตรวจแหล่งอ้างอิง
 - **ทีมผลิตภาพได้จริง (`generate_image`)** — โจทย์แบบ "สร้างโปสเตอร์ขายสินค้า" ได้ไฟล์ PNG ใน `files/` ของโจทย์ (OpenAI / Gemini / Stability ตั้งคีย์ใน `.env`; โหมด SIM ได้ placeholder ขนาดจริง) แสดง thumbnail ในแท็บผลงานและหน้าจอการทำงาน ดู [docs/07-projects.md §9](docs/07-projects.md)
   เห็นไอคอน 🔎 🌐 ⚙️ ใต้ป้ายงานบนแผนผังขณะใช้ และนับจำนวนครั้งต่อคน/ต่องาน (โหมด `sim` จำลองให้ดูได้โดยไม่ต้องมี key)
+- **ต่อเครื่องมือภายนอกผ่าน MCP ได้จากหน้าเว็บ (`/settings`)** — ลงทะเบียน MCP server (GitHub, Playwright, ระบบไฟล์, ฐานข้อมูล, ERP/CRM ของคุณ) แบบ stdio หรือ http, ใส่คีย์ในคลังคีย์ลับ (ไม่ส่งกลับหน้าเว็บ), กด "ทดสอบ" เห็นรายการเครื่องมือ, เลือกตำแหน่งที่ใช้ได้ → ทีมเรียกใช้ในโหมด LIVE พร้อม audit ทุกครั้ง ดู [docs/12-integrations.md](docs/12-integrations.md)
 - **วัดผล** — งานเสร็จ/ล้มเหลว, เวลาเฉลี่ย, อัตราใช้งาน, โทเคน/ต้นทุน, คะแนนคุณภาพจาก QA, จำนวนส่งต่อ, จำนวนครั้งที่ใช้เครื่องมือ ต่อคนและต่อโจทย์
 - **บันทึกทุกเหตุการณ์** ลง `logs/events.jsonl` เพื่อทำรายงานย้อนหลัง
 - **2 โหมด** — `sim` จำลองการทำงาน (ใช้ได้ทันที ไม่ต้องมี key) และ `live` เรียก Claude จริงผ่าน Anthropic SDK
@@ -187,13 +188,16 @@ S3_SECRET_ACCESS_KEY=…
 | POST | `/api/projects/reload` | โหลด .grock/ ของทุกโปรเจกต์ใหม่ |
 | POST | `/api/settings` `{speed, autoAssign}` | ความเร็วจำลอง / เปิด-ปิดการมอบหมายอัตโนมัติ |
 | POST | `/api/mode` `{mode}` | สลับ `sim` / `live` |
+| GET/POST | `/api/integrations` · PUT/DELETE `/api/integrations/:id` | ระบบภายนอกผ่าน MCP (หน้า `/settings`): รายการ (ปิดบังคีย์) + ผู้ให้บริการในตัว + แคตตาล็อก / เพิ่ม / แก้ / ลบ — แบบ stdio ตั้งได้จาก localhost เท่านั้น, สิทธิ์ `admin` — [docs/12](docs/12-integrations.md) |
+| POST | `/api/integrations/:id/test` · `/api/integrations/test` · `/api/integrations/:id/call` `{tool, args}` · GET `/api/integrations/:id/calls` | ทดสอบการเชื่อมต่อ (initialize + tools/list) ของระบบที่บันทึก / จากค่าในฟอร์ม / เรียกเครื่องมือเอง (localhost) / ประวัติการเรียก |
+| PUT/DELETE | `/api/secrets/:NAME` `{value}` | คลังคีย์ลับ (`data/secrets.json`) อ้างจาก integration ด้วย `${secret:NAME}` — API ไม่ส่งค่ากลับ; ลบคีย์ที่ถูกอ้างถึง → 409 (`?force=1` ยืนยัน) |
 
 ## โครงสร้างโปรเจกต์
 
 ```
-server/   orchestrator (กัปตัน), executor (sim/live), llm (Anthropic SDK), projects (Project Pack), apply (Developer แก้ไฟล์จริง + ด่านอนุมัติ), tokens (โทเคน Bearer + งบรายวัน), webhook (แจ้งผลขาออก), metrics, bus, state, index (HTTP+SSE)
+server/   orchestrator (กัปตัน), executor (sim/live), llm (Anthropic SDK), projects (Project Pack), apply (Developer แก้ไฟล์จริง + ด่านอนุมัติ), integrations + mcp + secrets (ระบบภายนอกผ่าน MCP + คลังคีย์ลับ), tokens (โทเคน Bearer + งบรายวัน), webhook (แจ้งผลขาออก), metrics, bus, state, index (HTTP+SSE)
 tools/    grock.mjs (CLI), mcp-server.mjs (MCP stdio สำหรับ Hermes/Claude Code), telegram-bot.mjs (บอท Telegram ต่อตรง), tests/ (npm test: unit + e2e โหมด sim)
-public/   index.html, styles.css, app.js (แดชบอร์ด + แผงควบคุม), office3d/ (ฉากออฟฟิศ 3 มิติ: office3d.js, bridge.js, workscreen.js, config.js)
+public/   index.html, styles.css, app.js (แดชบอร์ด + แผงควบคุม), settings.html + settings.js (หน้าเชื่อมต่อ API/MCP), office3d/ (ฉากออฟฟิศ 3 มิติ: office3d.js, bridge.js, workscreen.js, config.js)
 docs/     01-grok-architecture.md (Grok ทำงานอย่างไร), 02-multi-agent-design.md (ออกแบบระบบนี้และแนวทางขยาย)
 logs/     events.jsonl (สร้างอัตโนมัติ)
 ```
@@ -207,4 +211,5 @@ logs/     events.jsonl (สร้างอัตโนมัติ)
 - [docs/09-office3d.md](docs/09-office3d.md) — ออฟฟิศ 3 มิติ: การฝังในแดชบอร์ด, event → การเคลื่อนไหว, `config.js`, API `window.Office3D`, เพิ่มตัวละคร Mixamo
 - [docs/10-online.md](docs/10-online.md) — ใช้งานออนไลน์: ผลงานขึ้นคลาวด์ (R2/S3 ผ่าน SigV4 ไม่เพิ่ม dependency), ล็อกอิน `AUTH=token` + หน้า `/login` + rate limit, สถานะถาวร SQLite (`data/state.db`), branch `grock/<jobId>` ขึ้น GitHub พร้อมด่านอนุมัติ, ตาราง "ชนิดข้อมูล → ที่เก็บ", Dockerfile/docker-compose, ข้อควรระวังเรื่องคีย์
 - [docs/10-deploy-tunnel.md](docs/10-deploy-tunnel.md) — เปิดใช้งานจากอินเทอร์เน็ตด้วย Cloudflare Tunnel: รหัสผ่าน, `ALLOWED_HOSTS`, quick/named tunnel, Windows service, Cloudflare Access
+- [docs/12-integrations.md](docs/12-integrations.md) — เครื่องมือภายนอกผ่าน MCP + หน้าตั้งค่า `/settings`: 3 ชั้นของเครื่องมือ, สคีมา `data/integrations.json` / คลังคีย์ลับ, สิทธิ์ต่อตำแหน่ง/โปรเจกต์/คน, ความปลอดภัย (stdio เฉพาะ localhost, env ที่กรองแล้ว, audit), REST API, แคตตาล็อก, รูปแบบห่อ REST API ที่ไม่มี MCP
 - [docs/11-hermes.md](docs/11-hermes.md) — สั่งงานทาง Telegram ผ่าน Hermes Agent: โทเคนสิทธิ์จำกัด + งบรายวัน, แผนจากภายนอก, webhook แจ้งผล + ลายเซ็น, MCP server, ฝั่ง Hermes สองทาง (เสริมตัวเดิมด้วย MCP + ทักษะ `tools/hermes/skills/grock-workforce` / โปรไฟล์แยก), webhook route, cron, บอท Telegram ต่อตรง

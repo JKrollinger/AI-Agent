@@ -6,9 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bus } from "./bus.js";
-import { state, snapshot } from "./state.js";
+import { state, snapshot, agentView } from "./state.js";
 import * as orch from "./orchestrator.js";
-import { liveAvailable, countTokens } from "./llm.js";
+import { liveAvailable, countTokens, resetClient } from "./llm.js";
+import { applySecretsToEnv, setSecret, deleteSecret, PROVIDER_ENV_KEYS } from "./secrets.js";
+import * as integ from "./integrations.js"; // ระบบภายนอกผ่าน MCP + หน้า /settings (docs/12-integrations.md)
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -160,6 +162,9 @@ function requestAllowed(req) {
   return null;
 }
 
+// คีย์ของผู้ให้บริการในตัวที่ตั้งจากหน้า /settings (data/secrets.json) → process.env เฉพาะที่ .env ไม่ได้ตั้ง — ต้องก่อนเลือกโหมดและก่อน imageConfig()/storageConfig()
+const SECRETS_APPLIED = applySecretsToEnv();
+integ.refreshAgentTools([...state.agents.values()]); // ต่อท้าย mcp:<id> ในรายชื่อเครื่องมือของพนักงาน (แสดงบน dashboard)
 // เลือกโหมดเริ่มต้น: MODE=live|sim|auto (auto = live ถ้ามี key, ไม่งั้น sim)
 const MODE = (process.env.MODE || "auto").toLowerCase();
 state.mode = MODE === "live" ? "live" : MODE === "sim" ? "sim" : liveAvailable() ? "live" : "sim";
@@ -239,7 +244,7 @@ function readBody(req) {
 }
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === "/" ? "/index.html" : pathname;
+  const rel = pathname === "/" ? "/index.html" : pathname === "/settings" ? "/settings.html" : pathname; // /settings = หน้าเชื่อมต่อ API/MCP
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "forbidden" });
   fs.readFile(file, (err, data) => {
@@ -286,7 +291,7 @@ async function handleApi(req, res, url, auth) {
     return sendJson(res, 200, { events: bus.recent(limit).filter((e) => e.type === "log") });
   }
   if (m === "GET" && pathname === "/api/health") {
-    return sendJson(res, 200, { ok: true, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
+    return sendJson(res, 200, { ok: true, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, integrations: { enabled: integ.INTEGRATIONS_ENABLED, servers: integ.listIntegrations().length, connected: integ.poolSize() }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
   }
 
   const remote = isRemote(req);
@@ -443,6 +448,90 @@ async function handleApi(req, res, url, auth) {
     const body = await readBody(req);
     return sendJson(res, 200, { mode: orch.setMode(body.mode) });
   }
+  // ระบบภายนอก (MCP) + คลังคีย์ลับ — docs/12-integrations.md §6 (ผู้ดูแลเท่านั้น: โทเคนสิทธิ์ jobs ถูกกันโดย scopeAllows แล้ว)
+  if (seg[1] === "integrations" || seg[1] === "secrets") return await handleIntegrations(req, res, url, auth, seg, remote);
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
+// ---------- ระบบภายนอก (MCP) + คลังคีย์ลับ ----------
+const rethrowStatus = (fn) => { try { return fn(); } catch (err) { if (err?.status) throw new orch.HttpError(err.status, err.message); throw err; } };
+/** รายชื่อเครื่องมือของพนักงานเปลี่ยน (mcp:<id>) → แจ้งหน้าเว็บ */
+function afterIntegrationChange() {
+  integ.refreshAgentTools([...state.agents.values()], (a) => bus.publish("agent.updated", { agent: agentView(a) }));
+}
+function afterSecretChange(name, action) {
+  if (name.startsWith("ANTHROPIC_")) resetClient(); // client ใหม่อ่านคีย์ปัจจุบัน
+  if (PROVIDER_ENV_KEYS.includes(name)) bus.log(`🔑 ${action === "delete" ? "ลบ" : "ตั้ง"}คีย์ ${name} จากหน้า /settings${name === "ANTHROPIC_API_KEY" && action !== "delete" && state.mode !== "live" ? " — เปิดโหมด LIVE ได้ที่ปุ่ม “ตั้งค่า AI”" : ""}`);
+}
+async function handleIntegrations(req, res, url, auth, seg, remote) {
+  const m = req.method;
+  const local = !remote;
+  // stdio = รันคำสั่งบนเครื่องที่รันเซิร์ฟเวอร์ → ตั้ง/เรียกเองได้เฉพาะจาก localhost (เว้นแต่ INTEGRATIONS_REMOTE_STDIO=1)
+  const needLocalStdio = (cfg) => { if (cfg.transport !== "http" && !integ.stdioAllowed({ local })) throw new orch.HttpError(403, "ระบบแบบ stdio (รันคำสั่งบนเครื่อง) เพิ่ม/แก้/ทดสอบก่อนบันทึกได้เฉพาะจากเครื่องที่รันเซิร์ฟเวอร์ (localhost) — หรือตั้ง INTEGRATIONS_REMOTE_STDIO=1 ใน .env"); };
+  if (seg[1] === "secrets") {
+    const name = seg[2] ? decodeURIComponent(seg[2]) : "";
+    if (m === "GET" && !name) return sendJson(res, 200, { secrets: integ.secretsView() });
+    if (m === "PUT" && name) {
+      const body = await readBody(req);
+      let secret;
+      try { secret = setSecret(name, body.value); } catch (err) { throw new orch.HttpError(400, err.message); }
+      afterSecretChange(name, "set");
+      return sendJson(res, 200, { secret });
+    }
+    if (m === "DELETE" && name) {
+      const usedBy = integ.secretsView().find((s) => s.name === name)?.usedBy || [];
+      if (usedBy.length && url.searchParams.get("force") !== "1") return sendJson(res, 409, { error: `คีย์ ${name} ยังถูกอ้างถึงโดย ${usedBy.join(", ")} — แก้ระบบนั้นก่อน หรือยืนยันลบทั้งที่ยังถูกอ้างถึง`, usedBy });
+      if (!deleteSecret(name)) throw new orch.HttpError(404, `ไม่พบคีย์ ${name}`);
+      afterSecretChange(name, "delete");
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  }
+  const id = seg[2] ? decodeURIComponent(seg[2]) : "";
+  if (m === "GET" && !id) return sendJson(res, 200, integ.apiView({ local }));
+  if (m === "POST" && id === "test" && !seg[3]) { // ทดสอบจากค่าในฟอร์ม (ไม่บันทึก)
+    const body = await readBody(req);
+    const r = integ.normalizeIntegration(body, { existing: typeof body.id === "string" ? integ.getIntegration(body.id) : null });
+    if (r.errors.length) throw new orch.HttpError(400, r.errors.join(" · "));
+    needLocalStdio(r.config);
+    return sendJson(res, 200, { ...(await integ.testIntegration(r.config, { save: false })), warnings: r.warnings });
+  }
+  if (m === "POST" && !id) {
+    const body = await readBody(req);
+    needLocalStdio(integ.normalizeIntegration(body).config);
+    const r = rethrowStatus(() => integ.saveIntegration(body));
+    afterIntegrationChange();
+    bus.log(`🔌 เพิ่มระบบภายนอก "${r.config.name}" (${r.config.transport}) ให้ตำแหน่ง ${r.config.roles.join(", ") || "—"}`);
+    return sendJson(res, 201, { server: integ.publicView(r.config), warnings: r.warnings });
+  }
+  if (!id) return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  const existing = integ.getIntegration(id);
+  if (!existing) throw new orch.HttpError(404, `ไม่พบระบบ "${id}"`);
+  if (m === "PUT" && !seg[3]) {
+    const body = await readBody(req);
+    needLocalStdio(integ.normalizeIntegration(body, { existing }).config);
+    const r = rethrowStatus(() => integ.saveIntegration(body, { replaceId: id }));
+    afterIntegrationChange();
+    if (existing.enabled !== r.config.enabled) bus.log(`🔌 ${r.config.enabled ? "เปิดใช้" : "ปิด"}ระบบภายนอก "${r.config.name}"`);
+    return sendJson(res, 200, { server: integ.publicView(r.config), warnings: r.warnings });
+  }
+  if (m === "DELETE" && !seg[3]) {
+    integ.deleteIntegration(id);
+    afterIntegrationChange();
+    bus.log(`🔌 ลบระบบภายนอก "${existing.name}"`);
+    return sendJson(res, 200, { ok: true });
+  }
+  if (m === "POST" && seg[3] === "test") return sendJson(res, 200, await integ.testIntegration(id)); // ค่าที่บันทึกแล้ว (ผู้ดูแลในเครื่องเป็นคนตั้ง) ทดสอบจากที่ไหนก็ได้
+  if (m === "POST" && seg[3] === "call") { // เรียกเครื่องมือเองเพื่อทดสอบ — มีผลข้างเคียงจริง จึงจำกัดเหมือน stdio
+    if (!integ.stdioAllowed({ local })) throw new orch.HttpError(403, "การเรียกเครื่องมือเองทำได้เฉพาะจากเครื่องที่รันเซิร์ฟเวอร์ (localhost) — หรือตั้ง INTEGRATIONS_REMOTE_STDIO=1");
+    const body = await readBody(req);
+    const tool = typeof body.tool === "string" ? body.tool.trim().slice(0, 128) : "";
+    if (!tool) throw new orch.HttpError(400, "ต้องระบุชื่อเครื่องมือ (tool)");
+    const args = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args : {};
+    const r = await integ.callIntegration(id, tool, args, { by: sourceOf(auth) });
+    return sendJson(res, 200, { ok: r.ok, content: r.text, isError: r.isError, ms: r.ms, error: r.error, files: r.files || [] });
+  }
+  if (m === "GET" && seg[3] === "calls") return sendJson(res, 200, { calls: integ.callsOf(id) });
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
@@ -598,6 +687,11 @@ server.listen(PORT, HOST, () => {
   else if (IMAGE.live) console.log(`   🎨 เครื่องมือสร้างภาพ: ${IMAGE.provider} / ${IMAGE.model} (ตำแหน่ง ${IMAGE.roles.join(", ")} · สูงสุด ${IMAGE.maxPerTask} ภาพต่องาน)${state.mode !== "live" ? " — โหมด SIM ยังใช้ placeholder จนกว่าจะเปิด LIVE" : ""}`);
   else console.log(`   🎨 เครื่องมือสร้างภาพ: placeholder (IMAGE_PROVIDER=${IMAGE.provider}${IMAGE.errors.length ? " — " + IMAGE.errors.join("; ") : ""}) · ตำแหน่ง ${IMAGE.roles.join(", ")} · ภาพจริงเมื่อตั้ง IMAGE_PROVIDER + คีย์ใน .env และเปิด LIVE`);
   for (const w of IMAGE.warnings) console.log(`   ⚠️ ${w}`);
+  {
+    const servers = integ.listIntegrations();
+    console.log(`   🔌 ระบบภายนอก (MCP): ${servers.length ? `${servers.length} ระบบ (เปิดใช้ ${servers.filter((s) => s.enabled).length}: ${servers.filter((s) => s.enabled).map((s) => s.id).join(", ") || "—"})` : "ยังไม่มี"}${integ.INTEGRATIONS_ENABLED ? "" : " — INTEGRATIONS=0 ทีมไม่ได้รับเครื่องมือภายนอก"} · ตั้งค่าที่ http://${HOST}:${PORT}/settings`);
+    if (SECRETS_APPLIED.applied.length) console.log(`   🔑 ใช้คีย์จากคลัง (data/secrets.json): ${SECRETS_APPLIED.applied.join(", ")} (.env ไม่ได้ตั้ง)`);
+  }
   if (API_TOKENS.size) console.log(`   🎫 โทเคน API: ${[...API_TOKENS.values()].map((t) => `${t.name} (${t.scope})`).join(", ")} · งบรายวัน ${TOKEN_DAILY_USD > 0 ? `$${TOKEN_DAILY_USD}` : "ไม่จำกัด"} ต่อโทเคน`);
   for (const w of TOKEN_WARNINGS) console.log(`   ⚠️ ${w}`);
   if (JOB_WEBHOOK_URL || WEBHOOK_ALLOWED_HOSTS.length) console.log(`   📡 webhook แจ้งผล: ${JOB_WEBHOOK_URL || "(เฉพาะ webhookUrl ที่ส่งมากับโจทย์)"}${WEBHOOK_ALLOWED_HOSTS.length ? ` · host ที่รับได้: ${WEBHOOK_ALLOWED_HOSTS.join(", ")}` : ""}${WEBHOOK_SECRET ? " · มีลายเซ็น" : " · ⚠️ ไม่มี WEBHOOK_SECRET (ส่งโดยไม่มีลายเซ็น)"}`);
@@ -613,3 +707,11 @@ server.listen(PORT, HOST, () => {
   if (codeMode() === "live" && state.mode !== "live") bus.log("🧑‍💻 CODE_MODE=live — งานแก้ไฟล์ของ Developer เรียก Claude Code จริง (กัปตัน/QA ยังจำลอง) ต้นทุนที่ CLI รายงานนับเข้าโจทย์", { level: "warn" });
   else if (codeMode() === "sim" && state.mode === "live") bus.log("🧑‍💻 CODE_MODE=sim — Developer ไม่เรียก Claude Code (patch จำลอง)", { level: "warn" });
 });
+
+// ปิดการเชื่อมต่อ MCP (โปรเซสลูกของระบบภายนอก) ก่อนออก — ไม่งั้น npx/node ลูกค้างบน Windows
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.once(sig, () => {
+    setTimeout(() => process.exit(0), 1500).unref();
+    void integ.closeAll().finally(() => process.exit(0));
+  });
+}
