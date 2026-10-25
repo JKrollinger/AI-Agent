@@ -338,6 +338,16 @@ npm run telegram
 
 ในแชต: พิมพ์โจทย์ตรง ๆ (หรือ `@myshop โจทย์…` เพื่อระบุโปรเจกต์ครั้งเดียว), `/project myshop` ตั้งโปรเจกต์เริ่มต้นของแชต, `/projects`, `/agents`, `/status <jobId>`, `/result <jobId>`, `/jobs` — เมื่อโจทย์เสร็จบอทส่งสรุป + ต้นทุน + พาธ result.md กลับแชตเดิม (สถานะโจทย์ที่สั่งเก็บใน `data/telegram-bot.json`)
 
+## 6.1 เพิ่มทักษะ REA (Reverse Engineer Anything) ให้ Hermes
+
+ดับเบิลคลิก [tools/hermes/install-rea.cmd](../tools/hermes/install-rea.cmd) (หรือรัน `install-rea.ps1` จาก PowerShell ของ Windows เอง) — ใช้ตัวติดตั้งทางการ `rea setup --client hermes --yes` ซึ่งเพิ่ม `mcp_servers.rea` ใน `config.yaml` ของโปรไฟล์ default (สำรองเป็น `config.yaml.rea.backup` + `config.yaml.bak.before-rea-<เวลา>`) และติดตั้งทักษะที่ `skills/reverse-engineer-anything/` ผลอยู่ที่ `logs/install-rea-hermes.log`
+
+- **ห้ามรันจากเทอร์มินัลที่แอป Claude เปิด**: แอปเดสก์ท็อปเป็นแพ็กเกจ MSIX ที่ Windows แยกการเขียนใน AppData — REA ตรวจพบแล้วไม่ยอมติดตั้ง (`status: needs_human`)
+- **REA ใช้ได้เฉพาะ Hermes CLI** (ค่าเริ่มต้นของสคริปต์): Hermes เปิด MCP server ทุกตัวให้ทุกแพลตฟอร์ม เว้นแต่แพลตฟอร์มนั้นระบุชื่อ MCP server เป็น allowlist — สคริปต์จึงใส่ MCP server เดิม (heroai, divisionx) ใต้ `platform_toolsets.telegram` บอท Telegram ใช้ได้เหมือนเดิม แต่สั่งเครื่องมือ reverse engineering (เปิดไบนารี รันโปรเซส Frida ADB) จากแชตไม่ได้ · ใส่ `-AllowTelegram` ถ้าต้องการให้ Telegram ใช้ด้วย · MCP server ใหม่ในอนาคตต้องเพิ่มชื่อใต้ `telegram:` เองถ้าต้องการให้บอทใช้
+- REA มี 207 เครื่องมือ (~220k โทเคน) — Hermes ซ่อนไว้หลัง `tool_search` อัตโนมัติ (`tools.tool_search.enabled: auto`) จึงไม่กินบริบททุกข้อความ
+- ตรวจ: `hermes mcp test rea` (ต้องเห็น 207 tools) · `node "C:\Projects\AI Agent\rea\scripts\rea.mjs" doctor --client hermes` (registration/skill = aligned) · ใช้งาน: เปิด `hermes` แล้วพิมพ์ `/reverse-engineer-anything` หรือบอกให้ใช้ REA วิเคราะห์ไฟล์ — การวิเคราะห์ด้วย Ghidra ครั้งแรกต่อไฟล์ช้า (ถึง ~5 นาที)
+- ถอน: `node "C:\Projects\AI Agent\rea\scripts\rea.mjs" uninstall --client hermes` แล้วลบ `heroai`/`divisionx` ที่สคริปต์เพิ่มใต้ `telegram:` ถ้าต้องการกลับเป็นแบบเดิม
+
 ## 7. ทดสอบ
 
 - `npm test` รวม `tools/tests/test-hermes.mjs` (unit: โทเคน/สิทธิ์/งบรายวัน, validateExternalPlan, ลายเซ็น/summary/retry ของ webhook) และ `tools/tests/e2e-hermes.mjs` (เซิร์ฟเวอร์ชั่วคราวโหมด sim บนพอร์ตว่าง + ปลายทาง webhook จำลอง + MCP server จริงผ่าน stdio: initialize → tools/list → create_job พร้อมแผน 3 งาน → wait_job → job_result, ตรวจลายเซ็น V1/V2, 401/403/400/429, ลองใหม่เมื่อปลายทางตอบ 503, โจทย์ล้มเหลว → `job.failed`) — เทสต์ไม่แตะ Hermes ของผู้ใช้เลย ใช้เฉพาะ MCP server ของเราผ่าน stdio
