@@ -122,6 +122,8 @@ const S = {
   expandedResults: new Set(),
   spark: [], // ตัวอย่างต้นทุนวันนี้ย้อนหลัง [{t, v}] 1 จุดต่อนาที (เก็บใน localStorage)
   returnFocus: null, // ปุ่มที่เปิด drawer — คืนโฟกัสให้เมื่อปิด
+  requests: new Map(), // เรื่องที่รอคน (server/approvals.js): ขออนุญาตใช้เครื่องมือ / AI ถามกลางงาน — id -> request
+  reqDraft: new Map(), // คำตอบที่พิมพ์ค้างไว้ (ตารางงานวาดใหม่บ่อย — ไม่ให้ข้อความหาย)
 };
 const dirty = new Set();
 // รวมการวาด DOM ที่ค้างไว้ไปทำครั้งเดียว: rAF เมื่อหน้ามองเห็น, setTimeout สำรองเมื่อแท็บอยู่เบื้องหลัง (rAF หยุด)
@@ -200,6 +202,7 @@ function handle(ev) {
       S.tasks = new Map(d.tasks.map((t) => [t.id, t]));
       S.jobs = new Map(d.jobs.map((j) => [j.id, j]));
       S.allowedModels = d.allowedModels || [];
+      S.requests = new Map((d.requests || []).map((r) => [r.id, r]));
       S.snapshotAt = Date.now();
       mark("kpis", "tasks", "metrics", "results", "drawer", "mode", "roster", "projects");
       if (!S.hashApplied) { S.hashApplied = true; setTimeout(applyHash, 120); } // ลิงก์ลึกจากหน้างานค้าง หลังวาดครั้งแรก
@@ -218,6 +221,17 @@ function handle(ev) {
       S.agents.set(d.agent.id, d.agent);
       mark("metrics", "drawer", "roster", "screen", "tasks", "kpis");
       break;
+    case "inbox.updated": { // เรื่องที่รอคน: added | resolved | cancelled | expired (+ รายการทั้งหมดล่าสุด)
+      S.requests = new Map((d.requests || []).map((r) => [r.id, r]));
+      for (const id of [...S.reqDraft.keys()]) if (!S.requests.has(id)) S.reqDraft.delete(id);
+      const r = d.request;
+      if (d.action === "added" && r) {
+        toast(r.kind === "approval" ? `${r.agentName || agentName(r.agentId)} ขออนุญาตใช้ ${r.toolLabel || r.tool} — ตอบที่แถบ "รอคุณ"` : `${r.agentName || agentName(r.agentId)} ถามคุณ: ${trunc(r.question, 60)}`, "warn", 8000);
+        notifyInbox(r);
+      } else if (d.action === "expired" && r) toast(r.kind === "approval" ? `หมดเวลารออนุญาตใช้ ${r.toolLabel || r.tool} — ถือว่าไม่อนุญาต` : `ไม่มีคำตอบภายในเวลา — ${r.agentName || "AI"} ทำต่อด้วยสมมติฐาน`, "warn");
+      mark("tasks", "kpis", "drawer");
+      break;
+    }
     case "task.created": case "task.started": case "task.updated":
       upsertTask(d.task); mark("tasks", "kpis", "drawer", "roster", "screen");
       break;
@@ -413,12 +427,14 @@ function sparkline(points) {
 function renderKpis() {
   const t = S.totals || {};
   const patches = pendingPatches(), pushes = pendingPushes(), failedJobs = [...S.jobs.values()].filter((j) => j.status === "failed").length;
-  const waiting = patches + pushes;
+  const asks = [...S.requests.values()];
+  const approvalsN = asks.filter((r) => r.kind === "approval").length, questionsN = asks.length - approvalsN;
+  const waiting = patches + pushes + asks.length;
   const cost = todayCost();
   sampleCost(cost);
   const spanMin = S.spark.length > 1 ? Math.round((S.spark[S.spark.length - 1].t - S.spark[0].t) / 60_000) : 0;
   const freeWorkers = (t.workersTotal ?? 0) - (t.workersBusy ?? 0);
-  const waitParts = [patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
+  const waitParts = [approvalsN ? `ขออนุญาต ${approvalsN}` : "", questionsN ? `คำถาม ${questionsN}` : "", patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
   setHtml($("#kpis"), `
     <button type="button" class="card kpi${waiting || failedJobs ? " attention" : " zero"}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
       <div class="l">รอการอนุมัติของคุณ</div>
@@ -513,6 +529,56 @@ function whoHtml(t) {
   if (pinned) return `<span class="who">${avatarHtml(pinned, 24)}<b class="muted">${esc(pinned.name)}</b></span>`;
   return `<span class="who"><span class="avatar-emoji" style="border-color:${ri.color}">${ri.emoji}</span><span class="muted">${esc(ri.label)}</span></span>`;
 }
+// ---------------------------------------------------------------------------
+// เรื่องที่รอคน (server/approvals.js): การ์ดขออนุญาต / คำถาม ใต้แถวงานนั้น + แจ้งเตือนเบราว์เซอร์แบบรวม
+// ---------------------------------------------------------------------------
+const requestsOf = (taskId) => [...S.requests.values()].filter((r) => r.taskId === taskId).sort((a, b) => a.createdAt - b.createdAt);
+function requestCard(r) {
+  const who = esc(r.agentName || agentName(r.agentId));
+  const mins = r.expiresAt ? Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)) : null;
+  if (r.kind === "approval") {
+    return `<div class="wait-inline" data-req="${r.id}">
+      <span class="msg">${icon("alert")} ${who} ขออนุญาตใช้ <b>${esc(r.toolLabel || r.tool)}</b>${r.summary ? `<code class="req-args">${esc(r.summary)}</code>` : ""}<small>${mins ? `ไม่ตอบภายใน ${mins} นาที = ไม่อนุญาต · ` : ""}งานหยุดรอจนกว่าคุณจะตอบ</small></span>
+      <button type="button" class="btn small ok" data-req-decision="once" data-req-id="${r.id}">${icon("check")} อนุญาตครั้งนี้</button>
+      <button type="button" class="btn small" data-req-decision="always" data-req-id="${r.id}" title="ต่อไป AI ใช้เครื่องมือนี้ได้โดยไม่ถาม (แก้ได้ที่หน้าเชื่อมต่อ → กฎอนุมัติ)">อนุญาตเสมอ</button>
+      <button type="button" class="btn small danger" data-req-decision="deny" data-req-id="${r.id}">${icon("x")} ไม่อนุญาต</button>
+    </div>`;
+  }
+  const draft = S.reqDraft.get(r.id) || "";
+  return `<div class="wait-inline question" data-req="${r.id}">
+      <span class="msg">${icon("info")} ${who} ถามคุณ: <b>${esc(r.question)}</b><small>${mins ? `ไม่ตอบภายใน ${mins} นาที = AI ทำต่อด้วยสมมติฐาน` : ""}</small></span>
+      ${(r.choices || []).map((c, i) => `<button type="button" class="btn small" data-req-choice="${i}" data-req-id="${r.id}">${esc(c)}</button>`).join("")}
+      <form class="req-answer" data-req-form="${r.id}"><input type="text" class="note" maxlength="2000" value="${esc(draft)}" data-req-input="${r.id}" placeholder="พิมพ์คำตอบ" aria-label="คำตอบสำหรับคำถามของ ${who}" /><button type="submit" class="btn small ok">${icon("send")} ส่งคำตอบ</button></form>
+    </div>`;
+}
+async function answerRequest(id, body, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    await api(`/api/inbox/${encodeURIComponent(id)}/answer`, body);
+    S.reqDraft.delete(id);
+  } catch (e) { toast(e.message, "bad"); if (btn) btn.disabled = false; }
+}
+// แจ้งเตือนเบราว์เซอร์ (เฉพาะตอนแท็บไม่อยู่หน้า): เรื่องที่มาใกล้กันรวมเป็นแจ้งเตือนเดียว — หน่วง 4 วิ (หลายเรื่อง) ถึง 12 วิ (เรื่องเดียว)
+const notifyState = { held: [], timer: null };
+function notifyInbox(r) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  notifyState.held.push(r);
+  clearTimeout(notifyState.timer);
+  notifyState.timer = setTimeout(() => {
+    const held = notifyState.held.filter((x) => S.requests.has(x.id)); notifyState.held = [];
+    if (!held.length || !document.hidden) return;
+    const n = new Notification(held.length > 1 ? `${held.length} เรื่องรอคุณ` : held[0].kind === "approval" ? "ขออนุญาตใช้เครื่องมือ" : "AI ถามคุณ", {
+      body: held.map((x) => `${x.agentName || ""}: ${x.kind === "approval" ? x.toolLabel || x.tool : x.question}`).join("\n").slice(0, 300), tag: "grock-inbox",
+    });
+    n.onclick = () => { window.focus(); location.hash = "#inbox"; applyHash(); n.close(); };
+  }, notifyState.held.length > 1 ? 4000 : 12_000);
+}
+function renderNotifyBtn() {
+  const b = $("#notifyBtn"); if (!b) return;
+  const ok = "Notification" in window;
+  b.classList.toggle("hidden", !ok || Notification.permission !== "default");
+}
+
 function taskRow(t) {
   const ri = roleInfo(t.role);
   const who = t.assignedTo ? S.agents.get(t.assignedTo) : null;
@@ -527,10 +593,10 @@ function taskRow(t) {
   return `<tr class="task-row${selected ? " selected" : ""}${done ? " is-done" : ""}" data-task="${t.id}">
       <td class="c-title"><button type="button" class="row-btn" data-open-task="${t.id}" title="${esc(t.title)}"${selected ? ' aria-current="true"' : ""}>${esc(t.title)}</button><div class="sub">${sub.join(" · ")}</div></td>
       <td class="c-who">${whoHtml(t)}</td>
-      <td class="c-status"><span class="chip ${esc(t.status)}">${t.status === "done" ? `${icon("check", "sm")} เสร็จ · ${fmtMs(t.durationMs)}` : esc(STATUS_TH[t.status] || t.status)}</span></td>
+      <td class="c-status">${t.waiting && t.status === "running" ? `<span class="chip waiting" title="${esc(t.waiting.kind === "approval" ? `รออนุญาตใช้ ${t.waiting.tool}` : `ถามคุณ: ${t.waiting.question}`)}">${icon("alert", "sm")} รอคุณ</span>` : `<span class="chip ${esc(t.status)}">${t.status === "done" ? `${icon("check", "sm")} เสร็จ · ${fmtMs(t.durationMs)}` : esc(STATUS_TH[t.status] || t.status)}</span>`}</td>
       <td class="c-tl">${timelineHtml(t)}</td>
       <td class="c-prog" data-prog>${done ? `<span class="c-meta-inline">${meta || "—"}</span>` : progressHtml(t, who) + (meta ? `<div class="c-meta-inline sub-meta">${meta}</div>` : "")}</td>
-    </tr>${t.patch?.status === "pending" ? `<tr class="patch-row"><td colspan="5"><div class="patch-inline"><span class="msg">${icon("code")} patch ${(t.patch.files || []).length} ไฟล์ รอคุณอนุมัติ — ไฟล์จริงยังไม่ถูกแตะ (ดู diff ในรายละเอียดงาน)</span>${patchControls(t)}</div></td></tr>` : ""}`;
+    </tr>${t.patch?.status === "pending" ? `<tr class="patch-row"><td colspan="5"><div class="patch-inline"><span class="msg">${icon("code")} patch ${(t.patch.files || []).length} ไฟล์ รอคุณอนุมัติ — ไฟล์จริงยังไม่ถูกแตะ (ดู diff ในรายละเอียดงาน)</span>${patchControls(t)}</div></td></tr>` : ""}${requestsOf(t.id).map((r) => `<tr class="wait-row"><td colspan="5">${requestCard(r)}</td></tr>`).join("")}`;
 }
 
 /** ชิปบอกว่าใครสั่งโจทย์ (ระบบภายนอกผ่านโทเคน), ผู้ขอ, แผนจากภายนอก, ผลส่ง webhook, คลาวด์, push */
@@ -570,7 +636,7 @@ function renderTasks() {
   // โจทย์ที่จบแล้ว (ยกเว้นใบล่าสุด และใบที่ยังรอ push) ยุบไว้ตั้งแต่แรก — ผู้ใช้ขยายเองได้และระบบจะไม่ยุบซ้ำ
   const finished = jobs.filter((j) => j.status === "done" || j.status === "failed");
   finished.slice(1).forEach((j) => { if (j.git?.status !== "pending" && !S.userToggled.has(j.id) && !S.autoCollapsed.has(j.id)) { S.collapsed.add(j.id); S.autoCollapsed.add(j.id); } });
-  const matches = (t) => S.taskFilter === "all" ? true : S.taskFilter === "active" ? ["queued", "assigned", "running"].includes(t.status) : S.taskFilter === "waiting" ? (t.patch?.status === "pending" || S.jobs.get(t.jobId)?.git?.status === "pending") : ["done", "failed", "cancelled"].includes(t.status);
+  const matches = (t) => S.taskFilter === "all" ? true : S.taskFilter === "active" ? ["queued", "assigned", "running"].includes(t.status) : S.taskFilter === "waiting" ? (t.patch?.status === "pending" || S.jobs.get(t.jobId)?.git?.status === "pending" || (t.waiting && t.status === "running") || requestsOf(t.id).length > 0) : ["done", "failed", "cancelled"].includes(t.status);
   const FILTERS = [["all", "ทั้งหมด"], ["active", "กำลังทำ"], ["waiting", "รอคุณ"], ["done", "เสร็จแล้ว"]];
   const allFinishedCollapsed = finished.length > 0 && finished.every((j) => S.collapsed.has(j.id));
   const visibleJobs = jobs.filter((j) => S.taskFilter === "all" || j.taskIds.some((id) => { const t = S.tasks.get(id); return t && matches(t); }));
@@ -699,7 +765,7 @@ function renderResults() {
 /** จำปุ่มที่เปิด drawer ไว้เป็น selector (ตาราง/รายชื่อถูกวาดใหม่ระหว่างเปิด element เดิมจึงหายไป) */
 function focusRef(el) {
   if (!el || !(el instanceof Element)) return null;
-  for (const k of ["openTask", "agent", "openAgent", "screen", "kpi", "job", "result", "tab"]) if (el.dataset?.[k]) return { sel: `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${el.dataset[k]}"]`, el };
+  for (const k of ["openTask", "agent", "openAgent", "screen", "kpi", "job", "result", "tab", "reqInput"]) if (el.dataset?.[k]) return { sel: `[data-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${el.dataset[k]}"]`, el };
   return { sel: el.id ? `#${el.id}` : null, el };
 }
 function restoreFocus(ref) {
@@ -1294,6 +1360,11 @@ function selectTab(name, { focus = false } = {}) {
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) selectTab(b.dataset.tab); });
 // ลิงก์ลึกจากหน้างานค้าง (/backlog): /#result=<jobId> เปิดแท็บผลงานและกางผลลัพธ์นั้น · /#job=<jobId> เปิดแท็บงานและกางโจทย์นั้น
 function applyHash() {
+  if (location.hash === "#inbox" && S.snapshotAt) { // ลิงก์จากแจ้งเตือน (เบราว์เซอร์/Telegram): เปิดแท็บงานที่ตัวกรอง "รอคุณ"
+    S.taskFilter = "waiting"; selectTab("tasks"); renderTasks();
+    setTimeout(() => ($("#tab-tasks .wait-row") || $("#tab-tasks .patch-row"))?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }), 60);
+    return;
+  }
   const m = /^#(result|job)=([\w-]+)$/.exec(location.hash || "");
   if (!m || !S.snapshotAt) return;
   const [, kind, id] = m;
@@ -1317,6 +1388,15 @@ $("#tabs").addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 // UI events
 // ---------------------------------------------------------------------------
+document.addEventListener("submit", (e) => { // ตอบคำถามของ AI แบบพิมพ์เอง
+  const form = e.target instanceof Element ? e.target.closest("[data-req-form]") : null;
+  if (!form) return;
+  e.preventDefault();
+  const text = form.querySelector("input")?.value.trim() || "";
+  if (!text) { toast("พิมพ์คำตอบก่อนส่ง", "warn"); return; }
+  void answerRequest(form.dataset.reqForm, { answer: text }, form.querySelector("button[type=submit]"));
+});
+document.addEventListener("input", (e) => { const id = e.target?.dataset?.reqInput; if (id) S.reqDraft.set(id, e.target.value); });
 $("#jobForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("#goalInput");
@@ -1350,9 +1430,9 @@ document.addEventListener("click", async (e) => {
   const kpi = el.closest("[data-kpi]");
   if (kpi) {
     if (kpi.dataset.kpi === "cost") { selectTab("metrics"); $(".panel")?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }); setTimeout(() => $('#tab-metrics th[data-col="cost"]')?.scrollIntoView({ block: "nearest", inline: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }), 450); return; }
-    if (kpi.dataset.kpi === "approvals" && pendingPushes() && !pendingPatches()) { selectTab("results"); $("#tab-results .push-controls")?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }); return; }
+    if (kpi.dataset.kpi === "approvals" && pendingPushes() && !pendingPatches() && !S.requests.size) { selectTab("results"); $("#tab-results .push-controls")?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }); return; }
     selectTab("tasks");
-    const row = kpi.dataset.kpi === "approvals" ? ($("#tab-tasks .patch-row") || $$("#tab-tasks .job-row").find((r) => r.querySelector(".chip.failed"))) : $$("#tab-tasks .task-row").find((r) => r.querySelector(".chip.running, .chip.assigned"));
+    const row = kpi.dataset.kpi === "approvals" ? ($("#tab-tasks .wait-row") || $("#tab-tasks .patch-row") || $$("#tab-tasks .job-row").find((r) => r.querySelector(".chip.failed"))) : $$("#tab-tasks .task-row").find((r) => r.querySelector(".chip.running, .chip.assigned"));
     if (row) row.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" });
     else toast(kpi.dataset.kpi === "approvals" ? "ไม่มีรายการที่รอคุณอนุมัติตอนนี้" : "ไม่มีงานที่กำลังทำอยู่ตอนนี้ — พิมพ์โจทย์ด้านบนเพื่อเริ่ม", "", 3500);
     return;
@@ -1427,6 +1507,22 @@ document.addEventListener("click", async (e) => {
     if (r === "ok") act(api(`/api/tasks/${retry.dataset.retry}/retry`), () => toast("สั่งทำใหม่แล้ว", "ok"));
     return;
   }
+  const reqBtn = el.closest("[data-req-decision], [data-req-choice]");
+  if (reqBtn) { // การ์ดเรื่องที่รอคน (ผลลัพธ์มาทาง event inbox.updated)
+    const id = reqBtn.dataset.reqId, r = S.requests.get(id);
+    if (reqBtn.dataset.reqDecision === "always") {
+      const c = await confirmDialog({ title: `อนุญาต “${r?.toolLabel || r?.tool || "เครื่องมือนี้"}” เสมอ?`, body: `<p>ต่อไป AI ทุกคนใช้เครื่องมือนี้ได้โดยไม่ถามคุณอีก — เปลี่ยนกลับได้ที่หน้า <a href="/settings#rules">เชื่อมต่อ → กฎอนุมัติ</a></p>`, buttons: [{ id: "cancel", label: "ยกเลิก" }, { id: "ok", label: "อนุญาตเสมอ", kind: "primary" }] });
+      if (c !== "ok") return;
+    }
+    if (reqBtn.dataset.reqDecision) return answerRequest(id, { decision: reqBtn.dataset.reqDecision }, reqBtn);
+    return answerRequest(id, { choice: Number(reqBtn.dataset.reqChoice) }, reqBtn);
+  }
+  if (el.closest("#notifyBtn")) { // ขอสิทธิ์แจ้งเตือนเบราว์เซอร์ (ต้องมาจากการกดของผู้ใช้)
+    const p = await Notification.requestPermission().catch(() => "denied");
+    toast(p === "granted" ? "เปิดการแจ้งเตือนแล้ว — เมื่อแท็บนี้ไม่ได้อยู่หน้าจอ จะเด้งเตือนเมื่อมีเรื่องรอคุณ" : "ไม่ได้เปิดการแจ้งเตือน (เปลี่ยนได้ที่การตั้งค่าของเบราว์เซอร์)", p === "granted" ? "ok" : "warn");
+    renderNotifyBtn();
+    return;
+  }
   const patchBtn = el.closest("[data-apply], [data-rejectpatch]");
   if (patchBtn) { // ด่านอนุมัติ patch ของ Developer (ผลลัพธ์มาทาง event task.patch)
     const id = patchBtn.dataset.apply || patchBtn.dataset.rejectpatch;
@@ -1478,6 +1574,7 @@ initOffice();
 initPortraits();
 startClock();
 connect();
+renderNotifyBtn();
 // ตัวเลขงานค้างบนปุ่ม "งานค้าง": โหลดครั้งเดียว แล้วอัปเดตผ่าน event backlog.updated (ไม่มี endpoint = ปล่อยว่าง)
 fetch("/api/backlog", { cache: "no-store", headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).then((d) => setBacklogCount(d?.counts?.open)).catch(() => {});
 window.__grock = { S, mark }; // สำหรับดีบักจาก console

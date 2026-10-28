@@ -12,17 +12,18 @@ import { liveAvailable, countTokens, resetClient } from "./llm.js";
 import { applySecretsToEnv, setSecret, deleteSecret, PROVIDER_ENV_KEYS } from "./secrets.js";
 import * as integ from "./integrations.js"; // ระบบภายนอกผ่าน MCP + หน้า /settings (docs/12-integrations.md)
 import * as backlog from "./backlog.js"; // งานค้าง + หน้า /backlog (docs/13-backlog.md)
+import * as approvals from "./approvals.js"; // ขออนุญาตก่อนใช้เครื่องมือ + AI ถามคนกลางงาน + กล่อง "รอคุณ" (docs/14-approvals.md)
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
 import { parseTokens, lookupToken, scopeAllows, dailyBudget, attachTokenMeter, TOKEN_DAILY_USD } from "./tokens.js";
-import { attachWebhook, checkWebhookUrl, JOB_WEBHOOK_URL, WEBHOOK_SECRET, WEBHOOK_ALLOWED_HOSTS } from "./webhook.js";
+import { attachWebhook, attachInboxNotify, checkWebhookUrl, JOB_WEBHOOK_URL, WEBHOOK_SECRET, WEBHOOK_ALLOWED_HOSTS } from "./webhook.js";
 import { authConfig, cookieSecret, makeCookieValue, verifyCookieValue, parseCookies, isHttps, setCookieHeader, clearCookieHeader, clientIp, originMatchesHost, LoginLimiter, loginPageHtml, safeNext, COOKIE_NAME } from "./auth.js";
 import { openStateDb, restoreState, attachStateDb, STATE_DB_FILE } from "./state-db.js";
 import { storageConfig, createStorage, attachStorage, putWithRetry, workspaceFiles, listFilesRecursive } from "./storage.js";
 import { attachGitGate, prepareBranch, pushBranch, gitSettingsOf, branchUrl, gitInfo } from "./gitpush.js";
 import { jobOutDir, resolveJobFile, jobFileHeaders } from "./deliverables.js";
-import { imageConfig } from "./adapters/image.js";
+import { imageConfig, IMAGE_TOOL_NAME as IMAGE_TOOL_DEF_NAME } from "./adapters/image.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, "..", "public");
@@ -273,7 +274,7 @@ function handleSse(req, res) {
   });
   const send = (event) => res.write(`id: ${event.id}\ndata: ${JSON.stringify(event)}\n\n`);
   // ส่ง snapshot ทั้งระบบก่อน แล้วตามด้วย log ย้อนหลัง
-  send({ id: 0, ts: Date.now(), type: "snapshot", data: snapshot() });
+  send({ id: 0, ts: Date.now(), type: "snapshot", data: { ...snapshot(), requests: approvals.listRequests() } }); // SSE = ผู้ดูแลเท่านั้น (โทเคน jobs ไม่ได้รับ /api/events) จึงใส่เรื่องที่รอคนได้
   send({ id: 0, ts: Date.now(), type: "log.history", data: { events: bus.recent(400).filter((e) => e.type === "log") } });
   const listener = (event) => send(event);
   bus.on("event", listener);
@@ -454,6 +455,39 @@ async function handleApi(req, res, url, auth) {
   // ระบบภายนอก (MCP) + คลังคีย์ลับ — docs/12-integrations.md §6 (ผู้ดูแลเท่านั้น: โทเคนสิทธิ์ jobs ถูกกันโดย scopeAllows แล้ว)
   if (seg[1] === "integrations" || seg[1] === "secrets") return await handleIntegrations(req, res, url, auth, seg, remote);
   if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
+  if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
+// ---------- เรื่องที่รอคน + กฎอนุมัติ (server/approvals.js) ----------
+/** เครื่องมือที่ตั้งกฎได้: เครื่องมือของเรา + ทั้งระบบภายนอก (mcp:<id>) + เครื่องมือรายตัวที่เคยเห็นในงาน */
+function approvalToolCatalog() {
+  const out = [{ key: IMAGE_TOOL_DEF_NAME, label: "สร้างภาพ (generate_image)", group: "เครื่องมือของระบบ" }];
+  for (const c of integ.listIntegrations()) out.push({ key: `mcp:${c.id}`, label: `${c.name} — ทุกเครื่องมือ`, group: c.name, risky: approvals.RISKY_INTEGRATIONS.has(c.id) });
+  for (const t of integ.knownToolNames()) out.push({ key: t.name, label: `${t.integrationName}: ${t.tool}`, group: t.integrationName });
+  return out;
+}
+async function handleInbox(req, res, auth, seg) {
+  const m = req.method;
+  const by = auth.kind === "token" ? `token:${auth.name}` : auth.kind === "basic" ? `web:${auth.name}` : auth.kind === "local" ? "local" : "dashboard";
+  if (seg[1] === "inbox") {
+    if (m === "GET" && !seg[2]) return sendJson(res, 200, { requests: approvals.listRequests(), rules: approvals.rulesView() });
+    if (m === "POST" && seg[2] && seg[3] === "answer") {
+      const body = await readBody(req);
+      return sendJson(res, 200, { request: rethrowStatus(() => approvals.answer(decodeURIComponent(seg[2]), body, { by })) });
+    }
+    return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  }
+  if (m === "GET" && !seg[2]) return sendJson(res, 200, { rules: approvals.rulesView(), tools: approvalToolCatalog() });
+  if (m === "PUT" && !seg[2]) {
+    const body = await readBody(req);
+    return sendJson(res, 200, { rules: rethrowStatus(() => approvals.setRule(body.key, body.effect)) });
+  }
+  if (m === "POST" && seg[2] === "recommended") { // ชุดแนะนำ: ขออนุญาตก่อนเครื่องมือที่เปิดเว็บ/เขียนไฟล์/ส่งข้อความ/แก้ข้อมูลภายนอก
+    const keys = integ.listIntegrations().filter((c) => approvals.RISKY_INTEGRATIONS.has(c.id)).map((c) => `mcp:${c.id}`);
+    for (const k of keys) approvals.setRule(k, "ask");
+    return sendJson(res, 200, { rules: approvals.rulesView(), applied: keys });
+  }
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
@@ -589,6 +623,7 @@ state.online.auth = AUTH.mode;
 attachWriter(bus, { agentNameOf: (id, pack) => displayNameFor(state.agents.get(id), pack) || "" }); // ไฟล์ใน .grock/out ใช้ชื่อเฉพาะโปรเจกต์ (project.json roles/agents .name)
 attachTokenMeter(bus); // ต้นทุนของโจทย์ที่สั่งผ่านโทเคน → งบรายวัน (data/token-usage.json)
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
+attachInboxNotify(bus, { listRequests: approvals.listRequests }); // คำขออนุญาต/คำถามใหม่ → "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Telegram ผ่าน Hermes)
 backlog.attachBacklog(bus); // งานค้างที่ส่งให้ทีม: โจทย์เสร็จ → รอตรวจ, ล้มเหลว → กลับมาค้าง; QA รับพร้อมหมายเหตุ → รายการใหม่
 
 // ---------- เครื่องมือสร้างภาพ (server/adapters/image.js) — คีย์อยู่ใน .env เท่านั้น ----------

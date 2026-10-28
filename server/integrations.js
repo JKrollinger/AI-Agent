@@ -437,6 +437,8 @@ function saveImages(content, { c, tool, args, agent, task }) {
 // 5) เครื่องมือสำหรับงานของทีม (client tools ให้ llm.streamText) + สิทธิ์
 // ===========================================================================
 const toolNameMap = new Map(); // ชื่อเครื่องมือที่ส่งให้โมเดล → { id, tool } (สำหรับป้ายบน dashboard)
+/** เครื่องมือรายตัวที่เคยส่งให้โมเดลตั้งแต่เปิดเซิร์ฟเวอร์ → [{ name, id, tool, integrationName }] (หน้ากฎอนุมัติ) */
+export const knownToolNames = () => [...toolNameMap].map(([name, m]) => ({ name, id: m.id, tool: m.tool, integrationName: load().get(m.id)?.name || m.id })).sort((a, b) => a.name.localeCompare(b.name));
 export const toolDefName = (id, tool) => `${id}__${tool}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
 /** allowlist ของโปรเจกต์/คน: null = ไม่กรอง · Set ชื่อเครื่องมือ = เฉพาะที่ระบุ · false = ไม่อนุญาตระบบนี้ */
 export function allowFilterFor(allow, id) {

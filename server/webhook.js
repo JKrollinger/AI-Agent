@@ -4,6 +4,7 @@
 //            + หัวที่ Hermes Agent ตรวจได้ทันที: X-Webhook-Signature-V2 = hex HMAC ของ "<unix วินาที>.<body>", X-Webhook-Timestamp, X-Webhook-Signature (V1 = hex HMAC ของ body)
 //   ส่งไม่สำเร็จลองใหม่รวม 3 ครั้ง (WEBHOOK_RETRY_MS คั่น ค่าเริ่มต้น 2000) ผลการส่งลง log + job.webhook
 import crypto from "node:crypto";
+import { checkUrl } from "./net-guard.js";
 
 export const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 export const JOB_WEBHOOK_URL = String(process.env.JOB_WEBHOOK_URL || "").trim();
@@ -107,9 +108,10 @@ export async function deliver(url, payload, { secret = WEBHOOK_SECRET, attempts 
         method: "POST",
         headers: { "content-type": "application/json; charset=utf-8", "user-agent": "grock-agent-webhook/1", ...signatureHeaders(body, { secret }) },
         body,
+        redirect: "manual", // ไม่ตามรีไดเรกต์ — ปลายทางพา POST ที่เซ็นแล้วไปโฮสต์นอกรายการอนุญาตไม่ได้
         signal: AbortSignal.timeout(timeoutMs),
       });
-      last = { ok: res.ok, status: res.status, error: res.ok ? "" : `HTTP ${res.status}` };
+      last = { ok: res.ok, status: res.status, error: res.ok ? "" : `HTTP ${res.status}${res.status >= 300 && res.status < 400 ? " (ไม่ตามรีไดเรกต์)" : ""}` };
       try { res.body?.cancel?.(); } catch {}
     } catch (err) {
       last = { ok: false, status: 0, error: (err?.cause?.message || err?.message || String(err)).slice(0, 200) };
@@ -122,6 +124,41 @@ export async function deliver(url, payload, { secret = WEBHOOK_SECRET, attempts 
 }
 
 const hostOf = (url) => { try { return new URL(url).host; } catch { return url; } };
+
+/**
+ * ตรวจปลายทางของ webhookUrl ที่มากับโจทย์ (net-guard.js): ห้ามชี้กลับเข้าพอร์ตของศูนย์ควบคุมเอง
+ * ที่อยู่ในเครื่อง/LAN ได้เฉพาะโฮสต์ที่ระบุตรงตัวใน WEBHOOK_ALLOWED_HOSTS (ไม่นับแบบ .โดเมน) — โยน NetGuardError เมื่อไม่ผ่าน
+ */
+export function guardJobWebhook(url, { allowed = WEBHOOK_ALLOWED_HOSTS, port = process.env.PORT || 3789, lookup } = {}) {
+  return checkUrl(url, { allowPrivate: allowed.filter((h) => !h.startsWith(".")), denyLocalPort: port, label: "webhookUrl", ...(lookup ? { lookup } : {}) });
+}
+
+/**
+ * แจ้ง "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Hermes → Telegram) เมื่อมีคำขออนุญาต/คำถามใหม่ (approvals.js)
+ *   รวมเรื่องที่เข้ามาใกล้กันเป็นข้อความเดียว (หน่วง delayMs) · แจ้งเฉพาะเรื่องที่ยังรออยู่และยังไม่เคยแจ้ง · INBOX_NOTIFY=0 = ปิด
+ *   payload ใช้ช่องเดียวกับ job.completed (event/goal/summary/resultPath) ให้ route เดิมของ Hermes แสดงได้โดยไม่ต้องแก้
+ */
+export function attachInboxNotify(bus, { url = JOB_WEBHOOK_URL, secret = WEBHOOK_SECRET, delayMs = Math.max(1000, Number(process.env.INBOX_NOTIFY_DELAY_MS) || 10_000), dashboardUrl = String(process.env.DASHBOARD_URL || "").replace(/\/+$/, ""), listRequests, deliverImpl = deliver } = {}) {
+  if (!url || process.env.INBOX_NOTIFY === "0" || typeof listRequests !== "function") return () => {};
+  const notified = new Set();
+  let timer = null;
+  const flush = () => {
+    timer = null;
+    const fresh = listRequests().filter((r) => !notified.has(r.id));
+    if (!fresh.length) return;
+    for (const r of fresh) notified.add(r.id);
+    const lines = fresh.map((r) => `• ${r.agentName || r.agentId}: ${r.kind === "approval" ? `ขออนุญาตใช้ ${r.toolLabel || r.tool}${r.summary ? ` (${r.summary.slice(0, 80)})` : ""}` : `ถาม "${r.question.slice(0, 120)}"`}`);
+    const payload = { event: "inbox.waiting", jobId: fresh[0].jobId, status: "waiting", goal: `${fresh.length} เรื่องรอคุณ`, summary: lines.join("\n"), resultPath: dashboardUrl ? `${dashboardUrl}/#inbox` : "เปิดแดชบอร์ด → รอคุณ", costUsd: 0, durationSec: 0, requestedBy: "", count: fresh.length, requests: fresh.map((r) => ({ id: r.id, kind: r.kind, agent: r.agentName, tool: r.tool || null, question: r.question || null })) };
+    void deliverImpl(url, payload, { secret, attempts: 2 }).then((r) => { if (!r.ok) bus.log(`📡 แจ้งเรื่องรอคุณไป ${hostOf(url)} ไม่สำเร็จ: ${r.error}`, { level: "warn" }); });
+  };
+  const handler = (ev) => {
+    if (ev.type !== "inbox.updated") return;
+    if (ev.data?.action === "added" && !timer) { timer = setTimeout(flush, delayMs); timer.unref?.(); }
+    if (ev.data?.action !== "added" && ev.data?.request?.id) notified.delete(ev.data.request.id); // ตอบแล้ว → ไม่ต้องจำ
+  };
+  bus.on("event", handler);
+  return () => { bus.off("event", handler); if (timer) clearTimeout(timer); };
+}
 
 /**
  * สมัครรับ job.completed / job.failed → ส่ง webhook ไปยัง job.webhookUrl หรือ defaultUrl
@@ -140,12 +177,14 @@ export function attachWebhook(bus, { defaultUrl = JOB_WEBHOOK_URL, secret = WEBH
     const payload = buildPayload(job, { summary: summaryOf(job.result) || (job.error ? `โจทย์ล้มเหลว: ${job.error}` : ""), resultPath: resultPathOf(job) });
     job.webhook = { url: hostOf(url), status: "sending", httpStatus: 0, attempts: 0, error: "", at: Date.now() };
     if (!secret) bus.log(`⚠️ ส่ง webhook โดยไม่มีลายเซ็น (ยังไม่ได้ตั้ง WEBHOOK_SECRET ใน .env)`, { jobId: job.id, level: "warn" });
-    void deliverImpl(url, payload, {
+    // webhookUrl ที่มากับโจทย์ (ผู้เรียกกำหนด): ตรวจที่อยู่ปลายทางทุกครั้ง · JOB_WEBHOOK_URL ของ .env เชื่อได้ (ผู้ดูแลตั้งเอง)
+    const guard = job.webhookUrl ? guardJobWebhook(job.webhookUrl) : Promise.resolve();
+    void guard.then(() => deliverImpl(url, payload, {
       secret,
       onAttempt: ({ attempt, ok, status, error }) => {
         if (!ok) bus.log(`📡 ส่ง webhook ไป ${hostOf(url)} ครั้งที่ ${attempt} ไม่สำเร็จ: ${error}`, { jobId: job.id, level: "warn" });
       },
-    }).then((r) => {
+    }), (err) => ({ ok: false, status: 0, attempts: 0, error: err.message })).then((r) => {
       job.webhook = { url: hostOf(url), status: r.ok ? "sent" : "failed", httpStatus: r.status, attempts: r.attempts, error: r.error, at: Date.now() };
       bus.publish("job.webhook", { job, ok: r.ok });
       bus.log(r.ok ? `📡 ส่งผลโจทย์ "${job.goal.slice(0, 50)}" ไปยัง ${hostOf(url)} แล้ว (HTTP ${r.status}${r.attempts > 1 ? `, ครั้งที่ ${r.attempts}` : ""})`

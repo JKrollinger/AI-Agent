@@ -98,6 +98,7 @@ export function restoreState(db, state, { keep = STATE_DB_KEEP, now = Date.now }
         db.saveTask(task);
       }
       task.activeTool = null;
+      task.waiting = null; // คำขอที่รอคน (approvals.js) อยู่ในหน่วยความจำ — รีสตาร์ตแล้วหายไปพร้อมงาน
       state.tasks.set(task.id, task);
       nTasks += 1;
     }

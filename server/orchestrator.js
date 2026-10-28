@@ -384,7 +384,16 @@ async function start(task, agent) {
   }
 }
 
-function progress(task, agent, { phase, progress: p, text, tool, toolStarted, toolStep, toolInput, toolResult, toolOk, toolFile, note, level }) {
+function progress(task, agent, { phase, progress: p, text, tool, toolStarted, toolStep, toolInput, toolResult, toolOk, toolFile, note, level, waiting }) {
+  if (waiting !== undefined) { // งานรอคน (approvals.js): { kind: approval|question, since, tool|question } หรือ null = ได้คำตอบแล้ว — สถานะงานยัง running
+    task.waiting = waiting;
+    agent.waiting = waiting;
+    task.history.push({ t: now(), type: waiting ? "waiting" : "resumed", agentId: agent.id, note: waiting ? (waiting.kind === "approval" ? `รออนุญาตใช้ ${waiting.tool}` : `ถามคุณ: ${waiting.question}`) : "ได้คำตอบแล้ว ทำงานต่อ" });
+    if (waiting) bus.log(waiting.kind === "approval" ? `⏸️ ${agent.name} รออนุญาตใช้ ${waiting.tool}` : `❓ ${agent.name} ถามคุณ: ${waiting.question}`, { taskId: task.id, agentId: agent.id, level: "warn" });
+    emitTask("task.updated", task);
+    emitAgent(agent);
+    if (!phase && p === undefined && text === undefined && tool === undefined && !note && !toolFile) return;
+  }
   if (note) { // ข้อความจาก executor/adapter ที่ต้องเข้า log และประวัติงาน (เช่น ถอยไปทำแบบข้อเสนอเพราะไม่มี claude CLI, audit การสร้างภาพ)
     task.history.push({ t: now(), type: toolFile ? "file" : "note", agentId: agent.id, note });
     bus.log(`${toolFile ? "🎨" : "ℹ️"} ${note}`, { taskId: task.id, agentId: agent.id, ...(level ? { level } : {}) });

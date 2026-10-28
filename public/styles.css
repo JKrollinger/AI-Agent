@@ -302,6 +302,17 @@ button.kpi:hover { border-color: #c3cad3; }
 .fail-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--bad-text); font-size: var(--fs-xs); font-weight: 600; }
 .wait-mark { color: var(--muted); font-size: var(--fs-xs); }
 .patch-row td { padding: 0 12px 12px 48px; background: var(--card-2); }
+/* เรื่องที่รอคน (approvals.js): การ์ดขออนุญาต/คำถามใต้แถวงาน */
+.wait-row td { padding: 0 12px 12px 48px; background: var(--card-2); }
+.wait-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #f5c9a8; background: var(--warn-soft); border-radius: var(--radius); }
+.wait-inline.question { border-color: var(--info-text); background: var(--info-soft); }
+.wait-inline .msg { flex: 1 1 260px; min-width: 0; font-size: var(--fs-xs); color: var(--warn-text); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.wait-inline.question .msg { color: var(--info-text); }
+.wait-inline .msg small { flex-basis: 100%; font-weight: 400; opacity: .85; }
+.wait-inline .req-args { flex-basis: 100%; font-size: 11px; white-space: pre-wrap; word-break: break-all; max-height: 4.5em; overflow: auto; background: var(--card); padding: 4px 6px; border-radius: 4px; color: var(--text); font-weight: 400; }
+.wait-inline .req-answer { display: flex; gap: 6px; flex: 1 1 260px; }
+.wait-inline .req-answer .note { flex: 1; min-width: 0; }
+.chip.waiting { background: var(--warn-soft); color: var(--warn-text); font-weight: 600; }
 .patch-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #f5c9a8; background: var(--warn-soft); border-radius: var(--radius); }
 .patch-inline .msg { flex: 1 1 220px; min-width: 0; font-size: var(--fs-xs); color: var(--warn-text); font-weight: 600; }
 
@@ -605,7 +616,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .task-row .c-prog { grid-area: prog; min-width: 0; max-width: none; }
   .task-row .c-meta-inline.sub-meta { white-space: normal; }
   .row-btn { white-space: normal; }
-  .patch-row td { padding: 0 12px 12px; }
+  .patch-row td, .wait-row td { padding: 0 12px 12px; }
   .job-head { flex-wrap: wrap; }
   .job-meta { margin-left: 0; width: 100%; }
 }

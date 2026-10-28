@@ -65,6 +65,7 @@ async function load() {
     S.servers = d.servers || []; S.secrets = d.secrets || []; S.providers = d.providers || []; S.catalog = d.catalog || [];
     for (const id of [...S.expanded.keys()]) if (!S.servers.some((s) => s.id === id)) S.expanded.delete(id);
     renderAll();
+    void loadRules(); // ระบบที่เพิ่ม/ลบ → รายการกฎตามทัน
     if (S.editor && $("#editor").open) rerender(renderEditorNotes); // คีย์ที่เพิ่งเพิ่มจากกล่องซ้อน → สถานะ "มีแล้ว" ในฟอร์ม
   } catch (e) {
     toast(e.message, "bad");
@@ -650,6 +651,7 @@ $("#confirm").addEventListener("click", (e) => { const b = e.target.closest("[da
 document.addEventListener("click", async (e) => {
   const el = e.target; if (!(el instanceof Element)) return;
   if (el.closest("#logoutBtn")) { fetch("/logout", { method: "POST", headers: { accept: "application/json" } }).finally(() => { location.href = "/login"; }); return; }
+  if (el.closest("#rulesPresetBtn")) { const b = el.closest("#rulesPresetBtn"); b.disabled = true; try { const d = await api("/api/approval-rules/recommended", { method: "POST" }); S.rules = d.rules || {}; renderRules(); toast(d.applied?.length ? `ตั้ง “ต้องขออนุญาต” ให้ ${d.applied.length} ระบบ: ${d.applied.join(", ")}` : "ไม่มีระบบที่เสี่ยงในรายการตอนนี้", d.applied?.length ? "ok" : "warn"); } catch (e2) { toast(e2.message, "bad"); } b.disabled = false; return; }
   if (el.closest("#reloadBtn, [data-reload]")) { const b = el.closest("#reloadBtn"); b?.classList.add("loading"); await load(); b?.classList.remove("loading"); return; }
   if (el.closest("#addCatalogBtn, [data-open-catalog]")) return openCatalog(el.closest("button"));
   if (el.closest("#addManualBtn, [data-open-manual]")) return openEditor({ mode: "new", returnTo: el.closest("button") });
@@ -687,10 +689,42 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   const el = e.target; if (!(el instanceof Element)) return;
+  if (el.dataset?.rule) { void setRule(el.dataset.rule, el.value, el); return; }
   if (el.name === "transport") syncTransport();
   else if (el.id === "f-toolpick-all") { $$('#f-toolpick input[name="toolpick"]').forEach((b) => { b.checked = el.checked; }); syncToolPickToText(); }
   else if (el.name === "toolpick") syncToolPickToText();
 });
+
+// ---------------------------------------------------------------------------
+// 2b) กฎอนุมัติเครื่องมือ (server/approvals.js) — ask = หยุดขออนุญาตก่อนใช้ · allow = ไม่ถาม · ไม่มีกฎ = ตามสิทธิ์ตำแหน่ง
+// ---------------------------------------------------------------------------
+const RULE_OPTIONS = [["default", "ปกติ (ไม่ถาม)"], ["ask", "ต้องขออนุญาต"], ["allow", "อนุญาตเสมอ"]];
+async function loadRules() {
+  try {
+    const d = await api("/api/approval-rules");
+    S.rules = d.rules || {}; S.ruleTools = d.tools || [];
+    renderRules();
+  } catch (e) { $("#rulesBody").innerHTML = `<div class="empty">${icon("circle-x")}<span>โหลดกฎไม่สำเร็จ: ${esc(e.message)}</span></div>`; }
+}
+function renderRules() {
+  const known = new Set(S.ruleTools.map((t) => t.key));
+  const rows = [...S.ruleTools, ...Object.keys(S.rules).filter((k) => !known.has(k)).map((k) => ({ key: k, label: k, group: "อื่น ๆ" }))];
+  if (!rows.length) { $("#rulesBody").innerHTML = `<div class="empty">${icon("info")}<span>ยังไม่มีเครื่องมือให้ตั้งกฎ — เพิ่มระบบภายนอกก่อน</span></div>`; return; }
+  $("#rulesBody").innerHTML = `<table class="ttable rules"><thead><tr><th scope="col">เครื่องมือ</th><th scope="col">ชื่อในระบบ</th><th scope="col">กฎ</th></tr></thead><tbody>
+    ${rows.map((t) => { const cur = S.rules[t.key] || "default"; return `<tr>
+      <td>${esc(t.label)}${t.risky ? ` <span class="chip warn" title="เปิดเว็บ เขียนไฟล์ ส่งข้อความ หรือแก้ข้อมูลภายนอก — แนะนำให้ขออนุญาต">เสี่ยง</span>` : ""}</td>
+      <td><code>${esc(t.key)}</code></td>
+      <td><select data-rule="${esc(t.key)}" aria-label="กฎของ ${esc(t.label)}">${RULE_OPTIONS.map(([v, l]) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`).join("")}</select></td>
+    </tr>`; }).join("")}</tbody></table>
+    <p class="muted r-sub" style="margin:8px 12px">กฎชื่อเครื่องมือรายตัว (เช่น <code>fetch__fetch</code>) มาก่อนกฎทั้งระบบ (<code>mcp:fetch</code>) · ปุ่ม “อนุญาตเสมอ” บนการ์ดในแดชบอร์ดจะสร้างกฎรายตัวให้</p>`;
+}
+async function setRule(key, effect, el) {
+  if (el) el.disabled = true;
+  try { const d = await api("/api/approval-rules", { method: "PUT", body: { key, effect } }); S.rules = d.rules || {}; toast(effect === "ask" ? `${key}: ต้องขออนุญาตก่อนใช้` : effect === "allow" ? `${key}: อนุญาตเสมอ` : `${key}: กลับเป็นปกติ`, "ok"); }
+  catch (e) { toast(e.message, "bad"); }
+  renderRules();
+  $(`[data-rule="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
 
 // ---------------------------------------------------------------------------
 // เริ่มต้น: ปุ่มออกจากระบบตามโหมด auth แล้วโหลดข้อมูล

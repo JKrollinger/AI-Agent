@@ -3,7 +3,8 @@
 //   live : เรียก Claude ผ่าน Anthropic SDK (streaming) — ต้องมี ANTHROPIC_API_KEY
 //   sim  : จำลองการทำงานเป็นเฟส ๆ พร้อมข้อความค่อย ๆ พิมพ์ออกมา เพื่อให้เห็นภาพการทำงานบน dashboard ได้ทันที
 import { ROLES, CAPTAIN_MODEL, TOOL_META, estimateCost, toolsFor, toolHintFor, imageToolAllowed, imageToolHint } from "./agents.js";
-import { createMcpTools, toolMetaFor } from "./integrations.js"; // เครื่องมือของระบบภายนอกผ่าน MCP (docs/12-integrations.md)
+import { createMcpTools, toolMetaFor, summarizeArgs } from "./integrations.js"; // เครื่องมือของระบบภายนอกผ่าน MCP (docs/12-integrations.md)
+import { gateTool, createAskHumanTool, ASK_HUMAN_ENABLED } from "./approvals.js"; // ขออนุญาตก่อนใช้เครื่องมือ + AI ถามคนกลางงาน (docs/14-approvals.md)
 import { state, workers, captain, getJob } from "./state.js";
 import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
@@ -825,6 +826,13 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     if (img.used.length) onProgress?.({ note: `QA ตรวจจากภาพจริง ${img.used.length} ภาพ: ${img.used.join(", ")}` });
     for (const s of img.skipped) onProgress?.({ note: `ส่งภาพ ${s.path} ให้ QA ไม่ได้: ${s.reason}`, level: "warn" });
   }
+  // เครื่องมือฝั่งเรา: ทุกตัวผ่านกฎอนุมัติ (approvals.js — "ask" = หยุดขออนุญาตก่อน) + ask_human ให้ถามคนเมื่อขาดข้อมูลสำคัญ (ไม่ให้ QA)
+  const hitl = { task, agent, job: getJob(task.jobId), onProgress };
+  const clientTools = [
+    ...(imageTool ? [gateTool(imageTool.def, { ...hitl, label: TOOL_META[IMAGE_TOOL_NAME]?.label, summarize: (i) => String(i?.prompt || "").slice(0, 600) })] : []),
+    ...(mcp?.defs || []).map((d) => { const m = toolMetaFor(d.name); return gateTool(d, { ...hitl, label: m?.label, integration: m?.integration, summarize: (i) => summarizeArgs(i, 600) }); }),
+    ...(ASK_HUMAN_ENABLED && !isReview ? [createAskHumanTool(hitl)] : []),
+  ];
   let lastPhase = "กำลังคิด";
   let toolCalls = 0;
   const { text, usage: llmUsage, model } = await llm.streamText({
@@ -835,7 +843,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     maxTokens: agent.maxTokens || 16000,
     outputSchema: isReview ? REVIEW_SCHEMA : undefined,
     tools,
-    clientTools: [...(imageTool ? [imageTool.def] : []), ...(mcp?.defs || [])],
+    clientTools,
     signal,
     onThinking: (summary) => {
       lastPhase = "กำลังคิด";

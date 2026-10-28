@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { checkUrl, parseAllowList, readCapped, NetGuardError } from "./net-guard.js";
 
 export const PROTOCOL_VERSION = "2025-06-18";
 export const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -14,6 +15,9 @@ export const CONNECT_TIMEOUT_MS = Math.max(5_000, Number(process.env.MCP_CONNECT
 export const DEFAULT_TIMEOUT_MS = 60_000;
 const STDERR_TAIL = 4_000;
 const NOISE_KEEP = 20;
+export const MAX_MESSAGE_BYTES = 50_000_000; // ข้อความเดียวจาก server (stdio และ HTTP เท่ากัน)
+/** ปลายทาง HTTP ที่อนุญาตให้อยู่ในเครื่อง/LAN: MCP_ALLOW_PRIVATE=127.0.0.1:9000,mcp.lan (อ่านทุกครั้ง) — ที่เหลือต้องเป็นที่อยู่สาธารณะ (net-guard.js) */
+const guardHttp = (url, label) => checkUrl(url, { allowPrivate: parseAllowList(process.env.MCP_ALLOW_PRIVATE), label });
 
 const shorten = (s, n = 200) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const abortError = (msg = "งานถูกยกเลิก") => Object.assign(new Error(msg), { name: "AbortError" });
@@ -293,7 +297,7 @@ export class McpClient {
       try { msg = JSON.parse(line); } catch { this.pushNoise(shorten(line, 300)); continue; }
       this.handleMessage(msg);
     }
-    if (this.stdoutBuf.length > 50_000_000) this.fail(new Error(`${this.label}: ข้อความจาก server ใหญ่เกิน 50 MB`));
+    if (this.stdoutBuf.length > MAX_MESSAGE_BYTES) this.fail(new Error(`${this.label}: ข้อความจาก server ใหญ่เกิน 50 MB`));
   }
   writeStdio(msg, onError) {
     const proc = this.proc;
@@ -308,6 +312,7 @@ export class McpClient {
     const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...(c.headers && typeof c.headers === "object" ? c.headers : {}) };
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
     if (this.protocolVersion && !init) headers["mcp-protocol-version"] = this.protocolVersion;
+    await guardHttp(c.url, this.label); // ตรวจทุกคำขอ (ไม่ใช่แค่ตอนบันทึก) — ที่อยู่ภายในต้องอยู่ใน MCP_ALLOW_PRIVATE
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), Math.max(1000, Number(timeoutMs) || this.timeoutMs));
     let res;
@@ -324,16 +329,19 @@ export class McpClient {
       if (res.status === 202 || res.status === 204) return undefined;
       if (res.status === 401 || res.status === 403) throw new Error(`${this.label}: ปลายทางปฏิเสธ (HTTP ${res.status}) — ตรวจคีย์ใน headers`);
       if (res.status === 404 && this.sessionId && !init) { this.sessionId = null; this.connected = false; throw new Error(`${this.label}: เซสชันหมดอายุ (HTTP 404) — ระบบจะเชื่อมต่อใหม่ในครั้งถัดไป`); }
-      if (!res.ok) throw new Error(`${this.label}: HTTP ${res.status}${res.status >= 300 && res.status < 400 ? " (redirect — ใช้ URL ปลายทางตรง ๆ)" : ""} ${shorten(await res.text().catch(() => ""), 200)}`.trim());
+      if (!res.ok) throw new Error(`${this.label}: HTTP ${res.status}${res.status >= 300 && res.status < 400 ? " (redirect — ใช้ URL ปลายทางตรง ๆ)" : ""} ${shorten(await readCapped(res, 65_536, this.label).catch(() => ""), 200)}`.trim());
       if (notification) return undefined;
       const ct = String(res.headers.get("content-type") || "").toLowerCase();
       if (ct.includes("text/event-stream")) {
         const reader = res.body.getReader();
         const dec = new TextDecoder();
         const st = { buf: "" };
+        let total = 0;
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          total += value.byteLength;
+          if (total > MAX_MESSAGE_BYTES) { reader.cancel().catch(() => {}); throw new NetGuardError(`${this.label}: stream ใหญ่เกิน 50 MB`); }
           for (const m of parseSse(dec.decode(value, { stream: true }), st)) {
             if (m && m.id === msg.id && m.method === undefined) { reader.cancel().catch(() => {}); return m; }
             this.handleMessage(m); // request/notification ของ server ระหว่าง stream
@@ -341,7 +349,7 @@ export class McpClient {
         }
         throw new Error(`${this.label}: stream จบโดยไม่มีคำตอบของ ${msg.method}`);
       }
-      const text = await res.text();
+      const text = await readCapped(res, MAX_MESSAGE_BYTES, this.label);
       if (!text.trim()) return undefined;
       try { return JSON.parse(text); } catch { throw new Error(`${this.label}: ตอบกลับไม่ใช่ JSON (${shorten(text, 120)})`); }
     } finally {
@@ -367,9 +375,10 @@ export class McpClient {
       try { proc.stdin.end(); } catch { /* ignore */ }
       if (graceful) setTimeout(() => killTree(proc), 1500).unref(); else killTree(proc);
     }
-    if (this.transport === "http" && this.sessionId && graceful) {
+    if (this.transport === "http" && this.sessionId && graceful) { // ปิดเซสชัน: ผ่าน net-guard และไม่ตามรีไดเรกต์ (เดิมตามได้ → ปลายทางพา DELETE พร้อม header ลับไปที่อื่น)
       const headers = { ...(this.cfg.headers || {}), "mcp-session-id": this.sessionId };
-      fetch(this.cfg.url, { method: "DELETE", headers, signal: AbortSignal.timeout(5000) }).catch(() => {});
+      const url = this.cfg.url;
+      void guardHttp(url, this.label).then(() => fetch(url, { method: "DELETE", headers, redirect: "manual", signal: AbortSignal.timeout(5000) })).catch(() => {});
     }
     for (const fn of this.closeListeners) { try { fn(this); } catch { /* ignore */ } }
     this.closeListeners.clear();

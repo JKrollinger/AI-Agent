@@ -46,6 +46,7 @@ export const TOOL_META = {
   text_editor_code_execution: { icon: "📝", label: "แก้ไขไฟล์", phase: "กำลังแก้ไขไฟล์" },
   claude_code: { icon: "🛠️", label: "Claude Code", phase: "กำลังใช้ Claude Code" }, // แก้ไฟล์จริงผ่าน Claude Code headless (apply.js)
   [IMAGE_TOOL_NAME]: { icon: "🎨", label: "สร้างภาพ", phase: "กำลังสร้างภาพ" }, // client tool ของเรา (adapters/image.js) → ไฟล์ PNG ใน files/ ของโจทย์
+  ask_human: { icon: "💬", label: "ถามคุณ", phase: "รอคำตอบจากคุณ" }, // client tool ของเรา (approvals.js) — AI ถามกลางงานแล้วรอ
 };
 
 // ---------------------------------------------------------------------------

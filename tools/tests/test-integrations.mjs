@@ -15,6 +15,7 @@ const FAKE = path.join(here, "fake-mcp-server.mjs");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "grock-integ-unit-"));
 process.env.GROCK_DATA_DIR = path.join(TMP, "data");
 process.env.LOG_EVENTS = "0";
+process.env.MCP_ALLOW_PRIVATE = "127.0.0.1"; // fake-mcp-http ฟังที่ 127.0.0.1 — net-guard ยอมเฉพาะที่ระบุ (ทดสอบการปฏิเสธใน test-security)
 process.env.MCP_RESULT_CAP = "1000"; // ต่ำสุดที่ integrations.js ยอม
 process.env.MCP_CONNECT_TIMEOUT_MS = "6000";
 process.env.ANTHROPIC_API_KEY = "sk-ant-fromenv-000000"; // .env มาก่อนคลัง
