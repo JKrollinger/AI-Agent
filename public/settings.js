@@ -727,8 +727,31 @@ async function setRule(key, effect, el) {
 }
 
 // ---------------------------------------------------------------------------
+// 4) ข้อมูล: สำรอง / ส่งออก (server/backup.js, server/export.js) — กู้คืนผ่าน CLI เท่านั้น (ต้องปิดเซิร์ฟเวอร์)
+// ---------------------------------------------------------------------------
+const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+async function loadBackups() {
+  try {
+    const d = await api("/api/backups");
+    const list = d.backups || [];
+    $("#backupsBody").innerHTML = list.length
+      ? `<table class="ttable"><thead><tr><th scope="col">ชุดสำรอง</th><th scope="col">เมื่อ</th><th scope="col">ขนาด</th><th scope="col">โจทย์</th></tr></thead><tbody>${list.slice(0, 8).map((b) => `<tr><td><code>${esc(b.name)}</code>${b.all ? ` <span class="chip src">รวมผลงาน</span>` : ""}${b.name.startsWith("pre-restore") ? ` <span class="chip warn">ก่อนกู้คืน</span>` : ""}</td><td>${esc(new Date(b.createdAt).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }))}</td><td>${fmtBytes(b.bytes)} · ${b.files} ไฟล์</td><td>${b.counts ? b.counts.jobs : "—"}</td></tr>`).join("")}</tbody></table><p class="muted r-sub" style="margin:8px 12px">เก็บที่ <code>${esc(d.root)}</code>${d.stateDb ? "" : " · ⚠️ ไม่ได้เปิด state.db (STATE_DB=0) — สำรองได้เฉพาะไฟล์ JSON"}</p>`
+      : `<div class="empty small">${icon("database")}<span>ยังไม่มีชุดสำรอง — กด “สำรองตอนนี้” (เก็บที่ <code>${esc(d.root)}</code>)</span></div>`;
+  } catch (e) { $("#backupsBody").innerHTML = `<div class="empty small">${icon("circle-x")}<span>โหลดรายการสำรองไม่สำเร็จ: ${esc(e.message)}</span></div>`; }
+}
+async function backupNow(btn) {
+  btn.disabled = true;
+  try { const d = await api("/api/backup", { method: "POST", body: {} }); toast(`สำรองแล้ว: ${d.name} (${d.files} ไฟล์${d.counts ? `, ${d.counts.jobs} โจทย์` : ""})`, "ok", 7000); await loadBackups(); }
+  catch (e) { toast(e.message, "bad"); }
+  btn.disabled = false;
+}
+document.addEventListener("click", (e) => { const b = e.target instanceof Element ? e.target.closest("#backupBtn") : null; if (b && !b.disabled) backupNow(b); });
+$("#auditDays")?.addEventListener("change", (e) => { $("#auditLink").href = `/api/audit.csv?days=${encodeURIComponent(e.target.value)}`; });
+
+// ---------------------------------------------------------------------------
 // เริ่มต้น: ปุ่มออกจากระบบตามโหมด auth แล้วโหลดข้อมูล
 // ---------------------------------------------------------------------------
 api("/api/state").then((d) => { S.auth = d.online?.auth || "none"; $("#logoutBtn").classList.toggle("hidden", S.auth !== "token"); }).catch(() => {});
 load();
+loadBackups();
 window.__settings = { S, load }; // สำหรับดีบักจาก console

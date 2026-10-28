@@ -14,6 +14,8 @@
 //   node tools/grock.mjs patch <taskId>                                        พิมพ์ diff ฉบับเต็ม
 //   node tools/grock.mjs apply <taskId> [--note "..."]                         อนุมัติ → git apply เข้าโปรเจกต์
 //   node tools/grock.mjs reject <taskId> [--reason "..."]                      ปฏิเสธ (ไม่แตะไฟล์)
+//   node tools/grock.mjs backup [--all] [--verify] [--out <โฟลเดอร์>]          สำรอง data/ (state.db + *.json ยกเว้น secrets.json) → พิมพ์ "OK <path>"
+//   node tools/grock.mjs restore <โฟลเดอร์ชุดสำรอง> [--force]                  กู้คืน (ต้องปิดเซิร์ฟเวอร์ก่อน · สำรองของเดิมไว้ให้อัตโนมัติ)
 //
 // ตั้ง GROCK_URL ถ้าเซิร์ฟเวอร์ไม่ได้อยู่ที่ http://127.0.0.1:3789 · ตั้ง GROCK_TOKEN (หรือ DASHBOARD_TOKEN) เมื่อเซิร์ฟเวอร์เปิด AUTH=token (ส่งเป็น Authorization: Bearer)
 import fs from "node:fs";
@@ -47,6 +49,9 @@ async function projectsModule() {
   if (!projectsMod) projectsMod = await import(pathToFileURL(path.join(here, "..", "server", "projects.js")).href);
   return projectsMod;
 }
+
+/** โมดูลสำรอง/กู้คืน (ทำงานกับไฟล์ใน data/ ตรง ๆ ไม่ผ่านเซิร์ฟเวอร์) */
+const backupModule = () => import(pathToFileURL(path.join(here, "..", "server", "backup.js")).href);
 
 async function api(method, p, body) {
   let res;
@@ -320,6 +325,40 @@ async function main() {
       out(`✔ ปฏิเสธ patch ของ "${task.title}" แล้ว (ไฟล์ไม่ถูกแตะ)`);
       break;
     }
+    case "backup": { // สำรอง data/ (ไม่ต้องเปิดเซิร์ฟเวอร์ — เปิดอยู่ก็สำรองได้ state.db ได้สำเนาที่สอดคล้องผ่าน SQLite backup API)
+      const B = await backupModule();
+      const r = await B.createBackup({ all: flags.all === true, ...(typeof flags.out === "string" ? { root: path.resolve(flags.out) } : {}) });
+      if (flags.verify) {
+        const v = await B.verifyBackup(r.dir);
+        if (!v.ok) die(`สำรองแล้วแต่ตรวจไม่ผ่าน: ${v.errors.join("; ")}`);
+      }
+      out(`OK ${r.dir}`);
+      out(`  ${r.manifest.files.length} ไฟล์ · ${(r.manifest.bytes / 1024).toFixed(1)} KB${r.manifest.counts ? ` · ${r.manifest.counts.jobs} โจทย์ / ${r.manifest.counts.tasks} งาน` : ""}${flags.verify ? " · ตรวจ sha256 + เปิด state.db แล้ว ✔" : ""}`);
+      for (const x of r.manifest.excluded) out(`  ไม่รวม: ${x}`);
+      break;
+    }
+    case "verify-backup": {
+      if (!positional[0]) die("ใช้: verify-backup <โฟลเดอร์ชุดสำรอง>");
+      const v = await (await backupModule()).verifyBackup(path.resolve(positional[0]));
+      if (!v.ok) die(`ตรวจไม่ผ่าน:\n  ${v.errors.join("\n  ")}`);
+      out(`OK ${path.resolve(positional[0])} — ${v.files} ไฟล์ตรง sha256${v.counts ? ` · state.db ${v.counts.jobs} โจทย์ / ${v.counts.tasks} งาน` : ""}`);
+      break;
+    }
+    case "restore": { // กู้คืน — ต้องปิดเซิร์ฟเวอร์ก่อน (ไม่งั้นเซิร์ฟเวอร์เขียนทับด้วยสถานะในหน่วยความจำ)
+      if (!positional[0]) die("ใช้: restore <โฟลเดอร์ชุดสำรอง> [--force]");
+      if (!flags.force && (await serverUp())) die(`เซิร์ฟเวอร์ที่ ${BASE} ยังเปิดอยู่ — ปิดก่อน (Stop-ScheduledTask "Grock Agent Server" หรือ Ctrl+C) แล้วรันใหม่ · เปิดอยู่ที่พอร์ตอื่นและแน่ใจแล้ว: --force`);
+      const r = await (await backupModule()).restoreBackup(path.resolve(positional[0]));
+      out(`OK กู้คืน ${r.restored} ไฟล์จาก ${path.resolve(positional[0])}${r.counts ? ` (${r.counts.jobs} โจทย์)` : ""}`);
+      if (r.safetyDir) out(`  ข้อมูลก่อนกู้คืนถูกสำรองไว้ที่ ${r.safetyDir}`);
+      out("  data/secrets.json (คีย์ลับ) ไม่ถูกแตะ · เปิดเซิร์ฟเวอร์ใหม่เพื่อใช้ข้อมูลที่กู้คืน");
+      break;
+    }
+    case "backups": {
+      const list = (await backupModule()).listBackups();
+      if (!list.length) { out("ยังไม่มีชุดสำรอง — ใช้: backup [--all] [--verify]"); break; }
+      for (const b of list) out(`${b.name.padEnd(28)} ${b.createdAt}  ${String(b.files).padStart(3)} ไฟล์  ${b.counts ? `${b.counts.jobs} โจทย์` : "—"}${b.all ? "  (รวมผลงาน)" : ""}`);
+      break;
+    }
     default:
       out("grock — สั่งงานทีม AI ให้โปรเจกต์อื่น");
       out("  templates                              รายการแม่แบบ .grock/ ต่อประเภทโปรเจกต์");
@@ -331,6 +370,7 @@ async function main() {
       out("  status <jobId>");
       out("  register <id> <โฟลเดอร์>");
       out("  patches [jobId] · patch <taskId> · apply <taskId> [--note] · reject <taskId> [--reason]   (patch ของ Developer ที่รออนุมัติ)");
+      out("  backup [--all] [--verify] [--out <โฟลเดอร์>] · backups · verify-backup <dir> · restore <dir> [--force]   (สำรอง/กู้คืน data/ — docs/16-data.md)");
       process.exit(cmd ? 1 : 0);
   }
 }

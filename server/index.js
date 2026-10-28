@@ -15,6 +15,8 @@ import * as backlog from "./backlog.js"; // งานค้าง + หน้า
 import * as approvals from "./approvals.js"; // ขออนุญาตก่อนใช้เครื่องมือ + AI ถามคนกลางงาน + กล่อง "รอคุณ" (docs/14-approvals.md)
 import * as routines from "./routines.js"; // งานประจำตามเวลา + หน้า /routines (docs/15-routines.md)
 import * as brief from "./brief.js"; // สรุปตอนเช้าสำหรับผู้บริหาร (docs/15-routines.md §4)
+import { createBackup, listBackups, BACKUP_ROOT } from "./backup.js"; // สำรอง/กู้คืน (docs/16-data.md) — กู้คืนผ่าน CLI เท่านั้น
+import { exportJson, auditCsv } from "./export.js"; // ส่งออก JSON ไม่มีความลับ + audit CSV
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -460,6 +462,33 @@ async function handleApi(req, res, url, auth) {
   if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
   if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "routines" || seg[1] === "brief") return await handleRoutines(req, res, seg); // งานประจำ + สรุปตอนเช้า — docs/15-routines.md (ผู้ดูแลเท่านั้น)
+  if (["export", "audit.csv", "backup", "backups"].includes(seg[1]) && !seg[2]) return await handleData(req, res, url); // สำรอง/ส่งออก — docs/16-data.md (ผู้ดูแลเท่านั้น)
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
+// ---------- สำรอง/ส่งออก (server/backup.js, server/export.js) ----------
+const fileStamp = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
+async function handleData(req, res, url) {
+  const m = req.method;
+  const seg = url.pathname.split("/")[2];
+  if (m === "GET" && seg === "export") { // ดาวน์โหลด JSON ทั้งระบบ (ไม่มีคีย์ลับ)
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="grock-export-${fileStamp()}.json"`, "Cache-Control": "no-store", ...SEC_HEADERS });
+    return res.end(JSON.stringify(exportJson(), null, 2));
+  }
+  if (m === "GET" && seg === "audit.csv") { // audit ย้อนหลัง ?days=30 (UTF-8 BOM + CRLF เปิดใน Excel ได้)
+    const days = Math.max(1, Math.min(3650, Number(url.searchParams.get("days")) || 30));
+    const out = await auditCsv({ days });
+    res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="grock-audit-${days}d-${fileStamp()}.csv"`, "Cache-Control": "no-store", "X-Audit-Rows": String(out.rows), ...(out.truncated ? { "X-Audit-Truncated": "1" } : {}), ...SEC_HEADERS });
+    return res.end(out.csv);
+  }
+  if (m === "GET" && seg === "backups") return sendJson(res, 200, { root: BACKUP_ROOT(), backups: listBackups(), stateDb: Boolean(stateDb) });
+  if (m === "POST" && seg === "backup") { // สำรองลงดิสก์ของเครื่องที่รันเซิร์ฟเวอร์ — กู้คืนทำผ่าน CLI ตอนเซิร์ฟเวอร์ปิด (node tools/grock.mjs restore <โฟลเดอร์>)
+    const body = await readBody(req);
+    let r;
+    try { r = await createBackup({ all: body.all === true }); } catch (err) { throw new orch.HttpError(err.status || 500, `สำรองไม่สำเร็จ: ${err.message}`); }
+    bus.log(`💾 สำรองข้อมูลแล้ว → ${r.dir} (${r.manifest.files.length} ไฟล์${r.manifest.counts ? `, ${r.manifest.counts.jobs} โจทย์` : ""})`);
+    return sendJson(res, 201, { dir: r.dir, name: path.basename(r.dir), createdAt: r.manifest.createdAt, counts: r.manifest.counts, files: r.manifest.files.length, bytes: r.manifest.bytes, excluded: r.manifest.excluded });
+  }
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
