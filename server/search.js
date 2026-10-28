@@ -62,7 +62,7 @@ function drop(kind, ref) {
 export function indexJob(job) {
   if (!job?.id) return;
   const href = job.status === "done" ? `/#result=${job.id}` : `/#job=${job.id}`;
-  put("job", job.id, job.goal, [job.result, job.error, job.requestedBy, job.routine?.name, job.project].filter(Boolean).join("\n"), { jobId: job.id, status: job.status, ts: job.finishedAt || job.createdAt, project: job.project || null, href });
+  put("job", job.id, job.goal, [job.result, job.error, job.requestedBy, job.routine?.name, job.project, ...(job.attachments || []).map((a) => a.name)].filter(Boolean).join("\n"), { jobId: job.id, status: job.status, ts: job.finishedAt || job.createdAt, project: job.project || null, href });
   for (const f of job.deliverables || []) {
     if (!f?.path) continue;
     put("file", `${job.id}:${f.path}`, String(f.path).split("/").pop(), [f.path, f.prompt, f.kind, job.goal].filter(Boolean).join("\n"), { jobId: job.id, status: f.kind || "file", ts: f.createdAt || job.finishedAt || job.createdAt, href: `/api/jobs/${encodeURIComponent(job.id)}/files/${String(f.path).split("/").map(encodeURIComponent).join("/")}`, path: f.path });

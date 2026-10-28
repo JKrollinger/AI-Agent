@@ -74,8 +74,22 @@ async function report(jobId, { summary, status, costUsd, durationSec, resultPath
   await send(rec.chatId, `${head} (${jobId})\n${rec.goal || ""}\n\n${summary || error || "(ไม่มีสรุป)"}\n\n💵 $${Number(costUsd || 0).toFixed(4)} · ⏱ ${Math.round(durationSec || 0)} วินาที${resultPath ? `\n📁 ${resultPath}` : ""}\nดูฉบับเต็ม: /result ${jobId}`);
 }
 
+/** ดาวน์โหลดไฟล์จาก Telegram (getFile) แล้วอัปโหลดเป็นไฟล์แนบของศูนย์ควบคุม → id — ชนิด/ขนาดถูกตรวจซ้ำที่เซิร์ฟเวอร์ */
+const UPLOAD_MAX = Math.max(1, Number(process.env.UPLOAD_MAX_MB) || 10) * 1024 * 1024;
+async function uploadFromTelegram({ id, size, name }) {
+  if (size && size > UPLOAD_MAX) throw new Error(`ไฟล์ใหญ่เกิน ${Math.round(UPLOAD_MAX / 1048576)} MB`);
+  const f = await tg("getFile", { file_id: id });
+  const res = await fetch(`https://api.telegram.org/file/bot${BOT}/${f.file_path}`);
+  if (!res.ok) throw new Error(`ดาวน์โหลดไฟล์จาก Telegram ไม่ได้ (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > UPLOAD_MAX) throw new Error(`ไฟล์ใหญ่เกิน ${Math.round(UPLOAD_MAX / 1048576)} MB`);
+  const { upload } = await api("POST", "/api/uploads", { name, data: buf.toString("base64") });
+  return upload.id;
+}
+
 // ---------- คำสั่งในแชต ----------
 const HELP = `พิมพ์โจทย์ได้เลย ทีม AI จะรับไปทำแล้วรายงานกลับที่นี่
+ส่งภาพหรือไฟล์ (PDF, txt, md, csv, json ≤ 10 MB) พร้อมคำบรรยาย = โจทย์ที่แนบไฟล์นั้นให้ทีมดู
 คำสั่ง:
 /projects – รายชื่อโปรเจกต์
 /project <id> – ตั้งโปรเจกต์เริ่มต้นของแชตนี้ (/project - เพื่อยกเลิก)
@@ -88,8 +102,11 @@ async function onMessage(msg) {
   const chatId = msg.chat.id;
   const from = msg.from || {};
   if (!ALLOWED.has(String(from.id))) { console.warn(`ปฏิเสธผู้ใช้ ${from.id} (${from.username || from.first_name || "?"})`); return send(chatId, `ไม่ได้รับอนุญาต — เพิ่ม user id ${from.id} ใน TELEGRAM_ALLOWED_USERS`); }
-  const text = String(msg.text || "").trim();
-  if (!text) return;
+  const text = String(msg.text || msg.caption || "").trim();
+  // ภาพ/เอกสารที่ส่งมาในแชต = ไฟล์แนบของโจทย์ (คำบรรยายภาพ = โจทย์) — docs/18-uploads.md
+  const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null; // ขนาดใหญ่สุด
+  const fileRef = photo ? { id: photo.file_id, size: photo.file_size, name: `telegram-${msg.message_id}.jpg` } : msg.document ? { id: msg.document.file_id, size: msg.document.file_size, name: msg.document.file_name || `telegram-${msg.message_id}` } : null;
+  if (!text && !fileRef) return;
   const [cmd, ...rest] = text.split(/\s+/);
   const arg = rest.join(" ").trim();
   const who = from.username ? `telegram:@${from.username}` : `telegram:${from.id}`;
@@ -103,13 +120,14 @@ async function onMessage(msg) {
     if (cmd === "/jobs") { const { jobs } = await api("GET", "/api/jobs?limit=8"); return send(chatId, jobs.length ? jobs.map((j) => `${j.status === "done" ? "✅" : j.status === "failed" ? "❌" : "⏳"} ${j.id} ${j.goal.slice(0, 50)}`).join("\n") : "ยังไม่มีโจทย์"); }
     if (cmd.startsWith("/")) return send(chatId, `ไม่รู้จักคำสั่ง ${cmd}\n\n${HELP}`);
     // ข้อความธรรมดา = โจทย์ — "@โปรเจกต์ โจทย์..." เพื่อระบุโปรเจกต์ครั้งเดียว
-    let goal = text, project = st.projects[chatId] || process.env.TELEGRAM_DEFAULT_PROJECT || undefined;
+    let goal = text || "ดูไฟล์แนบแล้วสรุปประเด็นสำคัญ พร้อมสิ่งที่ควรทำต่อ", project = st.projects[chatId] || process.env.TELEGRAM_DEFAULT_PROJECT || undefined;
     const m = /^@([a-z0-9_-]{1,32})\s+([\s\S]+)$/i.exec(text);
     if (m) { project = m[1]; goal = m[2]; }
-    const body = { goal, requestedBy: who, ...(project ? { project } : {}) };
+    const attachments = fileRef ? [await uploadFromTelegram(fileRef)] : [];
+    const body = { goal, requestedBy: who, ...(project ? { project } : {}), ...(attachments.length ? { attachments } : {}) };
     const { job } = await api("POST", "/api/jobs", body);
     st.jobs[job.id] = { chatId, goal: job.goal.slice(0, 120), createdAt: Date.now(), reported: false }; save();
-    return send(chatId, `📥 รับโจทย์แล้ว (${job.id})${project ? ` → โปรเจกต์ ${project}` : ""}\nทีมกำลังทำงาน จะรายงานกลับเมื่อเสร็จ · ดูสถานะ: /status ${job.id}`);
+    return send(chatId, `📥 รับโจทย์แล้ว (${job.id})${project ? ` → โปรเจกต์ ${project}` : ""}${attachments.length ? ` · แนบ ${fileRef.name}` : ""}\nทีมกำลังทำงาน จะรายงานกลับเมื่อเสร็จ · ดูสถานะ: /status ${job.id}`);
   } catch (err) {
     return send(chatId, `⚠️ ${err.message}`);
   }

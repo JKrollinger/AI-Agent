@@ -1119,3 +1119,15 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
   .mem-agents .proj-btn { width: auto; flex: none; min-height: 44px; }
   .mem-form { grid-template-columns: 1fr; }
 }
+
+/* ---------- ไฟล์แนบตอนสั่งงาน (docs/18) ---------- */
+.attach-btn { cursor: pointer; }
+.attach-btn:focus-within, #attachInput:focus-visible + .attach-btn { outline: 2px solid var(--primary); outline-offset: 2px; }
+.command.drop { outline: 2px dashed var(--primary); outline-offset: -4px; background: var(--primary-soft); }
+.attach-list { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.attach-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; background: var(--card-2); border: 1px solid var(--line); color: var(--text); max-width: 100%; }
+.attach-chip .an { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip .as { color: var(--muted); font-size: var(--fs-xs); }
+.attach-chip .ax { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.attach-chip .ax:hover { background: var(--bad-soft); color: var(--bad-text); }
+@media (max-width: 640px) { .attach-chip .ax { width: 36px; height: 36px; } }

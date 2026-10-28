@@ -74,7 +74,7 @@ export function createTask({ jobId, seq, title, description, role, dependsOn = [
   return task;
 }
 
-export function createJob(goal, { project = null, files = [], source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, plan = null, routine = null } = {}) {
+export function createJob(goal, { project = null, files = [], source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, plan = null, routine = null, attachments = [] } = {}) {
   const job = {
     id: uid("job"),
     goal,
@@ -86,6 +86,7 @@ export function createJob(goal, { project = null, files = [], source = "local", 
     requestedBy, // ข้อความอิสระจากผู้เรียก เช่น "telegram:@somchai" (แสดงบนการ์ดงาน/ผลงาน)
     webhookUrl, // ปลายทางแจ้งผลเฉพาะโจทย์นี้ (ตรวจ host แล้ว) หรือ null = ใช้ JOB_WEBHOOK_URL
     routine, // งานประจำที่สั่งโจทย์นี้ตามเวลา { id, name } (routines.js) หรือ null
+    attachments, // ไฟล์แนบจากผู้สั่งงาน [{ id, name, mime, kind, bytes }] (uploads.js) — คนทำงานทุกคนได้เห็นเนื้อไฟล์
     webhook: null, // ผลการส่ง webhook { url, status: sending|sent|failed, httpStatus, attempts, error, at }
     storage: null, // ผลการเก็บผลงานขึ้นคลาวด์ (storage.js) { status: uploading|uploaded|failed, uploaded, url, resultUrl, files, bytes, error, at }
     git: null, // ผลการส่งผลงานเป็น branch grock/<jobId> (gitpush.js) { status: pending|pushing|pushed|failed|rejected|skipped, branch, remote, commit, url, error, at }

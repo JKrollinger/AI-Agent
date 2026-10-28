@@ -94,8 +94,9 @@ function projectFor(jobId, role = "captain") {
  * @param {string} [opts.requestedBy]     ข้อความอิสระจากผู้เรียก เช่น "telegram:@user"
  * @param {string|null} [opts.webhookUrl] ปลายทางแจ้งผลเฉพาะโจทย์นี้ (ตรวจ host แล้ว)
  * @param {object|null} [opts.routine]    งานประจำที่สั่ง { id, name } (routines.js)
+ * @param {object[]} [opts.attachments]   ไฟล์แนบที่ตรวจแล้ว [{ id, name, mime, kind, bytes }] (uploads.js resolveAttachments)
  */
-export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null } = {}) {
+export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [] } = {}) {
   goal = String(goal || "").trim();
   if (!goal) throw new HttpError(400, "กรุณาระบุโจทย์งาน");
   if (goal.length > 2000) throw new HttpError(400, "โจทย์ยาวเกิน 2000 ตัวอักษร");
@@ -108,7 +109,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
     }
   }
 
-  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine });
+  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments });
   if (pack) {
     let out;
     try {
@@ -122,7 +123,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
   }
   emitJob("job.created", job);
   const who = source !== "local" ? ` · จาก ${source}${requestedBy ? ` (${requestedBy})` : ""}` : requestedBy ? ` · ${requestedBy}` : "";
-  bus.log(`📥 รับโจทย์ใหม่: "${goal}"${pack ? ` (โปรเจกต์ ${pack.name})` : ""}${who}${job.plan ? ` · มาพร้อมแผน ${job.plan.length} งาน` : ""}`, { jobId: job.id });
+  bus.log(`📥 รับโจทย์ใหม่: "${goal}"${pack ? ` (โปรเจกต์ ${pack.name})` : ""}${who}${job.plan ? ` · มาพร้อมแผน ${job.plan.length} งาน` : ""}${attachments.length ? ` · แนบ ${attachments.length} ไฟล์ (${attachments.map((a) => a.name).join(", ")})` : ""}`, { jobId: job.id });
   if (pack) {
     const ctx = projectFor(job.id, "captain");
     const included = buildProjectContext(pack, { role: "captain" }).files.filter((f) => !f.skippedReason).length;
@@ -335,7 +336,7 @@ function buildContext(task) {
     }
   }
   const project = projectFor(task.jobId, task.role);
-  return { goal: job?.goal || "", inputs, reviewTarget, project, files: project?.files || [] };
+  return { goal: job?.goal || "", inputs, reviewTarget, project, files: project?.files || [], attachments: job?.attachments || [] };
 }
 
 async function start(task, agent) {

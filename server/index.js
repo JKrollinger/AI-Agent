@@ -19,6 +19,7 @@ import { createBackup, listBackups, BACKUP_ROOT } from "./backup.js"; // สำ�
 import { exportJson, auditCsv } from "./export.js"; // ส่งออก JSON ไม่มีความลับ + audit CSV
 import * as finder from "./search.js"; // ค้นหาทั้งระบบ (SQLite FTS5 trigram ในหน่วยความจำ — docs/16-data.md §5)
 import * as kb from "./knowledge.js"; // ความรู้บริษัท + ความจำรายตัว + หน้า /knowledge (docs/17-knowledge.md)
+import * as uploads from "./uploads.js"; // ไฟล์แนบตอนสั่งงาน (docs/18-uploads.md)
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -236,12 +237,12 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, max = 1_000_000) { // max = ความยาว body สูงสุด (ไฟล์แนบ base64 ใช้ค่าที่ใหญ่กว่า)
   return new Promise((resolve, reject) => {
     let data = "";
     req.on("data", (chunk) => {
       data += chunk;
-      if (data.length > 1_000_000) {
+      if (data.length > max) {
         reject(new orch.HttpError(413, "body ใหญ่เกินไป"));
         req.destroy();
       }
@@ -333,12 +334,27 @@ async function handleApi(req, res, url, auth) {
       if (v.error) throw new orch.HttpError(400, v.error);
       webhookUrl = v.url;
     }
+    const attachments = rethrowStatus(() => uploads.resolveAttachments(body.attachments)); // id จาก POST /api/uploads (ตรวจว่ามีจริง ≤ 4 ไฟล์)
     if (auth.kind === "token") { // งบรายวันต่อโทเคน (TOKEN_DAILY_USD) — ยอดที่บันทึกแล้ววันนี้ + โจทย์ที่กำลังวิ่งของโทเคนนี้
       const b = dailyBudget(auth.name);
       if (!b.ok) throw new orch.HttpError(429, `โทเคน "${auth.name}" ใช้งบรายวันครบแล้ว (ใช้ไป $${b.used.toFixed(4)} จากงบ $${b.limit.toFixed(2)} ต่อวัน) — รอวันถัดไป หรือเพิ่ม TOKEN_DAILY_USD ใน .env แล้วรีสตาร์ต`);
     }
-    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, source: sourceOf(auth), sourceKind: auth.kind });
+    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, source: sourceOf(auth), sourceKind: auth.kind });
     return sendJson(res, 202, { job }); // 202 = รับแล้ว กัปตันกำลังวางแผน (ติดตามทาง SSE หรือ GET /api/jobs/:id)
+  }
+  if (m === "POST" && pathname === "/api/uploads") { // ไฟล์แนบ: JSON { name, data: base64 } (คง Content-Type JSON ไว้กัน CSRF) → { upload: { id, name, mime, kind, bytes } }
+    if (external && !jobRateOk()) throw new orch.HttpError(429, `อัปโหลดจากภายนอกได้ไม่เกิน ${JOB_RATE_LIMIT} ครั้งต่อ 10 นาที`);
+    const body = await readBody(req, Math.ceil(uploads.UPLOAD_MAX_BYTES * 1.37) + 8192);
+    const upload = rethrowStatus(() => uploads.saveUpload(body, { by: sourceOf(auth) }));
+    bus.log(`📎 รับไฟล์แนบ ${upload.name} (${(upload.bytes / 1024).toFixed(0)} KB) จาก ${sourceOf(auth)}`);
+    return sendJson(res, 201, { upload });
+  }
+  if (m === "GET" && seg[1] === "uploads" && seg[2] && seg[3] === "file" && !seg[4]) { // ดูไฟล์แนบ: ภาพเปิดในแท็บ · PDF/ข้อความ = ดาวน์โหลด (ไม่ให้เบราว์เซอร์ตีความบน origin นี้)
+    const meta = uploads.getUpload(decodeURIComponent(seg[2]));
+    if (!meta) throw new orch.HttpError(404, "ไม่พบไฟล์แนบ (หมดอายุแล้ว?)");
+    const inline = meta.kind === "image";
+    res.writeHead(200, { "Content-Type": meta.mime, "Content-Length": String(meta.bytes), "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`, "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox", "Cache-Control": "private, max-age=3600", ...SEC_HEADERS });
+    return res.end(uploads.readUpload(meta));
   }
   if (m === "POST" && pathname === "/api/demo") {
     const body = await readBody(req);
@@ -729,6 +745,10 @@ const ROUTINES_START = routines.startScheduler({
   submitJob: (goal, opts) => orch.submitJob(goal, opts),
   runBrief: ({ routine }) => brief.createBrief({ by: `routine:${routine.id}`, notify: true }),
 });
+// ไฟล์แนบเก่ากว่า UPLOAD_KEEP_DAYS ถูกลบตอนเริ่มและทุก 6 ชั่วโมง (เว้นไฟล์ของโจทย์ที่ยังวิ่งอยู่)
+const pruneUploads = () => { try { const keep = new Set([...state.jobs.values()].filter((j) => ["planning", "running", "synthesizing"].includes(j.status)).flatMap((j) => (j.attachments || []).map((a) => a.id))); const n = uploads.pruneUploads({ keep }); if (n) bus.log(`🧹 ลบไฟล์แนบที่เก่ากว่า ${uploads.KEEP_DAYS} วัน ${n} ไฟล์`); } catch (err) { console.warn(`[uploads] ${err.message}`); } };
+pruneUploads();
+setInterval(pruneUploads, 6 * 3600_000).unref();
 // ดัชนีค้นหา: สร้างจากโจทย์ที่โหลดจาก state.db + งานค้าง + งานประจำ แล้วตามทันด้วย event
 if (await finder.openSearch()) { finder.rebuild(); finder.attachSearch(bus); }
 

@@ -608,6 +608,7 @@ function originChips(j) {
   if (j.routine) parts.push(`<a class="chip src" href="/routines" title="สั่งโดยงานประจำตามเวลา (หน้า /routines)">${icon("clock", "sm")} งานประจำ: ${esc(j.routine.name)}</a>`);
   if (j.source && j.source !== "local" && j.source !== "routine") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
   if (j.requestedBy && !j.routine) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
+  for (const a of j.attachments || []) parts.push(`<a class="chip src" href="/api/uploads/${encodeURIComponent(a.id)}/file" target="_blank" rel="noopener" title="ไฟล์แนบจากผู้สั่งงาน (${esc(a.mime || "")})">${icon(a.kind === "image" ? "photo" : "file-text", "sm")} ${esc(trunc(a.name, 28))}</a>`);
   if (j.planSource === "external") parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">${icon("clipboard-list", "sm")} แผนจากภายนอก</span>`);
   if (j.webhook) parts.push(`<span class="chip ${j.webhook.status === "sent" ? "done" : j.webhook.status === "failed" ? "failed" : "running"}" title="${esc(j.webhook.url)}${j.webhook.error ? ` — ${esc(j.webhook.error)}` : ""}">${icon("broadcast", "sm")} ${j.webhook.status === "sent" ? "แจ้งผลแล้ว" : j.webhook.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
   if (j.restored?.from && j.restored.from !== "done") parts.push(`<span class="chip src" title="โจทย์นี้ถูกโหลดกลับมาจากฐานข้อมูลหลังรีสตาร์ต (สถานะเดิม: ${esc(j.restored.from)})">${icon("database", "sm")} หลังรีสตาร์ต</span>`);
@@ -1474,17 +1475,71 @@ document.addEventListener("submit", (e) => { // ตอบคำถามขอ�
   void answerRequest(form.dataset.reqForm, { answer: text }, form.querySelector("button[type=submit]"));
 });
 document.addEventListener("input", (e) => { const id = e.target?.dataset?.reqInput; if (id) S.reqDraft.set(id, e.target.value); });
-$("#jobForm").addEventListener("submit", (e) => {
+// ---------------------------------------------------------------------------
+// ไฟล์แนบตอนสั่งงาน (docs/18-uploads.md): ปุ่มคลิปหนีบ / ลากวาง → อัปโหลดตอนกดมอบหมายงาน (POST /api/uploads ทีละไฟล์) → POST /api/jobs { attachments }
+// ---------------------------------------------------------------------------
+const ATTACH_EXT = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".txt", ".md", ".csv", ".json"];
+const ATTACH_MAX = 4, ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+const attachState = { files: [] }; // [{ file, id?: string (อัปโหลดแล้ว) }]
+const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function addAttachments(list) {
+  for (const f of list) {
+    const ext = (f.name.match(/\.[^.]+$/)?.[0] || "").toLowerCase();
+    if (!ATTACH_EXT.includes(ext)) { toast(`${f.name}: แนบได้เฉพาะ ${ATTACH_EXT.join(" ")}`, "warn"); continue; }
+    if (f.size > ATTACH_MAX_BYTES) { toast(`${f.name}: ใหญ่เกิน 10 MB`, "warn"); continue; }
+    if (attachState.files.length >= ATTACH_MAX) { toast(`แนบได้ไม่เกิน ${ATTACH_MAX} ไฟล์ต่อโจทย์`, "warn"); break; }
+    if (attachState.files.some((x) => x.file.name === f.name && x.file.size === f.size)) continue;
+    attachState.files.push({ file: f });
+  }
+  renderAttachments();
+}
+function renderAttachments() {
+  const box = $("#attachList");
+  box.hidden = !attachState.files.length;
+  box.innerHTML = attachState.files.map((x, i) => `<span class="chip attach-chip" title="${esc(x.file.name)} · ${fmtSize(x.file.size)}">${icon(/^image\//.test(x.file.type) ? "photo" : "file-text", "sm")}<span class="an">${esc(trunc(x.file.name, 32))}</span><span class="as">${fmtSize(x.file.size)}</span><button type="button" class="ax" data-attach-remove="${i}" aria-label="เอา ${esc(x.file.name)} ออก">${icon("x", "sm")}</button></span>`).join("");
+}
+async function fileToBase64(f) {
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+/** อัปโหลดไฟล์ที่ยังไม่ได้อัปโหลด → รายการ id (ไฟล์ที่อัปโหลดแล้วไม่ส่งซ้ำเมื่อกดใหม่หลังผิดพลาด) */
+async function uploadAttachments() {
+  for (const x of attachState.files) {
+    if (x.id) continue;
+    const r = await api("/api/uploads", { name: x.file.name, data: await fileToBase64(x.file) });
+    x.id = r.upload.id;
+  }
+  return attachState.files.map((x) => x.id);
+}
+$("#attachInput").addEventListener("change", (e) => { addAttachments([...e.target.files]); e.target.value = ""; });
+$("#attachList").addEventListener("click", (e) => { const b = e.target.closest("[data-attach-remove]"); if (b) { attachState.files.splice(Number(b.dataset.attachRemove), 1); renderAttachments(); $("#goalInput").focus(); } });
+{
+  const form = $("#jobForm");
+  form.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); form.classList.add("drop"); } });
+  form.addEventListener("dragleave", (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove("drop"); });
+  form.addEventListener("drop", (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); form.classList.remove("drop"); addAttachments([...e.dataTransfer.files]); });
+  $("#goalInput").addEventListener("paste", (e) => { const files = [...(e.clipboardData?.files || [])]; if (files.length) { e.preventDefault(); addAttachments(files.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `วางจากคลิปบอร์ด-${Date.now()}-${i + 1}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type })))); } }); // วางภาพหน้าจอได้
+}
+$("#jobForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("#goalInput");
   const goal = input.value.trim();
   if (!goal) { toast("พิมพ์โจทย์ก่อน แล้วกด “มอบหมายงาน”", "warn"); input.focus(); return; }
-  const btn = $("#jobForm .primary"); btn.classList.add("loading");
+  const btn = $("#jobForm .primary");
+  if (btn.classList.contains("loading")) return;
+  btn.classList.add("loading");
   const project = selectedProject();
-  api("/api/jobs", { goal, project })
-    .then((r) => { input.value = ""; selectTab("tasks"); toast(project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : "ส่งโจทย์ให้กัปตันแล้ว — ดูความคืบหน้าในตารางงาน", "ok"); scrollToJob(r.job?.id); })
-    .catch((err) => toast(err.message, "bad"))
-    .finally(() => btn.classList.remove("loading"));
+  try {
+    const attachments = attachState.files.length ? await uploadAttachments() : undefined;
+    const r = await api("/api/jobs", { goal, project, ...(attachments ? { attachments } : {}) });
+    input.value = ""; attachState.files = []; renderAttachments();
+    selectTab("tasks");
+    toast(project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : `ส่งโจทย์ให้กัปตันแล้ว${attachments ? ` พร้อมไฟล์แนบ ${attachments.length} ไฟล์` : ""} — ดูความคืบหน้าในตารางงาน`, "ok");
+    scrollToJob(r.job?.id);
+  } catch (err) { toast(err.message, "bad"); }
+  finally { btn.classList.remove("loading"); }
 });
 $("#projectSelect")?.addEventListener("change", (e) => store.set("grock.project", e.target.value));
 const runDemo = () => act(api("/api/demo", { project: selectedProject() }), (r) => { selectTab("tasks"); toast(`มอบหมายงานตัวอย่าง: "${trunc(r.job.goal, 50)}"`, "ok"); scrollToJob(r.job?.id); });

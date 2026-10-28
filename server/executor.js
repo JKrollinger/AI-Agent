@@ -6,6 +6,11 @@ import { ROLES, CAPTAIN_MODEL, TOOL_META, estimateCost, toolsFor, toolHintFor, i
 import { createMcpTools, toolMetaFor, summarizeArgs } from "./integrations.js"; // เครื่องมือของระบบภายนอกผ่าน MCP (docs/12-integrations.md)
 import { gateTool, createAskHumanTool, ASK_HUMAN_ENABLED } from "./approvals.js"; // ขออนุญาตก่อนใช้เครื่องมือ + AI ถามคนกลางงาน (docs/14-approvals.md)
 import { knowledgeBlock, memoryBlock, createRememberTool, MEMORY_ENABLED } from "./knowledge.js"; // ความรู้บริษัท + ความจำรายตัว (docs/17-knowledge.md)
+import { attachmentBlocks } from "./uploads.js"; // ไฟล์แนบตอนสั่งงาน (docs/18-uploads.md)
+
+/** บรรทัดบอกกัปตันว่าโจทย์มีไฟล์แนบอะไร (กัปตันเห็นแค่ชื่อ — เนื้อไฟล์ส่งให้คนทำงานทุกคน) */
+const KIND_TH = { image: "ภาพ", pdf: "PDF", text: "ไฟล์ข้อความ" };
+const attachmentsNote = (list) => (list?.length ? `\n\nผู้สั่งงานแนบไฟล์ ${list.length} ไฟล์ (คนทำงานทุกคนจะได้เห็นเนื้อไฟล์): ${list.map((a) => `${a.name} (${KIND_TH[a.kind] || a.kind})`).join(", ")}` : "");
 import { state, workers, captain, getJob } from "./state.js";
 import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
@@ -512,7 +517,7 @@ export async function planJob(job, { project = null, onPhase, signal } = {}) {
   const { text, usage, model } = await llm.streamText({
     model: cap?.model || CAPTAIN_MODEL,
     system: captainSystem(project, cap),
-    prompt: withProjectData(project, planPrompt(job.goal, roster, rules), project?.files),
+    prompt: withProjectData(project, planPrompt(job.goal, roster, rules) + attachmentsNote(job.attachments), project?.files),
     effort: cap?.effort || "medium",
     maxTokens: Math.min(8000, cap?.maxTokens || 8000),
     outputSchema: PLAN_SCHEMA,
@@ -824,6 +829,12 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
   const imageTool = policy?.allowNew ? createImageTool({ agent, task, context, onProgress }) : null;
   if (policy && !policy.allowNew && policy.prior.length) onProgress?.({ note: reuseNote(policy, imageConfig().maxPerTask) });
   let prompt = withProjectData(context.project, isReview ? reviewPrompt(task, context) : taskPrompt(task, context, policy), context.files);
+  if (!isReview && context.attachments?.length) { // ไฟล์แนบจากผู้สั่งงาน: ภาพ/PDF/ข้อความ ก่อนข้อความคำขอ (uploads.js)
+    const att = attachmentBlocks(context.attachments);
+    prompt = withImages(prompt, att.blocks);
+    if (att.blocks.length) onProgress?.({ note: `อ่านไฟล์แนบ ${context.attachments.length} ไฟล์: ${context.attachments.map((a) => a.name).join(", ")}` });
+    for (const n of att.notes) onProgress?.({ note: n, level: "warn" });
+  }
   if (isReview && context.reviewTarget?.files?.length) { // QA เห็นภาพจริงที่งานสร้าง (ไม่ใช่แค่ชื่อไฟล์/prompt)
     const img = reviewImageBlocks(getJob(task.jobId), context.reviewTarget.files);
     prompt = withImages(prompt, img.blocks);
@@ -1101,6 +1112,7 @@ async function simRun({ agent, task, context, signal, onProgress, grant = null }
   // ประกอบ system prompt จริงแม้ในโหมดจำลอง เพื่อให้เห็นขนาดบริบท/ต้นทุนเมื่อมีโปรเจกต์ (และจับบั๊กของการประกอบ prompt ได้โดยไม่เสียเงิน)
   const sys = buildSystem(agent, task, context);
   const ctxChars = sys.chars + (context.project?.placement === "system" ? 0 : context.project?.data?.length || 0) + (context.files || []).reduce((n, f) => n + (f.text?.length || 0), 0);
+  if (role !== "reviewer" && context.attachments?.length) onProgress?.({ note: `อ่านไฟล์แนบ ${context.attachments.length} ไฟล์: ${context.attachments.map((a) => a.name).join(", ")} (จำลอง — โหมด LIVE ส่งเนื้อไฟล์ให้โมเดล)` });
   const output = role === "reviewer" ? "" : `${context.project ? `(ผลงานจำลองสำหรับโปรเจกต์ "${context.project.name}" — บริบท ${ctxChars.toLocaleString()} ตัวอักษร)\n\n` : ""}${simOutput({ ...agent, role }, task, context)}`;
   const review = role === "reviewer" ? simReview(context) : null;
   const finalText = review
