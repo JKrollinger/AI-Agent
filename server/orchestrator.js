@@ -93,8 +93,9 @@ function projectFor(jobId, role = "captain") {
  * @param {string} [opts.sourceKind]      local | token | basic
  * @param {string} [opts.requestedBy]     ข้อความอิสระจากผู้เรียก เช่น "telegram:@user"
  * @param {string|null} [opts.webhookUrl] ปลายทางแจ้งผลเฉพาะโจทย์นี้ (ตรวจ host แล้ว)
+ * @param {object|null} [opts.routine]    งานประจำที่สั่ง { id, name } (routines.js)
  */
-export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null } = {}) {
+export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null } = {}) {
   goal = String(goal || "").trim();
   if (!goal) throw new HttpError(400, "กรุณาระบุโจทย์งาน");
   if (goal.length > 2000) throw new HttpError(400, "โจทย์ยาวเกิน 2000 ตัวอักษร");
@@ -107,7 +108,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
     }
   }
 
-  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl });
+  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine });
   if (pack) {
     let out;
     try {

@@ -13,6 +13,8 @@ import { applySecretsToEnv, setSecret, deleteSecret, PROVIDER_ENV_KEYS } from ".
 import * as integ from "./integrations.js"; // ระบบภายนอกผ่าน MCP + หน้า /settings (docs/12-integrations.md)
 import * as backlog from "./backlog.js"; // งานค้าง + หน้า /backlog (docs/13-backlog.md)
 import * as approvals from "./approvals.js"; // ขออนุญาตก่อนใช้เครื่องมือ + AI ถามคนกลางงาน + กล่อง "รอคุณ" (docs/14-approvals.md)
+import * as routines from "./routines.js"; // งานประจำตามเวลา + หน้า /routines (docs/15-routines.md)
+import * as brief from "./brief.js"; // สรุปตอนเช้าสำหรับผู้บริหาร (docs/15-routines.md §4)
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -253,7 +255,8 @@ function readBody(req) {
 }
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === "/" ? "/index.html" : pathname === "/settings" ? "/settings.html" : pathname === "/backlog" ? "/backlog.html" : pathname; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง
+  const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ
+  const rel = PAGES[pathname] || pathname;
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "forbidden" });
   fs.readFile(file, (err, data) => {
@@ -456,6 +459,40 @@ async function handleApi(req, res, url, auth) {
   if (seg[1] === "integrations" || seg[1] === "secrets") return await handleIntegrations(req, res, url, auth, seg, remote);
   if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
   if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
+  if (seg[1] === "routines" || seg[1] === "brief") return await handleRoutines(req, res, seg); // งานประจำ + สรุปตอนเช้า — docs/15-routines.md (ผู้ดูแลเท่านั้น)
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
+// ---------- งานประจำ (server/routines.js) + สรุปตอนเช้า (server/brief.js) ----------
+async function handleRoutines(req, res, seg) {
+  const m = req.method;
+  if (seg[1] === "brief") {
+    if (m === "GET" && !seg[2]) return sendJson(res, 200, { latest: brief.latestBrief(), history: brief.briefHistory() });
+    if (m === "POST" && !seg[2]) { // "สรุปตอนนี้" — แสดงบนแดชบอร์ด (notify: true = ส่ง Telegram ด้วย)
+      const body = await readBody(req);
+      return sendJson(res, 201, { brief: brief.createBrief({ by: "manual", notify: body.notify === true }) });
+    }
+    return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  }
+  const id = seg[2] ? decodeURIComponent(seg[2]) : "";
+  if (m === "GET" && !id) return sendJson(res, 200, routines.apiView());
+  if (m === "POST" && !id) {
+    const body = await readBody(req);
+    return sendJson(res, 201, { routine: routines.viewRoutine(rethrowStatus(() => routines.createRoutine(body))) });
+  }
+  if (!id) return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  if (m === "PUT" && !seg[3]) {
+    const body = await readBody(req);
+    return sendJson(res, 200, { routine: routines.viewRoutine(rethrowStatus(() => routines.updateRoutine(id, body))) });
+  }
+  if (m === "DELETE" && !seg[3]) {
+    if (!routines.deleteRoutine(id)) throw new orch.HttpError(404, "ไม่พบงานประจำนี้");
+    return sendJson(res, 200, { ok: true });
+  }
+  if (m === "POST" && seg[3] === "run") { // รันเลย (nonce กันกดซ้ำ) — งานประจำแบบโจทย์ = สั่งโจทย์ปกติ (LIVE มีค่าใช้จ่าย)
+    const body = await readBody(req);
+    return sendJson(res, 202, rethrowStatus(() => routines.runNow(id, { nonce: body.nonce })));
+  }
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
@@ -625,6 +662,11 @@ attachTokenMeter(bus); // ต้นทุนของโจทย์ที่ส
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
 attachInboxNotify(bus, { listRequests: approvals.listRequests }); // คำขออนุญาต/คำถามใหม่ → "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Telegram ผ่าน Hermes)
 backlog.attachBacklog(bus); // งานค้างที่ส่งให้ทีม: โจทย์เสร็จ → รอตรวจ, ล้มเหลว → กลับมาค้าง; QA รับพร้อมหมายเหตุ → รายการใหม่
+// งานประจำ: ตรวจทุก 20 วินาที (โซนเวลา ROUTINES_TZ) + รันย้อนรอบที่พลาดตอนเครื่องปิด — ROUTINES=0 ปิด
+const ROUTINES_START = routines.startScheduler({
+  submitJob: (goal, opts) => orch.submitJob(goal, opts),
+  runBrief: ({ routine }) => brief.createBrief({ by: `routine:${routine.id}`, notify: true }),
+});
 
 // ---------- เครื่องมือสร้างภาพ (server/adapters/image.js) — คีย์อยู่ใน .env เท่านั้น ----------
 const IMAGE = imageConfig();
@@ -767,6 +809,10 @@ server.listen(PORT, HOST, () => {
     const servers = integ.listIntegrations();
     console.log(`   🔌 ระบบภายนอก (MCP): ${servers.length ? `${servers.length} ระบบ (เปิดใช้ ${servers.filter((s) => s.enabled).length}: ${servers.filter((s) => s.enabled).map((s) => s.id).join(", ") || "—"})` : "ยังไม่มี"}${integ.INTEGRATIONS_ENABLED ? "" : " — INTEGRATIONS=0 ทีมไม่ได้รับเครื่องมือภายนอก"} · ตั้งค่าที่ http://${HOST}:${PORT}/settings`);
     if (SECRETS_APPLIED.applied.length) console.log(`   🔑 ใช้คีย์จากคลัง (data/secrets.json): ${SECRETS_APPLIED.applied.join(", ")} (.env ไม่ได้ตั้ง)`);
+  }
+  {
+    const list = routines.listRoutines();
+    console.log(`   🔁 งานประจำ: ${routines.ROUTINES_ENABLED ? `${list.length} รายการ (เปิด ${list.filter((r) => r.enabled).length}) · โซนเวลา ${routines.ROUTINES_TZ}${ROUTINES_START.catchUp ? ` · รันย้อนรอบที่พลาด ${ROUTINES_START.catchUp} รายการ` : ""}` : "ปิด (ROUTINES=0)"} · ตั้งค่าที่ http://${HOST}:${PORT}/routines`);
   }
   if (API_TOKENS.size) console.log(`   🎫 โทเคน API: ${[...API_TOKENS.values()].map((t) => `${t.name} (${t.scope})`).join(", ")} · งบรายวัน ${TOKEN_DAILY_USD > 0 ? `$${TOKEN_DAILY_USD}` : "ไม่จำกัด"} ต่อโทเคน`);
   for (const w of TOKEN_WARNINGS) console.log(`   ⚠️ ${w}`);

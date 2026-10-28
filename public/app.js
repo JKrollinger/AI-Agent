@@ -318,6 +318,9 @@ function handle(ev) {
     case "backlog.updated": // หน้า /backlog เปลี่ยน (เพิ่ม/ติ๊ก/ส่งให้ทีม/โจทย์เสร็จ) → ตัวเลขบนปุ่ม "งานค้าง"
       setBacklogCount(d.counts?.open);
       break;
+    case "brief.created": // สรุปตอนเช้าจากงานประจำ (docs/15) → แจ้งให้ไปอ่านที่หน้า /routines
+      if (d.brief && d.action !== "notified" && d.brief.by !== "manual") toast(`${d.brief.title} — เปิดอ่านที่หน้างานประจำ`, "ok", 9000);
+      break;
     case "mode.updated":
       S.mode = d.mode; mark("mode");
       break;
@@ -602,8 +605,9 @@ function taskRow(t) {
 /** ชิปบอกว่าใครสั่งโจทย์ (ระบบภายนอกผ่านโทเคน), ผู้ขอ, แผนจากภายนอก, ผลส่ง webhook, คลาวด์, push */
 function originChips(j) {
   const parts = [];
-  if (j.source && j.source !== "local") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
-  if (j.requestedBy) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
+  if (j.routine) parts.push(`<a class="chip src" href="/routines" title="สั่งโดยงานประจำตามเวลา (หน้า /routines)">${icon("clock", "sm")} งานประจำ: ${esc(j.routine.name)}</a>`);
+  if (j.source && j.source !== "local" && j.source !== "routine") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
+  if (j.requestedBy && !j.routine) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
   if (j.planSource === "external") parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">${icon("clipboard-list", "sm")} แผนจากภายนอก</span>`);
   if (j.webhook) parts.push(`<span class="chip ${j.webhook.status === "sent" ? "done" : j.webhook.status === "failed" ? "failed" : "running"}" title="${esc(j.webhook.url)}${j.webhook.error ? ` — ${esc(j.webhook.error)}` : ""}">${icon("broadcast", "sm")} ${j.webhook.status === "sent" ? "แจ้งผลแล้ว" : j.webhook.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
   if (j.restored?.from && j.restored.from !== "done") parts.push(`<span class="chip src" title="โจทย์นี้ถูกโหลดกลับมาจากฐานข้อมูลหลังรีสตาร์ต (สถานะเดิม: ${esc(j.restored.from)})">${icon("database", "sm")} หลังรีสตาร์ต</span>`);
