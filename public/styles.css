@@ -1242,3 +1242,10 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
 .rule-cands label { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .rule-cands input { margin-top: 3px; }
 .rule-cands .r-sub { display: block; }
+
+/* ---------- เสียง: พูดสั่งงาน + อ่านออกเสียง (docs/22) ---------- */
+.mic-btn.recording { background: var(--bad-soft); border-color: var(--bad); color: var(--bad-text); animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(214, 57, 57, 0.35); } 50% { box-shadow: 0 0 0 6px rgba(214, 57, 57, 0); } }
+@media (prefers-reduced-motion: reduce) { .mic-btn.recording { animation: none; } }
+.longplan-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+@media (max-width: 640px) { .longplan-tools .mic-btn { min-height: 44px; } }

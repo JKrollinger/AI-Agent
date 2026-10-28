@@ -296,6 +296,7 @@ function handle(ev) {
       break;
     case "job.completed":
       upsertJob(d.job); mark("screen"); S.expandedResults.add(d.job.id);
+      if (voiceState.jobs.delete(d.job.id)) setTimeout(() => void speakJob(d.job.id, { auto: true }), 400); // สั่งด้วยเสียงจากหน้านี้ → อ่านผลออกเสียง
       toast(`โจทย์เสร็จสมบูรณ์: "${trunc(d.job.goal, 50)}" ใช้เวลา ${fmtMs(d.job.durationMs)} ต้นทุน ${fmtUsd(d.job.costUsd)} — ดูที่แท็บผลงาน`, "ok", 8000);
       mark("tasks", "results", "kpis");
       break;
@@ -852,6 +853,117 @@ async function offerRules(text, { jobId = null, allowSubmit = false } = {}) {
   return "rules";
 }
 
+// ---------------------------------------------------------------------------
+// เสียง (docs/22-voice.md): 🎤 พูดสั่งงาน — ตัวแปลงในเครื่องผ่าน /api/stt (อุ่นโมเดลตอนเริ่มอัด) ถ้าไม่มี ใช้ Web Speech ของเบราว์เซอร์หลังผู้ใช้ยินยอม
+//   ข้อความที่ได้ใส่ในช่องให้ตรวจก่อนส่งเสมอ (ไม่ส่งเอง) · 🔊 อ่านผลออกเสียงด้วยเสียงไทยในเครื่องเท่านั้น (เสียงออนไลน์ต้องยินยอมก่อน)
+//   อ่านออกเสียงอัตโนมัติเฉพาะโจทย์ที่สั่งด้วยเสียงจากหน้านี้
+// ---------------------------------------------------------------------------
+const voiceState = { stt: null, rec: null, recognition: null, btn: null, timer: 0, fromVoice: new Set(), jobs: new Set(), speakingJob: null };
+const WebSpeech = window.SpeechRecognition || window.webkitSpeechRecognition;
+async function sttStatus() {
+  if (voiceState.stt) return voiceState.stt;
+  try { voiceState.stt = await fetch("/api/stt", { cache: "no-store" }).then((r) => r.json()); } catch { voiceState.stt = { available: false, reason: "ติดต่อเซิร์ฟเวอร์ไม่ได้" }; }
+  return voiceState.stt;
+}
+function setMicUi(btn, on) {
+  if (!btn) return;
+  btn.classList.toggle("recording", on);
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  btn.setAttribute("aria-label", on ? "หยุดฟัง" : "พูดสั่งงาน");
+}
+function insertVoiceText(target, text) {
+  const t = String(text || "").trim(); if (!t || !target) return;
+  target.value = `${target.value.trim() ? `${target.value.trim()} ` : ""}${t}`.slice(0, Number(target.maxLength) > 0 ? target.maxLength : 2000);
+  target.dispatchEvent(new Event("input", { bubbles: true }));
+  voiceState.fromVoice.add(target.id);
+  target.focus();
+  toast(`ได้ยินว่า: “${trunc(t, 80)}” — ตรวจแล้วกดส่ง`, "ok");
+}
+function stopMic() {
+  clearTimeout(voiceState.timer);
+  if (voiceState.rec?.state === "recording") voiceState.rec.stop();
+  if (voiceState.recognition) voiceState.recognition.stop();
+}
+async function startRecording(btn, target) {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { toast(`เปิดไมโครโฟนไม่ได้: ${e.message}`, "bad"); return; }
+  fetch("/api/stt/warm", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {}); // อุ่นโมเดลระหว่างพูด
+  const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"].find((m) => window.MediaRecorder.isTypeSupported?.(m)) || "";
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    voiceState.rec = null; clearTimeout(voiceState.timer); setMicUi(btn, false);
+    const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+    if (blob.size < 1000) { toast("ไม่ได้ยินเสียง — กดแล้วพูดใหม่", "warn"); return; }
+    btn.classList.add("loading");
+    try {
+      const r = await api("/api/stt", { data: await fileToBase64(blob) });
+      if (r.text) insertVoiceText(target, r.text); else toast("ไม่ได้ยินข้อความ — ลองพูดใหม่ใกล้ไมค์ขึ้น", "warn");
+    } catch (e) { toast(e.message, "bad", 9000); }
+    finally { btn.classList.remove("loading"); }
+  };
+  rec.start();
+  voiceState.rec = rec; voiceState.btn = btn;
+  setMicUi(btn, true);
+  toast("กำลังฟัง… พูดโจทย์แล้วกดไมค์อีกครั้งเพื่อหยุด (สูงสุด 60 วินาที)", "", 4000);
+  voiceState.timer = setTimeout(stopMic, 60_000);
+}
+function startWebSpeech(btn, target) {
+  const r = new WebSpeech();
+  r.lang = "th-TH"; r.interimResults = false; r.continuous = true;
+  r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) insertVoiceText(target, e.results[i][0].transcript); };
+  r.onerror = (e) => { if (e.error !== "no-speech" && e.error !== "aborted") toast(`ตัวแปลงเสียงของเบราว์เซอร์: ${e.error}`, "warn"); };
+  r.onend = () => { voiceState.recognition = null; clearTimeout(voiceState.timer); setMicUi(btn, false); };
+  r.start();
+  voiceState.recognition = r; voiceState.btn = btn;
+  setMicUi(btn, true);
+  voiceState.timer = setTimeout(stopMic, 60_000);
+}
+async function toggleMic(btn) {
+  if (voiceState.rec || voiceState.recognition) return stopMic();
+  const target = $(btn.dataset.micTarget);
+  const st = await sttStatus();
+  if (st.available && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) return startRecording(btn, target);
+  if (WebSpeech) {
+    if (!store.get("grock.webSpeechOk", false)) {
+      const c = await confirmDialog({ title: "ใช้ตัวแปลงเสียงของเบราว์เซอร์?", body: `<p>${esc(st.reason || "เครื่องนี้ยังไม่มีตัวแปลงเสียงในเครื่อง")}</p><p>ใช้ตัวแปลงของเบราว์เซอร์แทนได้ แต่<b>เสียงจะถูกส่งไปประมวลผลที่บริการออนไลน์ของผู้ผลิตเบราว์เซอร์</b> (เช่น Google)</p>`, buttons: [{ id: "cancel", label: "ไม่ใช้" }, { id: "ok", label: "ใช้ตัวแปลงของเบราว์เซอร์", kind: "primary" }] });
+      if (c !== "ok") return;
+      store.set("grock.webSpeechOk", true);
+    }
+    return startWebSpeech(btn, target);
+  }
+  toast(st.reason || "เบราว์เซอร์นี้อัดเสียงไม่ได้", "warn", 9000);
+}
+/** Markdown → ข้อความอ่านออกเสียง (ตัดโค้ด ลิงก์ ภาพ สัญลักษณ์) */
+const stripMd = (md) => String(md || "").replace(/```[\s\S]*?```/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "").replace(/https?:\/\/\S+/g, "").replace(/[*_`~|#>]/g, "").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
+const speechText = (j) => { const t = stripMd(j.result); return t.length > 1500 ? `${t.slice(0, 1500)} … อ่านต่อได้ในแท็บผลงาน` : t; };
+const thaiVoices = () => ("speechSynthesis" in window ? speechSynthesis.getVoices().filter((v) => /^th/i.test(v.lang)) : []);
+const pickVoice = (allowCloud) => thaiVoices().find((v) => v.localService) || (allowCloud ? thaiVoices()[0] : null) || null;
+async function speakJob(jobId, { auto = false } = {}) {
+  if (!("speechSynthesis" in window)) { if (!auto) toast("เบราว์เซอร์นี้อ่านออกเสียงไม่ได้", "warn"); return; }
+  if (voiceState.speakingJob === jobId) { speechSynthesis.cancel(); voiceState.speakingJob = null; mark("results"); return; }
+  const j = S.jobs.get(jobId); if (!j?.result) return;
+  let voice = pickVoice(store.get("grock.cloudTtsOk", false) === true);
+  if (!voice) {
+    if (auto) { toast("โจทย์ที่สั่งด้วยเสียงเสร็จแล้ว — ยังไม่มีเสียงภาษาไทยในเครื่องจึงไม่ได้อ่านออกเสียง (ดูผลที่แท็บผลงาน)", "warn", 9000); return; }
+    const cloud = thaiVoices().length > 0;
+    const c = await confirmDialog({ title: "ยังไม่มีเสียงภาษาไทยในเครื่อง", body: `<p>ติดตั้งเสียงไทยใน Windows: Settings → Time &amp; language → Speech → Add voices → ไทย แล้วเปิดหน้านี้ใหม่ (เสียงในเครื่อง ไม่ส่งข้อความออก)</p>${cloud ? "<p>หรือใช้เสียงออนไลน์ของเบราว์เซอร์ — <b>ข้อความผลงานจะถูกส่งไปสังเคราะห์เสียงที่บริการออนไลน์</b></p>" : ""}`, buttons: [{ id: "cancel", label: "ปิด" }, ...(cloud ? [{ id: "cloud", label: "ใช้เสียงออนไลน์", kind: "primary" }] : [])] });
+    if (c !== "cloud") return;
+    store.set("grock.cloudTtsOk", true);
+    voice = pickVoice(true); if (!voice) return;
+  }
+  speechSynthesis.cancel();
+  const parts = speechText(j).match(/[^\n.!?]{1,220}[\n.!?]?/g) || [];
+  if (!parts.length) return;
+  // ท่อนสั้น: เบราว์เซอร์บางตัวตัดเสียงที่ยาวเกิน ~15 วินาที
+  parts.forEach((p, i) => { const u = new SpeechSynthesisUtterance(p); u.voice = voice; u.lang = voice.lang; if (i === parts.length - 1) u.onend = u.onerror = () => { if (voiceState.speakingJob === jobId) { voiceState.speakingJob = null; mark("results"); } }; speechSynthesis.speak(u); });
+  voiceState.speakingJob = jobId; mark("results");
+}
+if ("speechSynthesis" in window) speechSynthesis.getVoices(); // ให้เบราว์เซอร์เริ่มโหลดรายชื่อเสียงตั้งแต่เปิดหน้า
+$("#goalInput").addEventListener("input", (e) => { if (!e.target.value.trim()) voiceState.fromVoice.delete("goalInput"); });
+
 // แผนยาว: พิมพ์ (หรือพูด) แผนแบบไม่เรียบเรียง → กัปตันแตกเป็นการ์ดแผนให้แก้ก่อนเริ่ม (reviewPlan เสมอ)
 function openLongPlan() {
   const dlg = $("#longplan");
@@ -859,7 +971,7 @@ function openLongPlan() {
     dlg.innerHTML = `<div class="modal"><div class="m-head"><h2 id="longPlanTitle">พิมพ์แผนยาว</h2><button type="button" class="btn ghost icon-only close" data-longplan-close aria-label="ปิด">${icon("x")}</button></div>
       <form class="m-body longplan-body" id="longPlanForm"><label for="longPlanText">เล่าแผนแบบไม่ต้องเรียบเรียง — กัปตันจะแตกเป็นงาน ผู้รับผิดชอบ และลำดับ ให้คุณแก้ในการ์ดแผนก่อนเริ่ม</label>
         <textarea id="longPlanText" class="input" rows="9" maxlength="2000" placeholder="เช่น อาทิตย์หน้าจะเปิดตัวเมนูใหม่ อยากได้ข้อมูลคู่แข่งแถวสีลม ทำโพสต์เปิดตัว 3 แบบ คำนวณต้นทุนต่อจาน แล้วทุกเช้าวันจันทร์สรุปยอดขายสัปดาห์ก่อนให้ด้วย"></textarea>
-        <div class="r-sub" id="longPlanCount">0/2000</div></form>
+        <div class="longplan-tools"><button type="button" class="btn small mic-btn" data-mic-target="#longPlanText" aria-pressed="false" aria-label="พูดสั่งงาน" title="พูดแผน — กดแล้วพูด กดอีกครั้งเพื่อหยุด">${icon("microphone", "sm")} พูดแผน</button><span class="r-sub" id="longPlanCount">0/2000</span></div></form>
       <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn" data-longplan-close>ยกเลิก</button><button type="submit" form="longPlanForm" class="btn primary">${icon("clipboard-list", "sm")} ให้กัปตันแตกเป็นการ์ดแผน</button></div></div>`;
     $("#longPlanText").addEventListener("input", (e) => { $("#longPlanCount").textContent = `${e.target.value.length}/2000`; });
     $("#longPlanForm").addEventListener("submit", async (e) => {
@@ -868,7 +980,10 @@ function openLongPlan() {
       if (!goal) { toast("พิมพ์แผนก่อน", "warn"); $("#longPlanText").focus(); return; }
       const btn = $("#longplan .btn.primary"); btn.classList.add("loading");
       try {
-        const r = await api("/api/jobs", { goal, project: selectedProject(), reviewPlan: true });
+        const byVoice = voiceState.fromVoice.has("longPlanText");
+        const r = await api("/api/jobs", { goal, project: selectedProject(), reviewPlan: true, ...(byVoice ? { voice: true } : {}) });
+        if (byVoice) voiceState.jobs.add(r.job.id);
+        voiceState.fromVoice.delete("longPlanText");
         $("#longPlanText").value = ""; $("#longPlanCount").textContent = "0/2000";
         dlg.close(); selectTab("tasks");
         toast("ส่งแผนให้กัปตันแล้ว — การ์ดแผนจะขึ้นที่แถวโจทย์ให้คุณตรวจก่อนเริ่ม", "ok");
@@ -911,6 +1026,7 @@ function taskRow(t) {
 function originChips(j) {
   const parts = [];
   if (j.routine) parts.push(`<a class="chip src" href="/routines" title="สั่งโดยงานประจำตามเวลา (หน้า /routines)">${icon("clock", "sm")} งานประจำ: ${esc(j.routine.name)}</a>`);
+  if (j.voice) parts.push(`<span class="chip src" title="สั่งด้วยเสียง (แดชบอร์ด หรือ voice note ใน Telegram)">${icon("microphone", "sm")} สั่งด้วยเสียง</span>`);
   if (j.watch) parts.push(`<a class="chip watch" href="/routines#triggers" title="ปลุกโดยทริกเกอร์ (${esc(j.watch.via === "webhook" ? "webhook" : j.watch.via === "test" ? "ปุ่มทดสอบ" : "ไฟล์ใหม่")}) — โหมดเฝ้าดู: อ่าน/ตรวจได้ เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตทุกครั้ง">${icon("eye", "sm")} เฝ้าดู: ${esc(j.watch.name)}</a>`);
   if (j.source && j.source !== "local" && j.source !== "routine" && j.source !== "trigger") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
   if (j.requestedBy && !j.routine && !j.watch) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
@@ -1064,7 +1180,7 @@ function renderResults() {
     ? jobs.map((j) => { const open = S.expandedResults.has(j.id); return `<div class="result">
         <button type="button" class="head" data-result="${j.id}" aria-expanded="${open ? "true" : "false"}" aria-controls="result-${j.id}">${icon("chevron-down", "chev")}<span class="goal">${esc(j.goal)}</span><span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status])}</span></button>
         <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย${j.project ? ` <span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""} ${originChips(j)}</div>
-        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-factcheck="${j.id}"${j.factCheck?.status === "running" ? " disabled" : ""} title="ให้ QA ตรวจข้อความสำคัญกับเว็บที่อ้างและความรู้บริษัท แล้วติดป้าย ถูก / ไม่ถูก / ตรวจไม่ได้">${icon("zoom-check", "sm")} ${j.factCheck?.status === "done" ? "ตรวจข้อเท็จจริงอีกครั้ง" : "ตรวจข้อเท็จจริง"}</button>` : ""}</div>
+        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-speak="${j.id}" aria-pressed="${voiceState.speakingJob === j.id ? "true" : "false"}" title="อ่านสรุปผลงานออกเสียง (เสียงภาษาไทยในเครื่อง)">${icon(voiceState.speakingJob === j.id ? "stop" : "volume", "sm")} ${voiceState.speakingJob === j.id ? "หยุดอ่าน" : "อ่านออกเสียง"}</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-factcheck="${j.id}"${j.factCheck?.status === "running" ? " disabled" : ""} title="ให้ QA ตรวจข้อความสำคัญกับเว็บที่อ้างและความรู้บริษัท แล้วติดป้าย ถูก / ไม่ถูก / ตรวจไม่ได้">${icon("zoom-check", "sm")} ${j.factCheck?.status === "done" ? "ตรวจข้อเท็จจริงอีกครั้ง" : "ตรวจข้อเท็จจริง"}</button>` : ""}</div>
         ${factCheckSection(j)}
         ${onlineSection(j)}
         ${(j.deliverables || []).length ? `<div class="outdir">${icon("photo")} ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม)</span></div>${fileThumbs(j.deliverables)}` : ""}
@@ -1848,7 +1964,10 @@ $("#jobForm").addEventListener("submit", async (e) => {
   try {
     const attachments = attachState.files.length ? await uploadAttachments() : undefined;
     const reviewPlan = $("#reviewPlanChk").checked;
-    const r = await api("/api/jobs", { goal, project, ...(attachments ? { attachments } : {}), ...(reviewPlan ? { reviewPlan: true } : {}) });
+    const byVoice = voiceState.fromVoice.has("goalInput");
+    const r = await api("/api/jobs", { goal, project, ...(attachments ? { attachments } : {}), ...(reviewPlan ? { reviewPlan: true } : {}), ...(byVoice ? { voice: true } : {}) });
+    if (byVoice) voiceState.jobs.add(r.job.id); // เสร็จแล้วอ่านผลออกเสียง (เฉพาะหน้านี้)
+    voiceState.fromVoice.delete("goalInput");
     input.value = ""; attachState.files = []; renderAttachments();
     selectTab("tasks");
     toast(reviewPlan ? "ส่งโจทย์แล้ว — กัปตันจะร่างแผนแล้วรอคุณตรวจก่อนเริ่ม" : project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : `ส่งโจทย์ให้กัปตันแล้ว${attachments ? ` พร้อมไฟล์แนบ ${attachments.length} ไฟล์` : ""} — ดูความคืบหน้าในตารางงาน`, "ok");
@@ -1954,6 +2073,10 @@ document.addEventListener("click", async (e) => {
     if (r === "ok") act(api(`/api/tasks/${retry.dataset.retry}/retry`), () => toast("สั่งทำใหม่แล้ว", "ok"));
     return;
   }
+  const micBtn = el.closest("[data-mic-target]");
+  if (micBtn) return void toggleMic(micBtn); // พูดสั่งงาน (docs/22-voice.md)
+  const spk = el.closest("[data-speak]");
+  if (spk) return void speakJob(spk.dataset.speak); // อ่านผลออกเสียง / หยุดอ่าน
   const dgBtn = el.closest("[data-digest]");
   if (dgBtn) return void openDigest(dgBtn); // การ์ดตัดสินใจรวม (docs/20-decisions.md)
   const fcBtn = el.closest("[data-factcheck]");

@@ -78,6 +78,8 @@
     <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></symbol>
     <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z"/></symbol>
+    <symbol id="i-microphone" viewBox="0 0 24 24"><path d="M9 2m0 3a3 3 0 0 1 3 -3h0a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3h0a3 3 0 0 1 -3 -3z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M8 21l8 0"/><path d="M12 17l0 4"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M15 8a5 5 0 0 1 0 8"/><path d="M17.7 5a9 9 0 0 1 0 14"/><path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"/></symbol>
     <symbol id="i-zoom-check" viewBox="0 0 24 24"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/><path d="M7 10l2 2l4 -4"/></symbol>
   </svg>
@@ -119,6 +121,7 @@
         <input id="goalInput" type="text" maxlength="2000" placeholder="พิมพ์โจทย์ เช่น วางแผนนำ AI มาใช้ในฝ่ายบริการลูกค้าภายใน 90 วัน  (กด / เพื่อมาที่ช่องนี้)" />
         <label class="sr-only" for="projectSelect">โปรเจกต์</label>
         <select id="projectSelect" class="proj-select hidden" title="โปรเจกต์ที่จะให้ทีม AI ทำงานให้ (ลงทะเบียนด้วย tools/grock.mjs init)"><option value="">ไม่ระบุโปรเจกต์</option></select>
+        <button type="button" id="micBtn" class="btn ghost icon-only mic-btn" data-mic-target="#goalInput" aria-pressed="false" aria-label="พูดสั่งงาน" title="พูดสั่งงาน — กดแล้วพูด กดอีกครั้งเพื่อหยุด (แปลงเสียงในเครื่อง)"><svg class="i" aria-hidden="true"><use href="#i-microphone"/></svg></button>
         <label class="btn ghost icon-only attach-btn" for="attachInput" title="แนบไฟล์ให้ทีมดู: ภาพ (png jpg webp gif) PDF หรือข้อความ (txt md csv json) ≤ 10 MB ไม่เกิน 4 ไฟล์ — ลากไฟล์มาวางที่ช่องนี้ก็ได้"><svg class="i" aria-hidden="true"><use href="#i-paperclip"/></svg><span class="sr-only">แนบไฟล์</span></label>
         <input type="file" id="attachInput" class="sr-only" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,.md,.csv,.json" tabindex="-1" />
         <button type="button" id="longPlanBtn" class="btn ghost icon-only" aria-label="พิมพ์แผนยาว" title="พิมพ์แผนยาวแบบไม่ต้องเรียบเรียง แล้วให้กัปตันแตกเป็นการ์ดแผนให้แก้ก่อนเริ่ม"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg></button>

@@ -1,7 +1,7 @@
 // tokens.js — โทเคนสิทธิ์จำกัดสำหรับระบบภายนอก (เช่น Hermes Agent / บอท Telegram) + งบรายวันต่อโทเคน
 //   .env  API_TOKENS=ชื่อ:โทเคน:สิทธิ์[,ชื่อ2:โทเคน2:สิทธิ์2]   เช่น  hermes:Xk9...32ตัว:jobs
 //   ส่งเป็นหัว  Authorization: Bearer <โทเคน>  แทน Basic Auth — ตรวจสิทธิ์ตาม scope เสมอ แม้คำขอมาจาก localhost
-//   สิทธิ์ jobs  = POST /api/jobs, POST /api/uploads (ไฟล์แนบ), GET /api/jobs*, GET /api/state, GET /api/projects, GET /api/projects/:id/context, GET /api/agents, GET /api/health, GET /api/search (เฉพาะโจทย์/งาน/ไฟล์)
+//   สิทธิ์ jobs  = POST /api/jobs, POST /api/uploads (ไฟล์แนบ), POST /api/stt (แปลงเสียง), GET /api/jobs*, GET /api/state, GET /api/projects, GET /api/projects/:id/context, GET /api/agents, GET /api/health, GET /api/search (เฉพาะโจทย์/งาน/ไฟล์)
 //   สิทธิ์ admin = ทำได้ทุกอย่างเท่ากับรหัสผ่าน (AUTH_PASSWORD)
 //   งบรายวัน TOKEN_DAILY_USD (ค่าเริ่มต้น 5, 0 = ไม่จำกัด) — ยอดที่ใช้ไปต่อโทเคนต่อวันเก็บใน data/token-usage.json
 import fs from "node:fs";
@@ -58,7 +58,7 @@ export function scopeAllows(scope, method, pathname) {
   if (scope === "admin") return true;
   if (scope !== "jobs") return false;
   const p = String(pathname || "");
-  if (method === "POST") return p === "/api/jobs" || p === "/api/uploads"; // uploads = ไฟล์แนบก่อนสั่งโจทย์ (บอท Telegram)
+  if (method === "POST") return p === "/api/jobs" || p === "/api/uploads" || p === "/api/stt"; // uploads = ไฟล์แนบก่อนสั่งโจทย์ · stt = voice note → ข้อความ (บอท Telegram)
   if (method !== "GET") return false;
   return (
     p === "/api/jobs" || p.startsWith("/api/jobs/") ||

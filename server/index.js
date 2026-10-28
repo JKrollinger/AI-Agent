@@ -22,6 +22,7 @@ import * as kb from "./knowledge.js"; // ความรู้บริษัท
 import * as uploads from "./uploads.js"; // ไฟล์แนบตอนสั่งงาน (docs/18-uploads.md)
 import * as decisions from "./decisions.js"; // การ์ดตัดสินใจรวม (AI แนะนำ คนยืนยัน) — docs/20-decisions.md
 import { startFactCheck } from "./factcheck.js"; // ปุ่ม 🔎 ตรวจข้อเท็จจริงใต้ผลงาน — docs/20-decisions.md §3
+import * as stt from "./stt.js"; // พูดสั่งงาน: แปลงเสียงเป็นข้อความในเครื่อง (faster-whisper worker) — docs/22-voice.md
 import * as triggers from "./triggers.js"; // ทริกเกอร์ปลุก agent โหมดเฝ้าดู (โฟลเดอร์ inbox + webhook ที่เซ็นแล้ว) — docs/21-triggers.md
 import { suggestRules } from "./rule-suggest.js"; // คำติ → เสนอกฎ "ต้องขออนุญาต" — docs/21-triggers.md §5
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
@@ -343,7 +344,7 @@ async function handleApi(req, res, url, auth) {
       const b = dailyBudget(auth.name);
       if (!b.ok) throw new orch.HttpError(429, `โทเคน "${auth.name}" ใช้งบรายวันครบแล้ว (ใช้ไป $${b.used.toFixed(4)} จากงบ $${b.limit.toFixed(2)} ต่อวัน) — รอวันถัดไป หรือเพิ่ม TOKEN_DAILY_USD ใน .env แล้วรีสตาร์ต`);
     }
-    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, reviewPlan: body.reviewPlan === true, source: sourceOf(auth), sourceKind: auth.kind });
+    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, reviewPlan: body.reviewPlan === true, voice: body.voice === true, source: sourceOf(auth), sourceKind: auth.kind });
     return sendJson(res, 202, { job }); // 202 = รับแล้ว กัปตันกำลังวางแผน (ติดตามทาง SSE หรือ GET /api/jobs/:id) · reviewPlan = หยุดที่การ์ดแผนก่อนเริ่ม
   }
   if (m === "POST" && seg[1] === "jobs" && seg[2] && seg[3] === "factcheck" && !seg[4]) { // 🔎 ตรวจข้อเท็จจริงของผลงาน (เบื้องหลัง → job.updated) — ผู้ดูแลเท่านั้น
@@ -355,6 +356,15 @@ async function handleApi(req, res, url, auth) {
     const id = decodeURIComponent(seg[2]);
     if (seg[4] === "cancel" && !seg[5]) return sendJson(res, 200, { job: orch.cancelPlan(id, { reason: cleanText(body.reason, 300), by: sourceOf(auth) }) });
     if (!seg[4]) return sendJson(res, 202, orch.approvePlan(id, { tasks: Array.isArray(body.tasks) ? body.tasks : undefined, by: sourceOf(auth) }));
+  }
+  if (pathname === "/api/stt" || pathname === "/api/stt/warm") { // พูดสั่งงาน (docs/22-voice.md): GET สถานะ · POST /warm อุ่นโมเดล · POST { data: base64 } → { text } — เสียงไม่ออกนอกเครื่อง
+    if (m === "GET" && pathname === "/api/stt") return sendJson(res, 200, await stt.status());
+    if (m === "POST" && pathname === "/api/stt/warm") { await readBody(req); return sendJson(res, 202, await rethrowStatusAsync(() => stt.warm())); }
+    if (m === "POST" && pathname === "/api/stt") {
+      if (external && !jobRateOk()) throw new orch.HttpError(429, `แปลงเสียงจากภายนอกได้ไม่เกิน ${JOB_RATE_LIMIT} ครั้งต่อ 10 นาที`);
+      const body = await readBody(req, Math.ceil(stt.STT_MAX_BYTES * 1.37) + 8192);
+      return sendJson(res, 200, await rethrowStatusAsync(() => stt.transcribe(body)));
+    }
   }
   if (m === "POST" && pathname === "/api/uploads") { // ไฟล์แนบ: JSON { name, data: base64 } (คง Content-Type JSON ไว้กัน CSRF) → { upload: { id, name, mime, kind, bytes } }
     if (external && !jobRateOk()) throw new orch.HttpError(429, `อัปโหลดจากภายนอกได้ไม่เกิน ${JOB_RATE_LIMIT} ครั้งต่อ 10 นาที`);

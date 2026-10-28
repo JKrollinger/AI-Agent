@@ -98,9 +98,10 @@ function projectFor(jobId, role = "captain") {
  * @param {object|null} [opts.routine]    งานประจำที่สั่ง { id, name } (routines.js)
  * @param {object[]} [opts.attachments]   ไฟล์แนบที่ตรวจแล้ว [{ id, name, mime, kind, bytes }] (uploads.js resolveAttachments)
  * @param {boolean} [opts.reviewPlan]     กัปตันวางแผนแล้วหยุดรอผู้ใช้ตรวจ/แก้การ์ดแผนก่อนเริ่ม (plan_review — docs/19-plan-review.md)
+ * @param {boolean} [opts.voice]          สั่งด้วยเสียง (แดชบอร์ด 🎤 / voice note ใน Telegram) — แสดงชิปและแดชบอร์ดที่สั่งอ่านผลออกเสียง (docs/22-voice.md)
  * @param {object|null} [opts.watch]      โหมดเฝ้าดูจากทริกเกอร์ { triggerId, name, via } — เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตทุกครั้ง (docs/21-triggers.md)
  */
-export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false, watch = null } = {}) {
+export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false, watch = null, voice = false } = {}) {
   goal = String(goal || "").trim();
   if (!goal) throw new HttpError(400, "กรุณาระบุโจทย์งาน");
   if (goal.length > 2000) throw new HttpError(400, "โจทย์ยาวเกิน 2000 ตัวอักษร");
@@ -113,7 +114,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
     }
   }
 
-  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments, reviewPlan: reviewPlan === true, watch: watch || null });
+  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments, reviewPlan: reviewPlan === true, watch: watch || null, voice: voice === true });
   if (pack) {
     let out;
     try {

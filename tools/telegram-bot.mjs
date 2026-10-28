@@ -86,10 +86,21 @@ async function uploadFromTelegram({ id, size, name }) {
   const { upload } = await api("POST", "/api/uploads", { name, data: buf.toString("base64") });
   return upload.id;
 }
+/** voice note / ไฟล์เสียง → ข้อความ (POST /api/stt — แปลงในเครื่องของศูนย์ควบคุม docs/22-voice.md) */
+async function sttFromTelegram({ file_id, file_size }) {
+  if (file_size && file_size > UPLOAD_MAX) throw new Error(`คลิปเสียงใหญ่เกิน ${Math.round(UPLOAD_MAX / 1048576)} MB`);
+  const f = await tg("getFile", { file_id });
+  const res = await fetch(`https://api.telegram.org/file/bot${BOT}/${f.file_path}`);
+  if (!res.ok) throw new Error(`ดาวน์โหลดเสียงจาก Telegram ไม่ได้ (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const { text } = await api("POST", "/api/stt", { data: buf.toString("base64") });
+  return String(text || "").trim();
+}
 
 // ---------- คำสั่งในแชต ----------
 const HELP = `พิมพ์โจทย์ได้เลย ทีม AI จะรับไปทำแล้วรายงานกลับที่นี่
 ส่งภาพหรือไฟล์ (PDF, txt, md, csv, json ≤ 10 MB) พร้อมคำบรรยาย = โจทย์ที่แนบไฟล์นั้นให้ทีมดู
+ส่งข้อความเสียง (voice note) = พูดโจทย์ — แปลงเป็นข้อความในเครื่องของศูนย์ควบคุม
 คำสั่ง:
 /projects – รายชื่อโปรเจกต์
 /project <id> – ตั้งโปรเจกต์เริ่มต้นของแชตนี้ (/project - เพื่อยกเลิก)
@@ -102,11 +113,19 @@ async function onMessage(msg) {
   const chatId = msg.chat.id;
   const from = msg.from || {};
   if (!ALLOWED.has(String(from.id))) { console.warn(`ปฏิเสธผู้ใช้ ${from.id} (${from.username || from.first_name || "?"})`); return send(chatId, `ไม่ได้รับอนุญาต — เพิ่ม user id ${from.id} ใน TELEGRAM_ALLOWED_USERS`); }
-  const text = String(msg.text || msg.caption || "").trim();
+  let text = String(msg.text || msg.caption || "").trim();
+  const voice = msg.voice || (msg.audio && /^audio\//.test(msg.audio.mime_type || "") ? msg.audio : null); // voice note → โจทย์ (docs/22-voice.md)
   // ภาพ/เอกสารที่ส่งมาในแชต = ไฟล์แนบของโจทย์ (คำบรรยายภาพ = โจทย์) — docs/18-uploads.md
   const photo = Array.isArray(msg.photo) && msg.photo.length ? msg.photo[msg.photo.length - 1] : null; // ขนาดใหญ่สุด
   const fileRef = photo ? { id: photo.file_id, size: photo.file_size, name: `telegram-${msg.message_id}.jpg` } : msg.document ? { id: msg.document.file_id, size: msg.document.file_size, name: msg.document.file_name || `telegram-${msg.message_id}` } : null;
-  if (!text && !fileRef) return;
+  if (!text && !fileRef && !voice) return;
+  let byVoice = false;
+  if (voice && !text) {
+    try { text = await sttFromTelegram(voice); } catch (err) { return send(chatId, `🎤 แปลงเสียงไม่ได้: ${err.message}`); }
+    if (!text) return send(chatId, "🎤 ไม่ได้ยินข้อความในคลิปนี้ — ลองพูดใหม่ใกล้ไมค์ขึ้น");
+    byVoice = true;
+    await send(chatId, `🎤 ได้ยินว่า: “${text.slice(0, 500)}”`);
+  }
   const [cmd, ...rest] = text.split(/\s+/);
   const arg = rest.join(" ").trim();
   const who = from.username ? `telegram:@${from.username}` : `telegram:${from.id}`;
@@ -124,7 +143,7 @@ async function onMessage(msg) {
     const m = /^@([a-z0-9_-]{1,32})\s+([\s\S]+)$/i.exec(text);
     if (m) { project = m[1]; goal = m[2]; }
     const attachments = fileRef ? [await uploadFromTelegram(fileRef)] : [];
-    const body = { goal, requestedBy: who, ...(project ? { project } : {}), ...(attachments.length ? { attachments } : {}) };
+    const body = { goal, requestedBy: who, ...(project ? { project } : {}), ...(attachments.length ? { attachments } : {}), ...(byVoice ? { voice: true } : {}) };
     const { job } = await api("POST", "/api/jobs", body);
     st.jobs[job.id] = { chatId, goal: job.goal.slice(0, 120), createdAt: Date.now(), reported: false }; save();
     return send(chatId, `📥 รับโจทย์แล้ว (${job.id})${project ? ` → โปรเจกต์ ${project}` : ""}${attachments.length ? ` · แนบ ${fileRef.name}` : ""}\nทีมกำลังทำงาน จะรายงานกลับเมื่อเสร็จ · ดูสถานะ: /status ${job.id}`);
