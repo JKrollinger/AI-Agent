@@ -90,23 +90,48 @@ export function isHttps(req) {
 export const setCookieHeader = (value, { maxAgeSec, secure }) => `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}; Max-Age=${maxAgeSec}`;
 export const clearCookieHeader = ({ secure }) => `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}; Max-Age=0`;
 
-/** IP ของผู้เรียก (ผ่าน Cloudflare/proxy ใช้หัวที่ proxy ใส่ให้) */
-export function clientIp(req) {
-  const cf = String(req.headers["cf-connecting-ip"] || "").trim();
-  if (cf) return cf;
-  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  if (xff) return xff;
-  return String(req.socket?.remoteAddress || "unknown");
+/** peer ที่อยู่ในเครื่อง/เครือข่ายภายใน (loopback, 10/8, 172.16/12, 192.168/16, link-local, IPv6 ULA) — proxy ที่เชื่อหัว forwarded ได้ */
+export function isPrivatePeer(addr) {
+  const a = String(addr || "").toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(a);
+  if (v4) { const [x, y] = [Number(v4[1]), Number(v4[2])]; return x === 127 || x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 169 && y === 254); }
+  return a === "::1" || /^f[cd][0-9a-f]{0,2}:/.test(a) || /^fe[89ab][0-9a-f]?:/.test(a);
 }
 
-/** จำกัดการเดาโทเคน/รหัสผ่านต่อ IP: หลังล้มเหลวครบ max ครั้งใน window → บล็อกจนกว่า window จะหมด */
+/**
+ * IP ของผู้เรียก: เชื่อหัว CF-Connecting-IP / X-Forwarded-For เฉพาะเมื่อ socket มาจาก proxy ในเครื่อง/เครือข่ายภายใน
+ *   (cloudflared ที่ 127.0.0.1, proxy ใน Docker/LAN) — คนที่ต่อตรงจากอินเทอร์เน็ตปลอมหัวเพื่อหนีตัวจำกัดการเดาไม่ได้
+ *   TRUST_PROXY=always (เชื่อเสมอ) | never (ใช้ IP ของ socket เสมอ) | auto (ค่าเริ่มต้น)
+ */
+export function clientIp(req, { trust = process.env.TRUST_PROXY || "auto" } = {}) {
+  const peer = String(req.socket?.remoteAddress || "unknown");
+  const mode = String(trust).toLowerCase();
+  if (mode === "always" || (mode !== "never" && isPrivatePeer(peer))) {
+    const cf = String(req.headers["cf-connecting-ip"] || "").trim().slice(0, 64);
+    if (cf) return cf;
+    const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim().slice(0, 64);
+    if (xff) return xff;
+  }
+  return peer;
+}
+
+/** คำขอจากเบราว์เซอร์มาจากหน้าเว็บของเราเอง: ไม่มีหัว Origin (curl/สคริปต์) หรือ Origin ตรงกับ Host — กันเว็บอื่นยิง /login ให้ IP เราถูกพัก */
+export function originMatchesHost(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host.toLowerCase() === String(req.headers.host || "").toLowerCase(); } catch { return false; } // "null" (หน้า sandbox/file:) ก็ไม่ผ่าน
+}
+
+/**
+ * จำกัดการเดาโทเคน/รหัสผ่านต่อ IP: หลังล้มเหลวครบ max ครั้งใน window → บล็อกจนกว่า window จะหมด
+ *   เก็บได้สูงสุด maxKeys IP (เกิน → ทิ้ง IP ที่ล้มเหลวล่าสุดเก่าที่สุดทีละตัว O(1)) และไม่เกิน max เวลาต่อ IP — หน่วยความจำ/CPU ก่อนล็อกอินมีเพดาน
+ */
 export class LoginLimiter {
-  constructor({ max = 5, windowMs = 15 * 60_000, now = Date.now } = {}) { this.max = max; this.windowMs = windowMs; this.now = now; this.fails = new Map(); }
+  constructor({ max = 5, windowMs = 15 * 60_000, now = Date.now, maxKeys = 10_000 } = {}) { this.max = max; this.windowMs = windowMs; this.now = now; this.maxKeys = maxKeys; this.fails = new Map(); }
   _prune(ip) {
     const t = this.now();
     const list = (this.fails.get(ip) || []).filter((x) => t - x < this.windowMs);
     if (list.length) this.fails.set(ip, list); else this.fails.delete(ip);
-    if (this.fails.size > 10_000) { for (const [k, v] of this.fails) { if (v.every((x) => t - x >= this.windowMs)) this.fails.delete(k); } } // กันโตไม่จำกัด
     return list;
   }
   /** → { ok, remaining, retryAfterSec } */
@@ -115,7 +140,14 @@ export class LoginLimiter {
     if (list.length < this.max) return { ok: true, remaining: this.max - list.length, retryAfterSec: 0 };
     return { ok: false, remaining: 0, retryAfterSec: Math.max(1, Math.ceil((this.windowMs - (this.now() - list[0])) / 1000)) };
   }
-  fail(ip) { const list = this._prune(ip); list.push(this.now()); this.fails.set(ip, list); return this.check(ip); }
+  fail(ip) {
+    const list = this._prune(ip);
+    list.push(this.now());
+    if (list.length > this.max) list.splice(0, list.length - this.max);
+    this.fails.delete(ip); this.fails.set(ip, list); // ย้ายไปท้าย = ล้มเหลวล่าสุด
+    while (this.fails.size > this.maxKeys) this.fails.delete(this.fails.keys().next().value);
+    return this.check(ip);
+  }
   reset(ip) { this.fails.delete(ip); }
 }
 

@@ -129,6 +129,21 @@ export function resolveJobFile(job, rel) {
   return { abs: r.abs, rel: r.rel, contentType: contentTypeOf(r.abs), size: st.size };
 }
 
+/** ชนิดที่เบราว์เซอร์รันสคริปต์ได้เมื่อเปิดไฟล์ตรง ๆ (HTML/SVG/XML) */
+export const isActiveContent = (contentType) => /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|application\/xml|text\/xml)\b/i.test(String(contentType || ""));
+/** CSP ของไฟล์ชนิด active: รันในกล่อง sandbox (origin ทึบ) — สคริปต์ในไฟล์ผลงานยังทำงานได้ แต่เข้าถึงคุกกี้/API ของแดชบอร์ดไม่ได้ */
+export const ACTIVE_FILE_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals";
+
+/** หัว HTTP สำหรับเสิร์ฟไฟล์ผลงาน (f จาก resolveJobFile) · download = บังคับดาวน์โหลด · extra = หัวความปลอดภัยร่วม */
+export function jobFileHeaders(f, { download = false, extra = {} } = {}) {
+  const base = path.basename(f.abs);
+  return {
+    "Content-Type": f.contentType, "Content-Length": String(f.size), "Cache-Control": "private, max-age=300", ...extra,
+    ...(isActiveContent(f.contentType) ? { "Content-Security-Policy": ACTIVE_FILE_CSP } : {}),
+    "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${base.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(base)}`,
+  };
+}
+
 /** รายการไฟล์ของโจทย์จาก manifest บนดิสก์ (ใช้เมื่อ job.deliverables ในหน่วยความจำว่าง เช่น หลังรีสตาร์ต) → [{ ...entry, url }] */
 export function listDeliverables(job) {
   const out = jobOutDir(job);

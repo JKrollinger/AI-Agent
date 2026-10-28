@@ -61,10 +61,12 @@
       if (el.images.dataset.key !== key) {
         el.images.dataset.key = key; el.images.replaceChildren();
         for (const f of files) {
-          const fig = document.createElement("figure"); const a = document.createElement("a"); a.href = f.url; a.target = "_blank"; a.rel = "noopener"; a.title = f.prompt || f.path;
-          const img = document.createElement("img"); img.src = f.url; img.alt = f.name || f.path; img.loading = "lazy"; a.append(img);
+          const url = window.Office3DSafe?.jobFileUrl(f.url); // only this server's job files — never javascript:/other-site links from an event stream
+          if (!url) continue;
+          const fig = document.createElement("figure"); const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.title = f.prompt || f.path;
+          const img = document.createElement("img"); img.src = url; img.alt = f.name || f.path; img.loading = "lazy"; a.append(img);
           const cap = document.createElement("figcaption"); cap.textContent = `${f.name || f.path}${f.width && f.height ? ` · ${f.width}×${f.height}` : ""}`;
-          const dl = document.createElement("a"); dl.href = `${f.url}?download=1`; dl.textContent = " ⬇"; dl.title = "ดาวน์โหลด"; dl.setAttribute("download", ""); cap.append(dl);
+          const dl = document.createElement("a"); dl.href = `${url}?download=1`; dl.textContent = " ⬇"; dl.title = "ดาวน์โหลด"; dl.setAttribute("download", ""); cap.append(dl);
           fig.append(a, cap); el.images.append(fig);
         }
       }

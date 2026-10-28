@@ -338,7 +338,9 @@
   if (qs.get("demo") === "1" || typeof EventSource === "undefined") { O.setMode("demo"); return; }
 
   let opened = false;
-  const es = new EventSource(qs.get("events") || CFG.eventsUrl || "/api/events");
+  const SAFE = window.Office3DSafe || { eventsPath: () => null };
+  if (qs.get("events") && !SAFE.eventsPath(qs.get("events"))) console.warn("office3d: ignored ?events= (only a path on this site is allowed)");
+  const es = new EventSource(SAFE.eventsPath(qs.get("events")) || CFG.eventsUrl || "/api/events");
   const fallback = setTimeout(() => { if (!opened) { es.close(); O.setMode("demo"); O.setConnection("demo", "ไม่พบเซิร์ฟเวอร์ · โหมดสาธิต"); } }, 4000);
   es.onopen = () => { opened = true; store.connected = true; clearTimeout(fallback); O.setMode("live"); };
   es.onerror = () => { store.connected = false; if (opened) O.setConnection("reconnecting", "หลุดการเชื่อมต่อ กำลังต่อใหม่…"); };

@@ -94,8 +94,9 @@ DASHBOARD_PASSWORD=<รหัสผ่านที่ตั้งเอง>  # �
 DASHBOARD_TOKEN=<โทเคนที่สร้าง>  # ไม่บังคับเมื่อมีรหัสผ่าน — จำเป็นเฉพาะ CLI/สคริปต์ที่ส่ง Bearer; ≥ 16 ตัวอักษร ไม่มีช่องว่าง
 ALLOWED_HOSTS=ai.example.com    # โดเมนของ tunnel/proxy (ขึ้นต้นด้วย . = ทุกโดเมนย่อย)
 SESSION_DAYS=7                  # อายุคุกกี้
-LOGIN_MAX_FAILS=5               # เดาผิดเกินนี้ต่อ IP ใน LOGIN_WINDOW_MIN นาที → 429 ทุกคำขอจาก IP นั้นจนพ้นช่วง
+LOGIN_MAX_FAILS=5               # เดาผิดเกินนี้ต่อ IP ใน LOGIN_WINDOW_MIN นาที → 429 จนพ้นช่วง (รหัสผ่าน/DASHBOARD_TOKEN/Basic ถูกพักแม้ถูกต้อง; โทเคน API_TOKENS และคุกกี้ที่ล็อกอินไว้แล้วยังใช้ได้)
 LOGIN_WINDOW_MIN=15
+TRUST_PROXY=auto                # เชื่อหัว CF-Connecting-IP/X-Forwarded-For เฉพาะจาก proxy ในเครื่อง/เครือข่ายภายใน (always | never)
 ```
 
 | สิ่งที่ได้ | รายละเอียด |

@@ -1,8 +1,8 @@
 // app.js — Dashboard client: รับเหตุการณ์ผ่าน SSE → อัปเดตสถานะ → วาดแผงควบคุม (โทนสว่างแบบ Tabler, DESIGN.md)
 // สัญญากับเซิร์ฟเวอร์ไม่เปลี่ยน: api() เรียก REST เดิม, handle() รับ event เดิม, office3d คุยด้วย postMessage เดิม
+import { esc, mdToHtml } from "./markdown.js"; // render markdown ของผลงาน (รูปภายนอกไม่โหลดเอง)
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const trunc = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + "…" : s || "");
 const fmtMs = (ms) => {
   if (!ms || ms < 1000) return `${Math.round(ms || 0)} ms`;
@@ -648,44 +648,9 @@ function renderLog() {
 }
 
 // ---------------------------------------------------------------------------
-// ผลงาน: render markdown เบื้องต้น + ดาวน์โหลด .md (ไฟล์ภาพของโจทย์อ้างด้วย files/… → /api/jobs/:id/files/…)
+// ผลงาน: render markdown (markdown.js) + ดาวน์โหลด .md (ไฟล์ภาพของโจทย์อ้างด้วย files/… → /api/jobs/:id/files/…)
 // ---------------------------------------------------------------------------
-const safeUrl = (u, jobId) => {
-  const s = String(u || "").trim();
-  if (/^https?:\/\//i.test(s)) return s;
-  if (/^files\/[\w./-]+$/.test(s) && jobId) return `/api/jobs/${encodeURIComponent(jobId)}/files/${s.replace(/^files\//, "files/")}`;
-  return null;
-};
-function mdInline(s, jobId) { // s ถูก escape แล้ว
-  return s
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => { const u = safeUrl(src, jobId); return u ? `<img src="${esc(u)}" alt="${alt}" loading="lazy">` : m; })
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, href) => { const u = safeUrl(href, jobId); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${text}</a>` : m; })
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
-}
-function mdToHtml(text, jobId) {
-  const lines = esc(text || "").split("\n");
-  const out = [];
-  let i = 0, para = [], list = null;
-  const flushPara = () => { if (para.length) { out.push(`<p>${para.join("<br>")}</p>`); para = []; } };
-  const flushList = () => { if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${x}</li>`).join("")}</${list.tag}>`); list = null; } };
-  while (i < lines.length) {
-    const line = lines[i];
-    if (/^```/.test(line)) { flushPara(); flushList(); const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre><code>${buf.join("\n")}</code></pre>`); continue; }
-    if (/^\|/.test(line)) { flushPara(); flushList(); const rows = []; while (i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]); const cells = (r) => r.replace(/^\||\|$/g, "").split("|").map((c) => mdInline(c.trim(), jobId)); const body = rows.filter((r) => !/^\|\s*:?-{2,}/.test(r)); out.push(`<table>${body.map((r, k) => `<tr>${cells(r).map((c) => (k === 0 ? `<th>${c}</th>` : `<td>${c}</td>`)).join("")}</tr>`).join("")}</table>`); continue; }
-    const h = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (h) { flushPara(); flushList(); const lv = Math.min(5, h[1].length + 2); out.push(`<h${lv}>${mdInline(h[2], jobId)}</h${lv}>`); i++; continue; }
-    if (/^(-{3,}|\*{3,})\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); i++; continue; }
-    const li = /^\s*([-*•]|\d+[.)])\s+(.*)$/.exec(line);
-    if (li) { flushPara(); const tag = /\d/.test(li[1]) ? "ol" : "ul"; if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; } list.items.push(mdInline(li[2], jobId)); i++; continue; }
-    if (/^>\s?/.test(line)) { flushPara(); flushList(); out.push(`<blockquote>${mdInline(line.replace(/^>\s?/, ""), jobId)}</blockquote>`); i++; continue; }
-    if (!line.trim()) { flushPara(); flushList(); i++; continue; }
-    flushList(); para.push(mdInline(line, jobId)); i++;
-  }
-  flushPara(); flushList();
-  return out.join("");
-}
+// safeUrl / mdInline / mdToHtml อยู่ใน markdown.js
 function downloadText(name, text, type = "text/markdown") {
   const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
   const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();

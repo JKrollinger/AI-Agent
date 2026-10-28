@@ -17,11 +17,11 @@ import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
 import { parseTokens, lookupToken, scopeAllows, dailyBudget, attachTokenMeter, TOKEN_DAILY_USD } from "./tokens.js";
 import { attachWebhook, checkWebhookUrl, JOB_WEBHOOK_URL, WEBHOOK_SECRET, WEBHOOK_ALLOWED_HOSTS } from "./webhook.js";
-import { authConfig, cookieSecret, makeCookieValue, verifyCookieValue, parseCookies, isHttps, setCookieHeader, clearCookieHeader, clientIp, LoginLimiter, loginPageHtml, safeNext, COOKIE_NAME } from "./auth.js";
+import { authConfig, cookieSecret, makeCookieValue, verifyCookieValue, parseCookies, isHttps, setCookieHeader, clearCookieHeader, clientIp, originMatchesHost, LoginLimiter, loginPageHtml, safeNext, COOKIE_NAME } from "./auth.js";
 import { openStateDb, restoreState, attachStateDb, STATE_DB_FILE } from "./state-db.js";
 import { storageConfig, createStorage, attachStorage, putWithRetry, workspaceFiles, listFilesRecursive } from "./storage.js";
 import { attachGitGate, prepareBranch, pushBranch, gitSettingsOf, branchUrl, gitInfo } from "./gitpush.js";
-import { jobOutDir, resolveJobFile } from "./deliverables.js";
+import { jobOutDir, resolveJobFile, jobFileHeaders } from "./deliverables.js";
 import { imageConfig } from "./adapters/image.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,22 +67,26 @@ const sessionOk = (req) => Boolean(SESSION_SECRET) && verifyCookieValue(SESSION_
  *   HTTP Basic Auth เมื่อตั้ง AUTH_PASSWORD (ใช้กับทุก path: หน้าเว็บ, API, SSE, ไฟล์ 3 มิติ)
  *   ไม่ตั้งอะไรเลย (AUTH=none) = เปิดใช้ในเครื่อง
  *   เดาผิด (Bearer/Basic/ล็อกอิน) ถูกนับต่อ IP → ครบ LOGIN_MAX_FAILS ใน LOGIN_WINDOW_MIN นาที ตอบ 429
+ *   IP ที่ถูกพัก: โทเคนใน API_TOKENS และคุกกี้เซสชัน (สุ่มยาว/เซ็นแล้ว เดาไม่ได้) ยังใช้ได้ — ไม่งั้นเว็บอื่นที่ยิงรหัสผิดจะล็อก Hermes/CLI ที่ใช้ IP เดียวกัน
+ *   ส่วนรหัสผ่าน (Basic/ล็อกอิน) และ DASHBOARD_TOKEN ถูกพักทั้งหมดแม้ถูกต้อง (กันเดาแบบขนาน)
  */
 function authenticate(req) {
   const h = String(req.headers.authorization || "");
   const ip = clientIp(req);
   const limited = loginLimiter.check(ip);
-  if (!limited.ok) return { status: 429, bearer: true, error: `เดาโทเคน/รหัสผ่านผิดหลายครั้ง — ลองใหม่ใน ${limited.retryAfterSec} วินาที`, retryAfterSec: limited.retryAfterSec }; // IP ที่ถูกพักใช้อะไรไม่ได้จนพ้นช่วง (กันเดาแบบขนาน)
+  const blocked = limited.ok ? null : { status: 429, bearer: true, error: `เดาโทเคน/รหัสผ่านผิดหลายครั้ง — ลองใหม่ใน ${limited.retryAfterSec} วินาที`, retryAfterSec: limited.retryAfterSec };
   const fail = (res) => { loginLimiter.fail(ip); return res; };
   if (/^Bearer\s/i.test(h)) {
     const presented = h.slice(7).trim();
     const info = lookupToken(API_TOKENS, presented);
     if (info) return { kind: "token", name: info.name, scope: info.scope };
+    if (blocked) return blocked;
     if (AUTH.mode === "token" && AUTH.token && safeEq(presented, AUTH.token)) return { kind: "dashboard", name: "dashboard", scope: "admin" };
     return fail({ status: 401, bearer: true, error: API_TOKENS.size || AUTH.mode === "token" ? "โทเคนไม่ถูกต้อง" : "เซิร์ฟเวอร์ยังไม่ได้ตั้ง API_TOKENS ใน .env (รูปแบบ ชื่อ:โทเคน:สิทธิ์)" });
   }
   if (AUTH.mode === "none") return { kind: "local", name: "local", scope: "admin" };
   if (sessionOk(req)) return { kind: "session", name: "dashboard", scope: "admin" };
+  if (blocked) return blocked;
   if (h.startsWith("Basic ")) { if (basicOk(h)) return { kind: "basic", name: AUTH_USER, scope: "admin" }; return fail({ status: 401, bearer: AUTH.mode === "token", error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }); }
   if (AUTH.mode === "token") return { status: 401, bearer: true, login: true, error: "ต้องล็อกอินก่อน — เปิด /login แล้วใส่รหัสผ่าน (DASHBOARD_PASSWORD) หรือโทเคน (DASHBOARD_TOKEN) หรือส่ง Authorization: Bearer <DASHBOARD_TOKEN>" };
   return { status: 401, bearer: false, error: "ต้องใส่ชื่อผู้ใช้และรหัสผ่าน (ตั้งใน .env: AUTH_USER / AUTH_PASSWORD) หรือส่ง Authorization: Bearer <โทเคนใน API_TOKENS>" };
@@ -111,9 +115,12 @@ async function handleLogin(req, res, url) {
     return html(200, { next: safeNext(url.searchParams.get("next")) });
   }
   if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
+  const ct = String(req.headers["content-type"] || "").toLowerCase();
+  if (!originMatchesHost(req)) { // ฟอร์มจากเว็บอื่น (login CSRF) — ไม่นับเป็นการเดาผิด จึงทำให้ IP เราถูกพักไม่ได้
+    return ct.startsWith("application/json") ? sendJson(res, 403, { error: "ล็อกอินได้จากหน้าเว็บนี้เท่านั้น" }) : html(403, { error: "ล็อกอินได้จากหน้าเว็บนี้เท่านั้น", next: "/" });
+  }
   const ip = clientIp(req);
   const what = AUTH.loginPassword ? "รหัสผ่าน" : "โทเคน"; // คำที่ใช้ในข้อความ
-  const ct = String(req.headers["content-type"] || "").toLowerCase();
   const raw = await readRawBody(req);
   let token = "", next = "/", wantsJson = ct.startsWith("application/json");
   if (wantsJson) { try { const b = JSON.parse(raw || "{}"); token = String(b.password ?? b.token ?? ""); next = safeNext(b.next); } catch { return sendJson(res, 400, { error: "JSON ไม่ถูกต้อง" }); } }
@@ -351,13 +358,8 @@ async function handleApi(req, res, url, auth) {
     try { rel = seg.slice(4).map(decodeURIComponent).join("/"); } catch { throw new orch.HttpError(400, "พาธไฟล์ไม่ถูกต้อง"); }
     let f;
     try { f = resolveJobFile(job, rel); } catch (err) { throw new orch.HttpError(err.status || 400, err.message); }
-    const download = url.searchParams.get("download") === "1";
-    const base = path.basename(f.abs);
-    const headers = {
-      "Content-Type": f.contentType, "Content-Length": String(f.size), "Cache-Control": "private, max-age=300", ...SEC_HEADERS,
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${base.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(base)}`,
-    };
-    res.writeHead(200, headers);
+    // HTML/SVG/XML ได้ CSP sandbox: ไฟล์ที่ใครก็เขียนลงโฟลเดอร์งานได้ (MCP, coder) จะไม่ได้รันสคริปต์บน origin ของแดชบอร์ด
+    res.writeHead(200, jobFileHeaders(f, { download: url.searchParams.get("download") === "1", extra: SEC_HEADERS }));
     const stream = fs.createReadStream(f.abs);
     stream.on("error", () => { try { res.destroy(); } catch {} });
     stream.pipe(res);
@@ -654,8 +656,16 @@ function rejectPush(jobId, { reason = "", by = "dashboard" } = {}) {
   return job;
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => { // ด่านสุดท้าย: ข้อผิดพลาดที่หลุด try ต้องไม่กลายเป็น unhandled rejection ที่ปิดทั้งโปรเซส
+    console.error(err);
+    try { if (res.headersSent) res.destroy(); else sendJson(res, 500, { error: "เกิดข้อผิดพลาด" }); } catch {}
+  });
+});
+async function handleRequest(req, res) {
+  let url;
+  try { url = new URL(req.url, "http://localhost"); } // ฐานคงที่ (ไม่ใช้หัว Host): Host หรือ request-target ผิดรูป เช่น //[x ต้องได้ 400 ไม่ใช่โปรเซสล่ม
+  catch { return sendJson(res, 400, { error: "URL ของคำขอไม่ถูกต้อง" }); }
   try {
     if (url.pathname === "/login") return await handleLogin(req, res, url); // หน้า login เปิดได้โดยไม่ต้องล็อกอิน (โหมด token)
     if (url.pathname === "/logout" && req.method === "POST") return handleLogout(req, res);
@@ -686,7 +696,7 @@ const server = http.createServer(async (req, res) => {
     if (status === 500) console.error(err);
     return sendJson(res, status, { error: err.message || "เกิดข้อผิดพลาด" });
   }
-});
+}
 
 // ตัวจัดคิวเดินทุก 500ms กันกรณีมีงานค้าง + ส่งตัวชี้วัดสดทุก 2 วินาที
 setInterval(() => orch.tick(), 500);
