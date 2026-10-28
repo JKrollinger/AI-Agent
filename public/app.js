@@ -22,7 +22,7 @@ const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const STATUS_TH = {
   queued: "รอคิว", assigned: "มอบหมายแล้ว", running: "กำลังทำ", done: "เสร็จ", failed: "ล้มเหลว", cancelled: "ยกเลิก",
-  planning: "วางแผน", synthesizing: "รวบรวมผล", idle: "ว่าง", working: "กำลังทำงาน", paused: "หยุดชั่วคราว",
+  planning: "วางแผน", plan_review: "รอตรวจแผน", synthesizing: "รวบรวมผล", idle: "ว่าง", working: "กำลังทำงาน", paused: "หยุดชั่วคราว",
 };
 const ROLE_FALLBACK = { label: "ทีม", color: "#8b97ad", emoji: "👤" };
 // ไอคอน/ป้ายของเครื่องมือ (server tools ของ Claude + client tool generate_image) — key ตรงกับ name ใน block server_tool_use
@@ -280,6 +280,11 @@ function handle(ev) {
     }
     case "job.created": case "job.planned": case "job.updated":
       upsertJob(d.job); mark("tasks", "results", "kpis", "screen");
+      // busy = หน้านี้กำลังอนุมัติ/ยกเลิกเอง (event มาก่อนคำตอบของ API) — ไม่ใช่ถูกทำจากที่อื่น
+      if (planEd.jobId === d.job.id && d.job.status !== "plan_review" && !planEd.busy) { planEd.jobId = null; if ($("#plan").open) { $("#plan").close(); toast("แผนนี้ถูกอนุมัติหรือยกเลิกจากที่อื่นแล้ว", "warn"); } }
+      break;
+    case "plan.review": // กัปตันร่างแผนเสร็จ รอตรวจ (docs/19-plan-review.md)
+      if (d.job) { upsertJob(d.job); mark("tasks", "kpis"); toast(`กัปตันร่างแผน ${d.job.draftPlan?.tasks?.length || 0} งานแล้ว — กด “ตรวจและแก้แผน” ที่แถวโจทย์ก่อนเริ่ม`, "warn", 9000); notifyInbox({ id: `plan:${d.job.id}`, kind: "plan", jobId: d.job.id, question: d.job.goal }); }
       break;
     case "job.completed":
       upsertJob(d.job); mark("screen"); S.expandedResults.add(d.job.id);
@@ -432,12 +437,13 @@ function renderKpis() {
   const patches = pendingPatches(), pushes = pendingPushes(), failedJobs = [...S.jobs.values()].filter((j) => j.status === "failed").length;
   const asks = [...S.requests.values()];
   const approvalsN = asks.filter((r) => r.kind === "approval").length, questionsN = asks.length - approvalsN;
-  const waiting = patches + pushes + asks.length;
+  const plans = pendingPlans().length;
+  const waiting = patches + pushes + asks.length + plans;
   const cost = todayCost();
   sampleCost(cost);
   const spanMin = S.spark.length > 1 ? Math.round((S.spark[S.spark.length - 1].t - S.spark[0].t) / 60_000) : 0;
   const freeWorkers = (t.workersTotal ?? 0) - (t.workersBusy ?? 0);
-  const waitParts = [approvalsN ? `ขออนุญาต ${approvalsN}` : "", questionsN ? `คำถาม ${questionsN}` : "", patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
+  const waitParts = [approvalsN ? `ขออนุญาต ${approvalsN}` : "", questionsN ? `คำถาม ${questionsN}` : "", plans ? `แผน ${plans}` : "", patches ? `patch ${patches}` : "", pushes ? `push ${pushes}` : ""].filter(Boolean);
   setHtml($("#kpis"), `
     <button type="button" class="card kpi${waiting || failedJobs ? " attention" : " zero"}" data-kpi="approvals" title="ไปยังรายการที่รอคุณตัดสินใจ">
       <div class="l">รอการอนุมัติของคุณ</div>
@@ -568,12 +574,13 @@ function notifyInbox(r) {
   notifyState.held.push(r);
   clearTimeout(notifyState.timer);
   notifyState.timer = setTimeout(() => {
-    const held = notifyState.held.filter((x) => S.requests.has(x.id)); notifyState.held = [];
+    const held = notifyState.held.filter((x) => (x.kind === "plan" ? S.jobs.get(x.jobId)?.status === "plan_review" : S.requests.has(x.id))); notifyState.held = [];
     if (!held.length || !document.hidden) return;
-    const n = new Notification(held.length > 1 ? `${held.length} เรื่องรอคุณ` : held[0].kind === "approval" ? "ขออนุญาตใช้เครื่องมือ" : "AI ถามคุณ", {
-      body: held.map((x) => `${x.agentName || ""}: ${x.kind === "approval" ? x.toolLabel || x.tool : x.question}`).join("\n").slice(0, 300), tag: "grock-inbox",
+    const n = new Notification(held.length > 1 ? `${held.length} เรื่องรอคุณ` : held[0].kind === "approval" ? "ขออนุญาตใช้เครื่องมือ" : held[0].kind === "plan" ? "แผนรอคุณตรวจ" : "AI ถามคุณ", {
+      body: held.map((x) => (x.kind === "plan" ? `กัปตัน: แผน “${x.question}”` : `${x.agentName || ""}: ${x.kind === "approval" ? x.toolLabel || x.tool : x.question}`)).join("\n").slice(0, 300), tag: "grock-inbox",
     });
-    n.onclick = () => { window.focus(); location.hash = "#inbox"; applyHash(); n.close(); };
+    const hash = held.length === 1 && held[0].kind === "plan" ? `#plan-${held[0].jobId}` : "#inbox";
+    n.onclick = () => { window.focus(); location.hash = hash; applyHash(); n.close(); };
   }, notifyState.held.length > 1 ? 4000 : 12_000);
 }
 function renderNotifyBtn() {
@@ -582,11 +589,177 @@ function renderNotifyBtn() {
   b.classList.toggle("hidden", !ok || Notification.permission !== "default");
 }
 
+// ---------------------------------------------------------------------------
+// การ์ดแผน (docs/19-plan-review.md): โจทย์ที่ติ๊ก "ตรวจแผนก่อนเริ่ม" หยุดที่ plan_review → แก้ในกล่อง #plan → อนุมัติ/ยกเลิก
+//   แก้ในกล่อง (ไม่ใช่ในตาราง) เพราะตารางถูกวาดใหม่ตาม SSE — ช่องที่กำลังพิมพ์จะไม่หลุดโฟกัส · เซิร์ฟเวอร์ตรวจทุกช่องซ้ำตอนอนุมัติ
+// ---------------------------------------------------------------------------
+const pendingPlans = () => [...S.jobs.values()].filter((j) => j.status === "plan_review" && j.draftPlan);
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const fmtDue = (s) => { const d = new Date(`${s}T00:00:00`); return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString("th-TH", { day: "numeric", month: "short" }); };
+function dueChip(t) {
+  const late = !["done", "cancelled"].includes(t.status) && t.due < todayIso();
+  return `<span class="chip ${late ? "warn" : "src"}" title="กำหนดส่งที่ตั้งในการ์ดแผน (${esc(t.due)})">${icon("calendar", "sm")} ${late ? "เลยกำหนด" : "ส่ง"} ${esc(fmtDue(t.due))}</span>`;
+}
+const REPEAT_TH = { daily: "ทุกวัน", weekdays: "วันธรรมดา (จ–ศ)", weekly: "รายสัปดาห์" };
+const DOW_TH = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+const planWho = (t) => (t.assignee && S.agents.has(t.assignee) ? agentName(t.assignee) : roleInfo(t.role).label || t.role);
+function planWaitCard(j) {
+  const tasks = j.draftPlan?.tasks || [];
+  return `<div class="wait-inline plan-wait" data-plan-job="${j.id}">
+      <span class="msg">${icon("clipboard-list")} กัปตันร่างแผน <b>${tasks.length} งาน</b> รอคุณตรวจก่อนเริ่ม<small>แก้งาน ผู้รับผิดชอบ ลำดับ กำหนดส่ง หรือตั้งเป็นงานทำซ้ำได้ — ยังไม่มีงานไหนเริ่ม${j.planCostUsd ? ` · ค่าวางแผน ${fmtUsd(j.planCostUsd)}` : ""}</small>
+        <ol class="plan-peek">${tasks.map((t) => `<li><span>${esc(t.title)}</span> <span class="r-sub">· ${esc(planWho(t))}</span></li>`).join("")}</ol></span>
+      <button type="button" class="btn small ok" data-plan-open="${j.id}">${icon("pencil", "sm")} ตรวจและแก้แผน</button>
+      <button type="button" class="btn small" data-plan-approve="${j.id}" title="เริ่มงานตามร่างของกัปตันโดยไม่แก้">เริ่มตามร่าง</button>
+      <button type="button" class="btn small danger" data-plan-cancel="${j.id}">${icon("x", "sm")} ยกเลิกโจทย์</button>
+    </div>`;
+}
+const planEd = { jobId: null, tasks: [], error: "", busy: false };
+function assigneeOptions(t) {
+  const groups = new Map();
+  for (const a of sortedAgents()) { if (a.role === "captain") continue; if (!groups.has(a.role)) groups.set(a.role, []); groups.get(a.role).push(a); }
+  const cur = t.assignee && S.agents.has(t.assignee) ? t.assignee : `role:${t.role}`;
+  return [...groups].map(([role, list]) => `<optgroup label="${esc(roleInfo(role).label || role)}"><option value="role:${esc(role)}"${cur === `role:${role}` ? " selected" : ""}>ใครก็ได้ในตำแหน่งนี้</option>${list.map((a) => `<option value="${esc(a.id)}"${cur === a.id ? " selected" : ""}>${esc(a.name)}${a.nick && a.nick !== a.name ? ` (${esc(a.nick)})` : ""}</option>`).join("")}</optgroup>`).join("");
+}
+function planTaskHtml(t, i) {
+  const rep = t.repeat || null, kind = rep?.kind || "", qa = t.role === "reviewer";
+  return `<li class="pl-task${qa ? " is-qa" : ""}${kind ? " is-rep" : ""}" data-i="${i}">
+      <div class="pl-head"><span class="pl-num" aria-hidden="true">${i + 1}</span>
+        <label class="sr-only" for="pl-title-${i}">ชื่องานที่ ${i + 1}</label><input id="pl-title-${i}" class="input pl-title" data-f="title" maxlength="70" value="${esc(t.title)}" placeholder="ชื่องาน" />
+        <label class="sr-only" for="pl-who-${i}">ผู้รับผิดชอบงานที่ ${i + 1}</label><select id="pl-who-${i}" class="input pl-who" data-f="assignee">${assigneeOptions(t)}</select>
+        <span class="pl-tools"><button type="button" class="btn ghost icon-only small" data-pl-move="-1" aria-label="เลื่อนงานที่ ${i + 1} ขึ้น"${i === 0 ? " disabled" : ""}>${icon("arrow-up")}</button><button type="button" class="btn ghost icon-only small" data-pl-move="1" aria-label="เลื่อนงานที่ ${i + 1} ลง"${i === planEd.tasks.length - 1 ? " disabled" : ""}>${icon("arrow-down")}</button><button type="button" class="btn ghost icon-only small" data-pl-del aria-label="ลบงานที่ ${i + 1}">${icon("trash")}</button></span></div>
+      <label class="sr-only" for="pl-desc-${i}">รายละเอียดงานที่ ${i + 1}</label><textarea id="pl-desc-${i}" class="input pl-desc" data-f="description" rows="2" maxlength="4000" placeholder="สิ่งที่ต้องส่งมอบ">${esc(t.description)}</textarea>
+      <div class="pl-opts">
+        <fieldset class="pl-deps"${kind ? " disabled" : ""}><legend>ทำหลังงาน</legend>${i === 0 ? `<span class="r-sub">— เริ่มได้ทันที</span>` : planEd.tasks.slice(0, i).map((_, d) => `<label class="pl-dep"><input type="checkbox" data-f="dep" value="${d}"${(t.dependsOn || []).includes(d) ? " checked" : ""} /> ${d + 1}</label>`).join("")}</fieldset>
+        <label class="pl-field">${icon("calendar", "sm")} กำหนดส่ง <input type="date" class="input" data-f="due" value="${esc(t.due || "")}"${kind ? " disabled" : ""} /></label>
+        <label class="pl-field">${icon("repeat", "sm")} ทำซ้ำ <select class="input" data-f="repeatKind"${qa ? ' disabled title="งานตรวจคุณภาพตั้งทำซ้ำไม่ได้"' : ""}><option value="">ไม่ซ้ำ (ครั้งเดียว)</option>${Object.entries(REPEAT_TH).map(([k, l]) => `<option value="${k}"${kind === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+        ${kind ? `<span class="pl-field">${kind === "weekly" ? `<select class="input" data-f="repeatDay" aria-label="วันในสัปดาห์ของงานที่ ${i + 1}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}"${(rep.days || [1])[0] === d ? " selected" : ""}>วัน${DOW_TH[d]}</option>`).join("")}</select>` : ""}<input type="time" class="input" data-f="repeatTime" value="${esc(rep.time || "08:00")}" aria-label="เวลาของงานที่ ${i + 1}" /></span>` : ""}
+      </div>
+      ${kind ? `<div class="pl-note">${icon("info", "sm")} งานนี้ไม่อยู่ในโจทย์นี้ — จะกลายเป็นงานประจำตามเวลาไทยที่หน้า /routines (กัปตันวางแผนใหม่ทุกรอบ)</div>` : ""}
+    </li>`;
+}
+function openPlan(jobId) {
+  const j = S.jobs.get(jobId);
+  if (!j || j.status !== "plan_review" || !j.draftPlan) { toast("โจทย์นี้ไม่ได้รอตรวจแผนแล้ว", "warn"); return; }
+  if (planEd.jobId !== jobId) { planEd.jobId = jobId; planEd.tasks = j.draftPlan.tasks.map((t) => ({ ...t, dependsOn: [...(t.dependsOn || [])], repeat: t.repeat ? { ...t.repeat } : null })); planEd.error = ""; }
+  const dlg = $("#plan");
+  dlg.innerHTML = `<div class="modal"><div class="m-head"><div class="pl-hd"><h2 id="planTitle">ตรวจแผนก่อนเริ่มงาน</h2><div class="m-sub">${esc(trunc(j.goal, 160))}</div></div><button type="button" class="btn ghost icon-only close" data-plan-close aria-label="ปิด">${icon("x")}</button></div>
+      <div class="m-body plan-body"><ol class="pl-list" id="plList"></ol>
+        <div class="pl-add-row"><button type="button" class="btn small" data-pl-add>${icon("plus", "sm")} เพิ่มงาน</button><span class="r-sub">ตอนอนุมัติระบบตรวจรายชื่อผู้รับผิดชอบและตำแหน่งซ้ำ · งานผลิตชิ้นสุดท้ายที่ไม่มีคนตรวจจะได้งาน QA เพิ่มอัตโนมัติ${S.mode === "live" ? " · โหมด LIVE: งานที่เริ่มมีค่าใช้จ่าย" : ""}</span></div>
+        <div class="pl-error" id="plError" role="alert" hidden></div></div>
+      <div class="m-foot"><button type="button" class="btn danger" data-plan-cancel="${j.id}">${icon("x", "sm")} ยกเลิกโจทย์</button><span class="r-sub" id="plSummary"></span><button type="button" class="btn" data-plan-close>ปิดไว้ก่อน</button><button type="button" class="btn primary" data-plan-submit>${icon("check", "sm")} อนุมัติและเริ่มงาน</button></div></div>`;
+  renderPlanList();
+  openModal(dlg, "#pl-title-0");
+}
+function renderPlanList(focusSel) {
+  const list = $("#plList"); if (!list) return;
+  list.innerHTML = planEd.tasks.map(planTaskHtml).join("");
+  updatePlanSummary(); showPlanError(planEd.error);
+  if (focusSel) $(focusSel)?.focus();
+}
+function updatePlanSummary() {
+  const once = planEd.tasks.filter((t) => !t.repeat).length, rep = planEd.tasks.length - once;
+  const el = $("#plSummary"); if (el) el.textContent = `${once} งานในโจทย์นี้${rep ? ` · ${rep} งานประจำ` : ""}`;
+}
+function showPlanError(msg) { planEd.error = msg || ""; const el = $("#plError"); if (el) { el.hidden = !msg; el.textContent = msg || ""; } }
+/** จัดลำดับใหม่ (order = ดัชนีเดิมเรียงตามลำดับใหม่) — ปรับ "ทำหลังงาน" ให้ชี้ตำแหน่งใหม่ และตัดที่ชี้ไปข้างหน้า/งานที่ถูกลบ */
+function planReorder(order) {
+  const pos = new Map(order.map((old, i) => [old, i]));
+  planEd.tasks = order.map((old, i) => { const t = planEd.tasks[old]; return { ...t, dependsOn: (t.dependsOn || []).filter((d) => pos.has(d)).map((d) => pos.get(d)).filter((d) => d < i).sort((a, b) => a - b) }; });
+}
+function planField(el, changed) {
+  const li = el.closest?.(".pl-task"); if (!li) return;
+  const i = Number(li.dataset.i), t = planEd.tasks[i]; if (!t) return;
+  const f = el.dataset.f;
+  if (f === "title" || f === "description") t[f] = el.value;
+  else if (f === "due") t.due = el.value;
+  else if (f === "repeatTime" && t.repeat) t.repeat.time = el.value;
+  else if (!changed) return;
+  else if (f === "assignee") {
+    const before = t.role;
+    if (el.value.startsWith("role:")) { t.role = el.value.slice(5); t.assignee = ""; } else { t.assignee = el.value; t.role = S.agents.get(el.value)?.role || t.role; }
+    if (t.role === "reviewer") t.repeat = null;
+    if (before !== t.role) return renderPlanList(`#pl-who-${i}`);
+  } else if (f === "dep") { const d = Number(el.value); t.dependsOn = el.checked ? [...new Set([...(t.dependsOn || []), d])].sort((a, b) => a - b) : (t.dependsOn || []).filter((x) => x !== d); }
+  else if (f === "repeatKind") { t.repeat = el.value ? { kind: el.value, time: t.repeat?.time || "08:00", ...(el.value === "weekly" ? { days: t.repeat?.days || [1] } : {}) } : null; return renderPlanList(`.pl-task[data-i="${i}"] [data-f="repeatKind"]`); }
+  else if (f === "repeatDay" && t.repeat) t.repeat.days = [Number(el.value)];
+  updatePlanSummary();
+}
+async function submitPlan(btn) {
+  if (!planEd.tasks.length) return showPlanError("แผนต้องมีอย่างน้อย 1 งาน — หรือกด “ยกเลิกโจทย์”");
+  const bad = planEd.tasks.findIndex((t) => !String(t.title).trim() || !String(t.description).trim());
+  if (bad >= 0) { showPlanError(`งานที่ ${bad + 1}: ต้องมีทั้งชื่องานและรายละเอียด`); $(`#pl-${String(planEd.tasks[bad].title).trim() ? "desc" : "title"}-${bad}`)?.focus(); return; }
+  btn.classList.add("loading"); planEd.busy = true;
+  try {
+    const jobId = planEd.jobId;
+    const r = await api(`/api/jobs/${encodeURIComponent(jobId)}/plan`, { tasks: planEd.tasks.map(({ title, description, role, assignee, dependsOn, due, repeat }) => ({ title: title.trim(), description: description.trim(), role, assignee, dependsOn, due, repeat })) });
+    planEd.jobId = null; planEd.tasks = []; planEd.error = "";
+    if ($("#plan").open) $("#plan").close();
+    toast(r.job.status === "done" ? `ตั้งเป็นงานประจำ ${r.routines.length} รายการแล้ว — ดู/แก้ได้ที่หน้างานประจำ` : `อนุมัติแผนแล้ว — เริ่ม ${r.job.taskIds.length} งาน${r.routines.length ? ` · ตั้งงานประจำ ${r.routines.length} รายการ` : ""}`, "ok", 8000);
+    scrollToJob(jobId);
+  } catch (e) { showPlanError(e.message); }
+  finally { btn.classList.remove("loading"); planEd.busy = false; }
+}
+async function cancelPlanJob(jobId) {
+  const j = S.jobs.get(jobId);
+  const c = await confirmDialog({ title: "ยกเลิกโจทย์นี้?", body: `<p>“${esc(trunc(j?.goal || "", 120))}” จะถูกปิดเป็นล้มเหลว (ไม่อนุมัติแผน) และไม่มีงานไหนเริ่ม</p>`, buttons: [{ id: "cancel", label: "กลับไปแก้แผน" }, { id: "ok", label: "ยกเลิกโจทย์", kind: "danger solid" }] });
+  if (c !== "ok") return;
+  planEd.busy = true;
+  act(api(`/api/jobs/${encodeURIComponent(jobId)}/plan/cancel`, {}), () => { if (planEd.jobId === jobId) { planEd.jobId = null; if ($("#plan").open) $("#plan").close(); } toast("ยกเลิกโจทย์แล้ว", "warn"); }).finally(() => { planEd.busy = false; });
+}
+$("#plan").addEventListener("input", (e) => planField(e.target, false));
+$("#plan").addEventListener("change", (e) => planField(e.target, true));
+$("#plan").addEventListener("click", (e) => {
+  const el = e.target instanceof Element ? e.target : null; if (!el) return;
+  if (el.closest("[data-plan-close]")) return requestClose("plan");
+  if (el.closest("[data-plan-submit]")) return void submitPlan(el.closest("[data-plan-submit]"));
+  if (el.closest("[data-pl-add]")) { planEd.tasks.push({ title: "", description: "", role: "researcher", assignee: "", dependsOn: [], due: "", repeat: null }); return renderPlanList(`#pl-title-${planEd.tasks.length - 1}`); }
+  const li = el.closest(".pl-task"); if (!li) return;
+  const i = Number(li.dataset.i), order = planEd.tasks.map((_, k) => k);
+  const mv = el.closest("[data-pl-move]");
+  if (mv) { const d = Number(mv.dataset.plMove), k = i + d; if (k < 0 || k >= order.length) return; [order[i], order[k]] = [order[k], order[i]]; planReorder(order); return renderPlanList(`.pl-task[data-i="${k}"] [data-pl-move="${d}"]:not(:disabled), .pl-task[data-i="${k}"] .pl-title`); }
+  if (el.closest("[data-pl-del]")) { order.splice(i, 1); planReorder(order); return renderPlanList(planEd.tasks.length ? `#pl-title-${Math.min(i, planEd.tasks.length - 1)}` : "[data-pl-add]"); }
+});
+
+// แผนยาว: พิมพ์ (หรือพูด) แผนแบบไม่เรียบเรียง → กัปตันแตกเป็นการ์ดแผนให้แก้ก่อนเริ่ม (reviewPlan เสมอ)
+function openLongPlan() {
+  const dlg = $("#longplan");
+  if (!dlg.firstChild) {
+    dlg.innerHTML = `<div class="modal"><div class="m-head"><h2 id="longPlanTitle">พิมพ์แผนยาว</h2><button type="button" class="btn ghost icon-only close" data-longplan-close aria-label="ปิด">${icon("x")}</button></div>
+      <form class="m-body longplan-body" id="longPlanForm"><label for="longPlanText">เล่าแผนแบบไม่ต้องเรียบเรียง — กัปตันจะแตกเป็นงาน ผู้รับผิดชอบ และลำดับ ให้คุณแก้ในการ์ดแผนก่อนเริ่ม</label>
+        <textarea id="longPlanText" class="input" rows="9" maxlength="2000" placeholder="เช่น อาทิตย์หน้าจะเปิดตัวเมนูใหม่ อยากได้ข้อมูลคู่แข่งแถวสีลม ทำโพสต์เปิดตัว 3 แบบ คำนวณต้นทุนต่อจาน แล้วทุกเช้าวันจันทร์สรุปยอดขายสัปดาห์ก่อนให้ด้วย"></textarea>
+        <div class="r-sub" id="longPlanCount">0/2000</div></form>
+      <div class="m-foot" style="justify-content:flex-end"><button type="button" class="btn" data-longplan-close>ยกเลิก</button><button type="submit" form="longPlanForm" class="btn primary">${icon("clipboard-list", "sm")} ให้กัปตันแตกเป็นการ์ดแผน</button></div></div>`;
+    $("#longPlanText").addEventListener("input", (e) => { $("#longPlanCount").textContent = `${e.target.value.length}/2000`; });
+    $("#longPlanForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const goal = $("#longPlanText").value.trim();
+      if (!goal) { toast("พิมพ์แผนก่อน", "warn"); $("#longPlanText").focus(); return; }
+      const btn = $("#longplan .btn.primary"); btn.classList.add("loading");
+      try {
+        const r = await api("/api/jobs", { goal, project: selectedProject(), reviewPlan: true });
+        $("#longPlanText").value = ""; $("#longPlanCount").textContent = "0/2000";
+        dlg.close(); selectTab("tasks");
+        toast("ส่งแผนให้กัปตันแล้ว — การ์ดแผนจะขึ้นที่แถวโจทย์ให้คุณตรวจก่อนเริ่ม", "ok");
+        scrollToJob(r.job?.id);
+      } catch (err) { toast(err.message, "bad"); }
+      finally { btn.classList.remove("loading"); }
+    });
+  }
+  openModal(dlg, "#longPlanText", $("#longPlanBtn"));
+}
+$("#longplan").addEventListener("click", (e) => { if (e.target instanceof Element && e.target.closest("[data-longplan-close]")) requestClose("longplan"); });
+$("#longPlanBtn").addEventListener("click", openLongPlan);
+{
+  const chk = $("#reviewPlanChk");
+  chk.checked = store.get("grock.reviewPlan", false) === true;
+  chk.addEventListener("change", () => store.set("grock.reviewPlan", chk.checked));
+}
+
 function taskRow(t) {
   const ri = roleInfo(t.role);
   const who = t.assignedTo ? S.agents.get(t.assignedTo) : null;
   const selected = S.selected?.type === "task" && S.selected.id === t.id;
-  const sub = [esc(ri.label), t.attempts > 1 ? `รอบที่ ${t.attempts}` : "", t.patch ? patchChip(t) : "", (t.deliverables || []).length ? `${icon("photo", "sm")} ${t.deliverables.length} ไฟล์` : ""].filter(Boolean);
+  const sub = [esc(ri.label), t.attempts > 1 ? `รอบที่ ${t.attempts}` : "", t.due ? dueChip(t) : "", t.patch ? patchChip(t) : "", (t.deliverables || []).length ? `${icon("photo", "sm")} ${t.deliverables.length} ไฟล์` : ""].filter(Boolean);
   const meta = [
     t.review ? `<span class="qa${t.review.approved ? "" : " low"}" title="คะแนน QA">QA ${t.review.score}</span>` : "",
     t.toolCalls ? `<span title="ใช้เครื่องมือ ${t.toolCalls} ครั้ง">${icon("tool", "sm")} ${t.toolCalls}</span>` : "",
@@ -644,7 +817,7 @@ function renderTasks() {
   const matches = (t) => S.taskFilter === "all" ? true : S.taskFilter === "active" ? ["queued", "assigned", "running"].includes(t.status) : S.taskFilter === "waiting" ? (t.patch?.status === "pending" || S.jobs.get(t.jobId)?.git?.status === "pending" || (t.waiting && t.status === "running") || requestsOf(t.id).length > 0) : ["done", "failed", "cancelled"].includes(t.status);
   const FILTERS = [["all", "ทั้งหมด"], ["active", "กำลังทำ"], ["waiting", "รอคุณ"], ["done", "เสร็จแล้ว"]];
   const allFinishedCollapsed = finished.length > 0 && finished.every((j) => S.collapsed.has(j.id));
-  const visibleJobs = jobs.filter((j) => S.taskFilter === "all" || j.taskIds.some((id) => { const t = S.tasks.get(id); return t && matches(t); }));
+  const visibleJobs = jobs.filter((j) => S.taskFilter === "all" || (S.taskFilter === "waiting" && j.status === "plan_review") || j.taskIds.some((id) => { const t = S.tasks.get(id); return t && matches(t); }));
   const toolbar = `<div class="table-tools"><div class="seg" role="group" aria-label="กรองงาน">${FILTERS.map(([k, l]) => `<button type="button" class="btn small${S.taskFilter === k ? " on" : ""}" data-filter="${k}" aria-pressed="${S.taskFilter === k ? "true" : "false"}">${l}</button>`).join("")}</div>
       ${finished.length ? `<button type="button" class="btn small ghost" data-collapse-done="${allFinishedCollapsed ? "expand" : "collapse"}">${icon(allFinishedCollapsed ? "chevron-down" : "chevron-up", "sm")} ${allFinishedCollapsed ? "ขยายโจทย์ที่เสร็จ" : "ยุบโจทย์ที่เสร็จ"} (${finished.length})</button>` : ""}</div>`;
   setHtml(root, toolbar + (visibleJobs.length ? "" : `<div class="empty">${icon("filter")}<div>ไม่มีงานในหมวดนี้ — ลองเลือก “ทั้งหมด”</div></div>`) + `<table class="ttable tasks-table${visibleJobs.length ? "" : " hidden"}"><thead><tr>
@@ -659,7 +832,7 @@ function renderTasks() {
       return `<tr class="job-row" data-jobrow="${j.id}"><td colspan="5"><div class="job-head">
           <button type="button" class="job-toggle" data-job="${j.id}" aria-expanded="${collapsed ? "false" : "true"}">${icon("chevron-down")}<span class="job-goal" title="${esc(j.goal)}">${esc(j.goal)}</span></button>
           <div class="job-meta"><span class="num">${done}/${tasks.length} งาน</span><span class="sep">·</span><span class="num">${dur}</span><span class="sep">·</span>${usd(jobCost(j))}${j.project ? `<span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""}${originChips(j)}<span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status] || j.status)}</span></div>
-        </div></td></tr>` + (collapsed ? "" : tasks.length ? tasks.map(taskRow).join("") : `<tr><td colspan="5" class="muted" style="padding:10px 12px 10px 48px">กัปตันกำลังวางแผน…</td></tr>`);
+        </div></td></tr>` + (collapsed ? "" : j.status === "plan_review" ? `<tr class="wait-row"><td colspan="5">${planWaitCard(j)}</td></tr>` : tasks.length ? tasks.map(taskRow).join("") : `<tr><td colspan="5" class="muted" style="padding:10px 12px 10px 48px">${j.status === "failed" ? esc(j.error || "ล้มเหลว") : "กัปตันกำลังวางแผน…"}</td></tr>`);
     }).join("")}</tbody></table>`);
 }
 
@@ -1197,7 +1370,7 @@ function openModal(dlg, focusSel, returnTo) {
   if (!dlg.open) { dlg._returnFocus = returnTo || document.activeElement; dlg.showModal(); }
   setTimeout(() => { const el = (focusSel && $(focusSel)) || dlg.querySelector("button, [href], input, select, textarea"); el?.focus(); }, 0); // setTimeout ไม่ใช่ rAF: แท็บเบื้องหลังก็ยังย้ายโฟกัส
 }
-for (const id of ["settings", "screen", "confirm", "help", "search"]) {
+for (const id of ["settings", "screen", "confirm", "help", "search", "plan", "longplan"]) {
   const dlg = $(`#${id}`);
   dlg.addEventListener("close", () => { const rf = dlg._returnFocus; dlg._returnFocus = null; if (rf && rf.isConnected && !document.querySelector("dialog[open]")) rf.focus(); });
   dlg.addEventListener("click", (e) => { if (e.target === dlg) requestClose(id); }); // คลิกฉากหลัง
@@ -1207,7 +1380,7 @@ function requestClose(id) {
   if (id === "settings") return closeSettings();
   if (id === "screen") return closeScreen();
   if (id === "confirm") return resolveConfirm("cancel");
-  if (id === "help" || id === "search") { const d = $(`#${id}`); if (d.open) d.close(); }
+  if (id === "help" || id === "search" || id === "plan" || id === "longplan") { const d = $(`#${id}`); if (d.open) d.close(); } // ปิดการ์ดแผน = เก็บที่แก้ไว้ในหน้านี้ (planEd) เปิดใหม่ได้
 }
 
 // ---------------------------------------------------------------------------
@@ -1443,6 +1616,8 @@ function applyHash() {
     setTimeout(() => ($("#tab-tasks .wait-row") || $("#tab-tasks .patch-row"))?.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" }), 60);
     return;
   }
+  const pm = /^#plan-([\w-]+)$/.exec(location.hash || ""); // ลิงก์การ์ดแผนจากแจ้งเตือน (docs/19-plan-review.md)
+  if (pm && S.snapshotAt) { selectTab("tasks"); if (S.jobs.get(pm[1])?.status === "plan_review") openPlan(pm[1]); else toast("แผนนี้ถูกอนุมัติหรือยกเลิกไปแล้ว", "warn"); return; }
   const m = /^#(result|job)=([\w-]+)$/.exec(location.hash || "");
   if (!m || !S.snapshotAt) return;
   const [, kind, id] = m;
@@ -1533,10 +1708,11 @@ $("#jobForm").addEventListener("submit", async (e) => {
   const project = selectedProject();
   try {
     const attachments = attachState.files.length ? await uploadAttachments() : undefined;
-    const r = await api("/api/jobs", { goal, project, ...(attachments ? { attachments } : {}) });
+    const reviewPlan = $("#reviewPlanChk").checked;
+    const r = await api("/api/jobs", { goal, project, ...(attachments ? { attachments } : {}), ...(reviewPlan ? { reviewPlan: true } : {}) });
     input.value = ""; attachState.files = []; renderAttachments();
     selectTab("tasks");
-    toast(project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : `ส่งโจทย์ให้กัปตันแล้ว${attachments ? ` พร้อมไฟล์แนบ ${attachments.length} ไฟล์` : ""} — ดูความคืบหน้าในตารางงาน`, "ok");
+    toast(reviewPlan ? "ส่งโจทย์แล้ว — กัปตันจะร่างแผนแล้วรอคุณตรวจก่อนเริ่ม" : project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : `ส่งโจทย์ให้กัปตันแล้ว${attachments ? ` พร้อมไฟล์แนบ ${attachments.length} ไฟล์` : ""} — ดูความคืบหน้าในตารางงาน`, "ok");
     scrollToJob(r.job?.id);
   } catch (err) { toast(err.message, "bad"); }
   finally { btn.classList.remove("loading"); }
@@ -1639,6 +1815,16 @@ document.addEventListener("click", async (e) => {
     if (r === "ok") act(api(`/api/tasks/${retry.dataset.retry}/retry`), () => toast("สั่งทำใหม่แล้ว", "ok"));
     return;
   }
+  const planBtn = el.closest("[data-plan-open], [data-plan-approve], [data-plan-cancel]");
+  if (planBtn && !planBtn.closest("#plan")) { // การ์ดแผนที่แถวโจทย์ (docs/19-plan-review.md)
+    if (planBtn.dataset.planOpen) return openPlan(planBtn.dataset.planOpen);
+    if (planBtn.dataset.planCancel) return void cancelPlanJob(planBtn.dataset.planCancel);
+    const id = planBtn.dataset.planApprove, j = S.jobs.get(id);
+    const c = await confirmDialog({ title: "เริ่มงานตามร่างของกัปตัน?", body: `<p>เริ่ม ${j?.draftPlan?.tasks?.length || 0} งานตามที่กัปตันร่างไว้โดยไม่แก้${S.mode === "live" ? " — โหมด LIVE มีค่าใช้จ่ายตามจำนวนงาน" : ""}</p>`, buttons: [{ id: "cancel", label: "ยกเลิก" }, { id: "ok", label: "เริ่มงาน", kind: "primary" }] });
+    if (c === "ok") act(api(`/api/jobs/${encodeURIComponent(id)}/plan`, {}), (r) => toast(`เริ่ม ${r.job.taskIds.length} งานตามแผนแล้ว`, "ok"));
+    return;
+  }
+  if (planBtn) return void cancelPlanJob(planBtn.dataset.planCancel); // ปุ่มยกเลิกในกล่องการ์ดแผน
   const reqBtn = el.closest("[data-req-decision], [data-req-choice]");
   if (reqBtn) { // การ์ดเรื่องที่รอคน (ผลลัพธ์มาทาง event inbox.updated)
     const id = reqBtn.dataset.reqId, r = S.requests.get(id);

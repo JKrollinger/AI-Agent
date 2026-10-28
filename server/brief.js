@@ -22,7 +22,7 @@ const MONTH_TH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค
 const shorten = (s, n) => { const t = String(s || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const usd = (n) => `$${(Number(n) || 0).toFixed(2)}`;
 const hhmm = (ts) => { const p = zonedParts(ts); return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`; };
-const ACTIVE_JOB = new Set(["planning", "running", "synthesizing"]);
+const ACTIVE_JOB = new Set(["planning", "plan_review", "running", "synthesizing"]);
 
 /**
  * ตัวเลขทั้งหมดของสรุป (แยกจากการจัดข้อความ เพื่อเทสต์/ใช้ซ้ำ)
@@ -56,6 +56,7 @@ export function collectBriefData(now = Date.now()) {
       patches: tasks.filter((t) => t.patch?.status === "pending").length,
       pushes: jobs.filter((j) => j.git?.status === "pending").length,
       reviews: items.filter((it) => it.status === "review").length,
+      plans: jobs.filter((j) => j.status === "plan_review").length, // การ์ดแผนที่รอตรวจ (plan-review.js)
     },
     team: { busy: workers.filter((a) => a.status === "working").length, total: workers.length, queued: tasks.filter((t) => t.status === "queued" || t.status === "assigned").length, activeJobs: jobs.filter((j) => ACTIVE_JOB.has(j.status)).length },
     backlog: { open: items.filter((it) => it.status === "open").length, high: items.filter((it) => it.status === "open" && it.priority === "high").map((it) => ({ id: it.id, title: it.title })), doing: items.filter((it) => it.status === "doing").length },
@@ -69,11 +70,11 @@ export function formatBrief(d, now = Date.now()) {
   const p = zonedParts(now);
   const title = `☀️ สรุปเช้าวัน${WEEKDAY_TH[p.dow]} ${p.day} ${MONTH_TH[p.month - 1]}`;
   const w = d.waiting;
-  const waitingTotal = w.approvals + w.questions + w.patches + w.pushes + w.reviews;
+  const waitingTotal = w.approvals + w.questions + w.patches + w.pushes + w.reviews + (w.plans || 0);
   const lines = [];
   lines.push(`เมื่อวาน: โจทย์เสร็จ ${d.yesterday.done} · ล้ม ${d.yesterday.failed} · ใช้ไป ${usd(d.yesterday.costUsd)}`);
   if (waitingTotal) {
-    const parts = [[w.approvals, "ขออนุญาต"], [w.questions, "คำถาม"], [w.patches, "patch"], [w.pushes, "push"], [w.reviews, "งานค้างรอตรวจ"]].filter(([n]) => n).map(([n, l]) => `${l} ${n}`);
+    const parts = [[w.approvals, "ขออนุญาต"], [w.questions, "คำถาม"], [w.plans || 0, "แผนรอตรวจ"], [w.patches, "patch"], [w.pushes, "push"], [w.reviews, "งานค้างรอตรวจ"]].filter(([n]) => n).map(([n, l]) => `${l} ${n}`);
     lines.push(`รอคุณตัดสินใจ ${waitingTotal} เรื่อง: ${parts.join(" · ")}`);
   } else lines.push("รอคุณตัดสินใจ: ไม่มี ✅");
   lines.push(`ทีมตอนนี้: ทำงาน ${d.team.busy}/${d.team.total} คน · คิว ${d.team.queued} งาน · โจทย์กำลังทำ ${d.team.activeJobs}`);

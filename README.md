@@ -200,6 +200,7 @@ S3_SECRET_ACCESS_KEY=…
 | GET | `/api/search?q=…&kinds=&limit=` | ค้นหาทั้งระบบ (FTS5 trigram — ไทย/อังกฤษ): โจทย์ งานย่อย ไฟล์ผลงาน งานค้าง งานประจำ · แดชบอร์ด Ctrl+K · โทเคน `jobs` เห็นเฉพาะโจทย์/งาน/ไฟล์ — [docs/16 §5](docs/16-data.md) |
 | GET | `/api/export` · `/api/audit.csv?days=30` · `/api/backups` · POST `/api/backup` | ส่งออก JSON ทั้งระบบ (ไม่มีคีย์ลับ), audit CSV เปิดใน Excel ได้, สำรอง state.db + data/*.json (กู้คืนด้วย `node tools/grock.mjs restore`) — สิทธิ์ `admin` — [docs/16](docs/16-data.md) |
 | GET/POST | `/api/brief` | สรุปตอนเช้าจากตัวเลขในระบบ (ไม่เรียกโมเดล) — `data/briefs.json`, event `brief.created`, งานประจำแบบสรุปส่ง Telegram ผ่าน `JOB_WEBHOOK_URL` |
+| POST | `/api/jobs` `{reviewPlan: true}` · `/api/jobs/:id/plan` `{tasks?}` · `/api/jobs/:id/plan/cancel` `{reason}` | การ์ดแผน: กัปตันวางแผนแล้วหยุดที่ `plan_review` ให้แก้งาน/ผู้รับผิดชอบ/ลำดับ/กำหนดส่ง/ทำซ้ำ (→ งานประจำ) ก่อนเริ่ม — ตรวจซ้ำฝั่งเซิร์ฟเวอร์, อนุมัติ/ยกเลิกสิทธิ์ `admin` — [docs/19](docs/19-plan-review.md) |
 
 ## โครงสร้างโปรเจกต์
 
@@ -221,6 +222,7 @@ logs/     events.jsonl (สร้างอัตโนมัติ)
 - [docs/10-online.md](docs/10-online.md) — ใช้งานออนไลน์: ผลงานขึ้นคลาวด์ (R2/S3 ผ่าน SigV4 ไม่เพิ่ม dependency), ล็อกอิน `AUTH=token` + หน้า `/login` + rate limit, สถานะถาวร SQLite (`data/state.db`), branch `grock/<jobId>` ขึ้น GitHub พร้อมด่านอนุมัติ, ตาราง "ชนิดข้อมูล → ที่เก็บ", Dockerfile/docker-compose, ข้อควรระวังเรื่องคีย์
 - [docs/10-deploy-tunnel.md](docs/10-deploy-tunnel.md) — เปิดใช้งานจากอินเทอร์เน็ตด้วย Cloudflare Tunnel: รหัสผ่าน, `ALLOWED_HOSTS`, quick/named tunnel, Windows service, Cloudflare Access
 - [docs/13-backlog.md](docs/13-backlog.md) — งานค้าง (`/backlog`): สรุปสิ่งที่ยังไม่เสร็จต่อโปรเจกต์ ติ๊กได้ ส่งให้ทีม AI ทำต่อ, ที่มาจาก QA/ผลลัพธ์โจทย์, `data/backlog.json`, REST API, event
+- [docs/19-plan-review.md](docs/19-plan-review.md) — การ์ดแผนให้แก้ก่อนเริ่มงาน (ติ๊ก "ตรวจแผนก่อนเริ่ม" หรือ "พิมพ์แผนยาว"), งานทำซ้ำกลายเป็นงานประจำ, กำหนดส่ง, การตรวจฝั่งเซิร์ฟเวอร์
 - [docs/18-uploads.md](docs/18-uploads.md) — แนบไฟล์ตอนสั่งงานจากแดชบอร์ด (ปุ่ม/ลากวาง/วางภาพหน้าจอ) และบอท Telegram, กติกาชนิด/ขนาด/อายุ, โมเดลเห็นไฟล์อย่างไร
 - [docs/17-knowledge.md](docs/17-knowledge.md) — ความรู้บริษัทกลาง (หัวข้อ + นำเข้าไฟล์ + แถบขนาด, บล็อกแรกของ system prompt ที่ cache ได้) + ความจำรายตัว (`remember`, ดู/แก้/ลืม, กันความจำถูกวางยา)
 - [docs/16-data.md](docs/16-data.md) — สำรอง/กู้คืนในคำสั่งเดียว (`grock.mjs backup --verify` / `restore`), ส่งออก JSON ไม่มีความลับ, audit CSV (UTF-8 BOM, กันสูตร), ค้นหาทั้งระบบ (Ctrl+K, FTS5 trigram)

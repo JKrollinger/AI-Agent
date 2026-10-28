@@ -38,7 +38,7 @@ export const captain = () => state.agents.get("captain");
  * สร้าง Task ใหม่
  * status: queued | assigned | running | review | done | failed | cancelled
  */
-export function createTask({ jobId, seq, title, description, role, dependsOn = [], preferredAgentId = null, note = "สร้างงานโดยกัปตัน" }) {
+export function createTask({ jobId, seq, title, description, role, dependsOn = [], preferredAgentId = null, note = "สร้างงานโดยกัปตัน", due = null }) {
   const task = {
     id: uid("task"),
     jobId,
@@ -46,6 +46,7 @@ export function createTask({ jobId, seq, title, description, role, dependsOn = [
     title,
     description,
     role,
+    due, // กำหนดส่ง "YYYY-MM-DD" ที่ผู้ใช้ตั้งในการ์ดแผน (plan-review.js) หรือ null
     status: "queued",
     assignedTo: null,
     pinnedAgentId: null, // บังคับให้คนนี้ทำ (จากการส่งต่อด้วยมือ)
@@ -74,7 +75,7 @@ export function createTask({ jobId, seq, title, description, role, dependsOn = [
   return task;
 }
 
-export function createJob(goal, { project = null, files = [], source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, plan = null, routine = null, attachments = [] } = {}) {
+export function createJob(goal, { project = null, files = [], source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, plan = null, routine = null, attachments = [], reviewPlan = false } = {}) {
   const job = {
     id: uid("job"),
     goal,
@@ -93,8 +94,11 @@ export function createJob(goal, { project = null, files = [], source = "local", 
     deliverables: [], // ไฟล์ผลงานจากทุกงานย่อยของโจทย์ (ภาพ ฯลฯ) — สำเนาจาก task.deliverables เรียงตามเวลา ใช้แสดงในแท็บผลงาน/result.md/job.json (คนละอย่างกับ files = ไฟล์ที่แนบมาให้ทีมอ่าน)
     plan, // แผนจากภายนอกที่ตรวจแล้ว (ใช้ตอนวางแผนแล้วล้างทิ้ง)
     planSource: plan ? "external" : "captain", // ใครวางแผน: กัปตัน หรือผู้ส่งโจทย์
+    reviewPlan, // true = กัปตันวางแผนแล้วหยุดรอผู้ใช้ตรวจการ์ดแผนก่อนเริ่ม (plan-review.js)
+    draftPlan: null, // ร่างแผนที่รอตรวจ { tasks: [{ title, description, role, assignee, dependsOn, due, repeat }], at, external } — ล้างเมื่ออนุมัติ/ยกเลิก
+    planReview: null, // ผลการตรวจแผน { at, by, edited, tasks, routines } หรือ { at, by, cancelled: true }
     error: null, // สาเหตุที่ล้มเหลว (ส่งต่อใน webhook/ผลลัพธ์)
-    status: "planning", // planning | running | synthesizing | done | failed
+    status: "planning", // planning | plan_review | running | synthesizing | done | failed
     createdAt: Date.now(),
     finishedAt: null,
     taskIds: [],

@@ -122,7 +122,7 @@ export const jobSpent = (job) => (job?.planCostUsd || 0) + (job?.taskIds || []).
 export function liveSpend(name) {
   let sum = 0;
   for (const job of state.jobs.values()) {
-    if (job.source !== name || !["planning", "running", "synthesizing"].includes(job.status)) continue;
+    if (job.source !== name || !["planning", "plan_review", "running", "synthesizing"].includes(job.status)) continue;
     sum += Math.max(0, jobSpent(job) - (recordedOf.get(job.id) || 0));
   }
   return sum;

@@ -137,21 +137,30 @@ export function guardJobWebhook(url, { allowed = WEBHOOK_ALLOWED_HOSTS, port = p
  * แจ้ง "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Hermes → Telegram) เมื่อมีคำขออนุญาต/คำถามใหม่ (approvals.js)
  *   รวมเรื่องที่เข้ามาใกล้กันเป็นข้อความเดียว (หน่วง delayMs) · แจ้งเฉพาะเรื่องที่ยังรออยู่และยังไม่เคยแจ้ง · INBOX_NOTIFY=0 = ปิด
  *   payload ใช้ช่องเดียวกับ job.completed (event/goal/summary/resultPath) ให้ route เดิมของ Hermes แสดงได้โดยไม่ต้องแก้
+ *   listPlans = โจทย์ที่รอตรวจการ์ดแผน (plan_review — docs/19-plan-review.md) รวมไปในข้อความเดียวกัน
  */
-export function attachInboxNotify(bus, { url = JOB_WEBHOOK_URL, secret = WEBHOOK_SECRET, delayMs = Math.max(1000, Number(process.env.INBOX_NOTIFY_DELAY_MS) || 10_000), dashboardUrl = String(process.env.DASHBOARD_URL || "").replace(/\/+$/, ""), listRequests, deliverImpl = deliver } = {}) {
+export function attachInboxNotify(bus, { url = JOB_WEBHOOK_URL, secret = WEBHOOK_SECRET, delayMs = Math.max(1000, Number(process.env.INBOX_NOTIFY_DELAY_MS) || 10_000), dashboardUrl = String(process.env.DASHBOARD_URL || "").replace(/\/+$/, ""), listRequests, listPlans = () => [], deliverImpl = deliver } = {}) {
   if (!url || process.env.INBOX_NOTIFY === "0" || typeof listRequests !== "function") return () => {};
   const notified = new Set();
   let timer = null;
   const flush = () => {
     timer = null;
     const fresh = listRequests().filter((r) => !notified.has(r.id));
-    if (!fresh.length) return;
+    const plans = listPlans().filter((j) => !notified.has(`plan:${j.id}`));
+    if (!fresh.length && !plans.length) return;
     for (const r of fresh) notified.add(r.id);
-    const lines = fresh.map((r) => `• ${r.agentName || r.agentId}: ${r.kind === "approval" ? `ขออนุญาตใช้ ${r.toolLabel || r.tool}${r.summary ? ` (${r.summary.slice(0, 80)})` : ""}` : `ถาม "${r.question.slice(0, 120)}"`}`);
-    const payload = { event: "inbox.waiting", jobId: fresh[0].jobId, status: "waiting", goal: `${fresh.length} เรื่องรอคุณ`, summary: lines.join("\n"), resultPath: dashboardUrl ? `${dashboardUrl}/#inbox` : "เปิดแดชบอร์ด → รอคุณ", costUsd: 0, durationSec: 0, requestedBy: "", count: fresh.length, requests: fresh.map((r) => ({ id: r.id, kind: r.kind, agent: r.agentName, tool: r.tool || null, question: r.question || null })) };
+    for (const j of plans) notified.add(`plan:${j.id}`);
+    const lines = [
+      ...fresh.map((r) => `• ${r.agentName || r.agentId}: ${r.kind === "approval" ? `ขออนุญาตใช้ ${r.toolLabel || r.tool}${r.summary ? ` (${r.summary.slice(0, 80)})` : ""}` : `ถาม "${r.question.slice(0, 120)}"`}`),
+      ...plans.map((j) => `• กัปตัน: ร่างแผน ${j.draftPlan?.tasks?.length || 0} งาน รอคุณตรวจก่อนเริ่ม — "${String(j.goal).slice(0, 100)}"`),
+    ];
+    const count = fresh.length + plans.length;
+    const link = !fresh.length && plans.length === 1 ? `#plan-${plans[0].id}` : "#inbox";
+    const payload = { event: "inbox.waiting", jobId: fresh.length ? fresh[0].jobId : plans[0].id, status: "waiting", goal: `${count} เรื่องรอคุณ`, summary: lines.join("\n"), resultPath: dashboardUrl ? `${dashboardUrl}/${link}` : "เปิดแดชบอร์ด → รอคุณ", costUsd: 0, durationSec: 0, requestedBy: "", count, requests: fresh.map((r) => ({ id: r.id, kind: r.kind, agent: r.agentName, tool: r.tool || null, question: r.question || null })), plans: plans.map((j) => ({ jobId: j.id, goal: j.goal, tasks: j.draftPlan?.tasks?.length || 0 })) };
     void deliverImpl(url, payload, { secret, attempts: 2 }).then((r) => { if (!r.ok) bus.log(`📡 แจ้งเรื่องรอคุณไป ${hostOf(url)} ไม่สำเร็จ: ${r.error}`, { level: "warn" }); });
   };
   const handler = (ev) => {
+    if (ev.type === "plan.review") { if (ev.data?.action === "waiting" && !timer) { timer = setTimeout(flush, delayMs); timer.unref?.(); } return; }
     if (ev.type !== "inbox.updated") return;
     if (ev.data?.action === "added" && !timer) { timer = setTimeout(flush, delayMs); timer.unref?.(); }
     if (ev.data?.action !== "added" && ev.data?.request?.id) notified.delete(ev.data.request.id); // ตอบแล้ว → ไม่ต้องจำ

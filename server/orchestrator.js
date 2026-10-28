@@ -3,7 +3,9 @@
 // → รับงานกลับ/ส่งต่อ (handoff) → ตรวจคุณภาพ → รวบรวมผลลัพธ์สุดท้าย
 import { bus } from "./bus.js";
 import { state, createJob as newJob, createTask, getAgent, getTask, getJob, workers, captain, agentView, snapshot } from "./state.js";
-import { planJob, runTask, synthesizeJob, isLive, isImageOnlyGoal, imageFilesOf } from "./executor.js";
+import { planJob, runTask, synthesizeJob, isLive, isImageOnlyGoal, imageFilesOf, normalizePlan, rosterFor, planRulesFor, MAX_EXTERNAL_PLAN_TASKS } from "./executor.js";
+import { draftView, validateReviewedPlan, routineGoalOf } from "./plan-review.js"; // การ์ดแผนให้แก้ก่อนเริ่มงาน (docs/19-plan-review.md)
+import { createRoutine } from "./routines.js";
 import { recordUsage, recordDone, recordFailed, recordInterrupted, recordHandoff, recordQuality, recordToolUse, fmtDuration } from "./metrics.js";
 import { ROLES, estimateCost, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH, MAX_NAME_LENGTH, MAX_NICK_LENGTH } from "./agents.js";
 import { liveAvailable } from "./llm.js";
@@ -95,8 +97,9 @@ function projectFor(jobId, role = "captain") {
  * @param {string|null} [opts.webhookUrl] ปลายทางแจ้งผลเฉพาะโจทย์นี้ (ตรวจ host แล้ว)
  * @param {object|null} [opts.routine]    งานประจำที่สั่ง { id, name } (routines.js)
  * @param {object[]} [opts.attachments]   ไฟล์แนบที่ตรวจแล้ว [{ id, name, mime, kind, bytes }] (uploads.js resolveAttachments)
+ * @param {boolean} [opts.reviewPlan]     กัปตันวางแผนแล้วหยุดรอผู้ใช้ตรวจ/แก้การ์ดแผนก่อนเริ่ม (plan_review — docs/19-plan-review.md)
  */
-export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [] } = {}) {
+export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false } = {}) {
   goal = String(goal || "").trim();
   if (!goal) throw new HttpError(400, "กรุณาระบุโจทย์งาน");
   if (goal.length > 2000) throw new HttpError(400, "โจทย์ยาวเกิน 2000 ตัวอักษร");
@@ -109,7 +112,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
     }
   }
 
-  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments });
+  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments, reviewPlan: reviewPlan === true });
   if (pack) {
     let out;
     try {
@@ -123,7 +126,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
   }
   emitJob("job.created", job);
   const who = source !== "local" ? ` · จาก ${source}${requestedBy ? ` (${requestedBy})` : ""}` : requestedBy ? ` · ${requestedBy}` : "";
-  bus.log(`📥 รับโจทย์ใหม่: "${goal}"${pack ? ` (โปรเจกต์ ${pack.name})` : ""}${who}${job.plan ? ` · มาพร้อมแผน ${job.plan.length} งาน` : ""}${attachments.length ? ` · แนบ ${attachments.length} ไฟล์ (${attachments.map((a) => a.name).join(", ")})` : ""}`, { jobId: job.id });
+  bus.log(`📥 รับโจทย์ใหม่: "${goal}"${pack ? ` (โปรเจกต์ ${pack.name})` : ""}${who}${job.plan ? ` · มาพร้อมแผน ${job.plan.length} งาน` : ""}${attachments.length ? ` · แนบ ${attachments.length} ไฟล์ (${attachments.map((a) => a.name).join(", ")})` : ""}${job.reviewPlan ? " · ตรวจแผนก่อนเริ่ม" : ""}`, { jobId: job.id });
   if (pack) {
     const ctx = projectFor(job.id, "captain");
     const included = buildProjectContext(pack, { role: "captain" }).files.filter((f) => !f.skippedReason).length;
@@ -156,27 +159,21 @@ async function planAndStart(job) {
     const planned = job.plan?.length || 0;
     job.planSource = external ? "external" : "captain";
     job.plan = null; // แผนดิบถูกแปลงเป็นงานย่อยแล้ว (plan.json เก็บฉบับที่ใช้จริง)
-
-    const created = plan.tasks.map((t, i) =>
-      createTask({ jobId: job.id, seq: i + 1, title: t.title, description: t.description, role: t.role, preferredAgentId: t.assignee || null, note: external ? `สร้างตามแผนจาก ${job.source}${i >= planned ? " (กัปตันเติม QA)" : ""}` : "สร้างงานโดยกัปตัน" }),
-    );
-    created.forEach((t) => {
-      const pref = t.preferredAgentId ? getAgent(t.preferredAgentId) : null;
-      if (pref) t.history.push({ t: now(), type: "planned", agentId: pref.id, note: `กัปตันเลือก ${pref.name} ตามหน้าที่` });
-    });
-    plan.tasks.forEach((t, i) => {
-      created[i].dependsOn = (t.dependsOn || []).map((idx) => created[idx]?.id).filter(Boolean);
-      created[i].reviewOfId = t.reviewOf !== null && t.reviewOf !== undefined ? created[t.reviewOf]?.id || null : null;
-    });
-    job.taskIds = created.map((t) => t.id);
-    job.status = "running";
     job.planCostUsd = recordUsage(cap, null, plan.usage, plan.model || cap.model);
     cap.metrics.tasksDone += 1;
     cap.metrics.busyMs += now() - t0;
     cap.metrics.totalDurationMs += now() - t0;
 
-    created.forEach((t) => emitTask("task.created", t));
-    emitJob("job.planned", job);
+    if (job.reviewPlan) { // การ์ดแผน: หยุดรอผู้ใช้ตรวจ/แก้ก่อน (approvePlan / cancelPlan) — กัปตันว่างทันที ไม่ถือโจทย์ค้าง
+      job.status = "plan_review";
+      job.draftPlan = { tasks: draftView(plan.tasks), at: now(), external };
+      emitJob("job.updated", job);
+      bus.publish("plan.review", { action: "waiting", job });
+      bus.log(`📝 กัปตันร่างแผน ${plan.tasks.length} งานสำหรับ "${shorten(goal, 50)}" — รอคุณตรวจและแก้ก่อนเริ่ม (กด "ตรวจแผน" ที่แถวโจทย์)`, { jobId: job.id, level: "warn" });
+      return job;
+    }
+
+    const created = startTasks(job, plan.tasks, (i) => (external ? `สร้างตามแผนจาก ${job.source}${i >= planned ? " (กัปตันเติม QA)" : ""}` : "สร้างงานโดยกัปตัน"));
     bus.log(external
       ? `📋 กัปตันรับแผน ${planned} งานจาก ${job.source} ตรวจแล้วได้ ${created.length} งานย่อย${created.length > planned ? ` (เติม QA ${created.length - planned} งาน)` : ""} และเริ่มมอบหมาย`
       : `🧭 กัปตันแตกโจทย์เป็น ${created.length} งานย่อย และเริ่มมอบหมาย`, { jobId: job.id });
@@ -192,6 +189,98 @@ async function planAndStart(job) {
     captainFree(cap);
   }
   tick();
+  return job;
+}
+
+/** สร้างงานย่อยจากแผนที่ normalize แล้ว (ลำดับ/พึ่งพา/QA) → โจทย์เริ่มวิ่ง · noteOf(i) = ข้อความในประวัติงาน */
+function startTasks(job, planTasks, noteOf) {
+  const created = planTasks.map((t, i) =>
+    createTask({ jobId: job.id, seq: i + 1, title: t.title, description: t.description, role: t.role, preferredAgentId: t.assignee || null, note: noteOf(i), due: t.due || null }),
+  );
+  created.forEach((t) => {
+    const pref = t.preferredAgentId ? getAgent(t.preferredAgentId) : null;
+    if (pref) t.history.push({ t: now(), type: "planned", agentId: pref.id, note: `กัปตันเลือก ${pref.name} ตามหน้าที่` });
+  });
+  planTasks.forEach((t, i) => {
+    created[i].dependsOn = (t.dependsOn || []).map((idx) => created[idx]?.id).filter(Boolean);
+    created[i].reviewOfId = t.reviewOf !== null && t.reviewOf !== undefined ? created[t.reviewOf]?.id || null : null;
+  });
+  job.taskIds = created.map((t) => t.id);
+  job.status = "running";
+  created.forEach((t) => emitTask("task.created", t));
+  emitJob("job.planned", job);
+  return created;
+}
+
+// ====================================================================
+// การ์ดแผน (docs/19-plan-review.md): อนุมัติแผนที่แก้แล้ว / ยกเลิกโจทย์ก่อนเริ่ม
+// ====================================================================
+const ROLE_TH_PLAN = { marketer: "นักการตลาด", researcher: "นักวิจัย", finance: "การเงิน/กลยุทธ์", engineer: "วิศวกร AI", coder: "นักพัฒนา" };
+function planReviewJob(jobId) {
+  const job = getJob(jobId);
+  if (!job) throw new HttpError(404, "ไม่พบโจทย์");
+  if (job.status !== "plan_review" || !job.draftPlan) throw new HttpError(409, "โจทย์นี้ไม่ได้รอตรวจแผนแล้ว (อนุมัติหรือยกเลิกไปแล้ว)");
+  return job;
+}
+const draftKey = (list) => JSON.stringify((list || []).map((t) => [t.title, t.description, t.assignee || t.role, t.dependsOn || [], t.due || "", t.repeat || null]));
+
+/**
+ * อนุมัติแผน: tasks = แผนที่ผู้ใช้แก้ (ไม่ส่ง = ใช้ร่างของกัปตันตามเดิม) → ตรวจซ้ำฝั่งเซิร์ฟเวอร์
+ *   งานทำซ้ำ → งานประจำ (routines.js) · งานครั้งเดียว → งานย่อยของโจทย์นี้ (เติม QA ให้งานผลิตชิ้นสุดท้ายถ้าไม่มี)
+ * @returns {{ job, routines: object[] }}
+ */
+export function approvePlan(jobId, { tasks, by = "dashboard" } = {}) {
+  const job = planReviewJob(jobId);
+  const pack = getJobContext(job.id)?.pack || null;
+  const roster = rosterFor(pack);
+  const rules = planRulesFor(pack);
+  const input = Array.isArray(tasks) ? tasks : job.draftPlan.tasks;
+  let reviewed;
+  try { reviewed = validateReviewedPlan(input, { roster, allowedRoles: rules.allowedRoles }); } catch (err) { throw new HttpError(400, err.message); }
+  const routines = [];
+  for (const r of reviewed.recurring) {
+    try {
+      const rt = createRoutine({ type: "job", name: r.title, goal: routineGoalOf(r, ROLE_TH_PLAN), project: job.project, schedule: r.schedule });
+      routines.push({ id: rt.id, name: rt.name, schedule: r.scheduleText });
+    } catch (err) {
+      throw new HttpError(err.status || 400, `สร้างงานประจำ "${r.title}" ไม่ได้: ${err.message}${routines.length ? ` (สร้างไปแล้ว ${routines.length} รายการ — ดูที่หน้างานประจำ)` : ""}`);
+    }
+  }
+  const edited = draftKey(input) !== draftKey(job.draftPlan.tasks);
+  job.planReview = { at: now(), by, edited, tasks: reviewed.oneTime.length, routines };
+  job.draftPlan = null;
+  const routineNote = routines.length ? ` · ตั้งเป็นงานประจำ ${routines.length} รายการ (${routines.map((r) => `${r.name} — ${r.schedule}`).join(", ")})` : "";
+  if (!reviewed.oneTime.length) { // ทุกงานเป็นงานทำซ้ำ → โจทย์นี้จบที่การตั้งงานประจำ
+    job.status = "done";
+    job.finishedAt = now();
+    job.durationMs = job.finishedAt - job.createdAt;
+    job.costUsd = job.planCostUsd || 0;
+    job.result = `# ${job.goal}\n\nแผนนี้เป็นงานทำซ้ำทั้งหมด — ตั้งเป็นงานประจำแล้ว ${routines.length} รายการ:\n\n${routines.map((r) => `- **${r.name}** — ${r.schedule}`).join("\n")}\n\nดู/แก้ได้ที่หน้า /routines`;
+    emitJob("job.completed", job);
+    bus.log(`✅ อนุมัติแผน "${shorten(job.goal, 50)}" โดย ${by}${routineNote} — ไม่มีงานครั้งเดียว โจทย์นี้จบแล้ว`, { jobId: job.id });
+    return { job, routines };
+  }
+  const planTasks = normalizePlan(reviewed.oneTime, roster, { allowedRoles: rules.allowedRoles, maxTasks: MAX_EXTERNAL_PLAN_TASKS, maxTasksCap: MAX_EXTERNAL_PLAN_TASKS });
+  reviewed.oneTime.forEach((t, i) => { if (planTasks[i] && t.due) planTasks[i].due = t.due; });
+  const n = reviewed.oneTime.length;
+  const created = startTasks(job, planTasks, (i) => (i >= n ? "กัปตันเติม QA หลังผู้ใช้อนุมัติแผน" : edited ? "สร้างตามแผนที่ผู้ใช้แก้ในการ์ดแผน" : "สร้างตามแผนของกัปตัน (ผู้ใช้อนุมัติแล้ว)"));
+  bus.log(`✅ อนุมัติแผน "${shorten(job.goal, 50)}" โดย ${by}${edited ? " (แก้ก่อนอนุมัติ)" : ""} — เริ่ม ${created.length} งานย่อย${created.length > n ? ` (เติม QA ${created.length - n} งาน)` : ""}${routineNote}`, { jobId: job.id });
+  tick();
+  return { job, routines };
+}
+
+/** ยกเลิกโจทย์ที่รอตรวจแผน (ไม่เริ่มงานใด ๆ) */
+export function cancelPlan(jobId, { reason = "", by = "dashboard" } = {}) {
+  const job = planReviewJob(jobId);
+  job.status = "failed";
+  job.finishedAt = now();
+  job.durationMs = job.finishedAt - job.createdAt;
+  job.costUsd = job.planCostUsd || 0;
+  job.error = `ยกเลิกก่อนเริ่มงาน (ไม่อนุมัติแผน)${reason ? `: ${reason}` : ""}`.slice(0, 300);
+  job.draftPlan = null;
+  job.planReview = { at: now(), by, cancelled: true };
+  emitJob("job.failed", job);
+  bus.log(`🛑 ยกเลิกโจทย์ "${shorten(job.goal, 50)}" ก่อนเริ่มงาน (ไม่อนุมัติแผน) โดย ${by}${reason ? ` — ${reason}` : ""}`, { jobId: job.id, level: "warn" });
   return job;
 }
 

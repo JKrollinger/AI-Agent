@@ -339,8 +339,14 @@ async function handleApi(req, res, url, auth) {
       const b = dailyBudget(auth.name);
       if (!b.ok) throw new orch.HttpError(429, `โทเคน "${auth.name}" ใช้งบรายวันครบแล้ว (ใช้ไป $${b.used.toFixed(4)} จากงบ $${b.limit.toFixed(2)} ต่อวัน) — รอวันถัดไป หรือเพิ่ม TOKEN_DAILY_USD ใน .env แล้วรีสตาร์ต`);
     }
-    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, source: sourceOf(auth), sourceKind: auth.kind });
-    return sendJson(res, 202, { job }); // 202 = รับแล้ว กัปตันกำลังวางแผน (ติดตามทาง SSE หรือ GET /api/jobs/:id)
+    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, reviewPlan: body.reviewPlan === true, source: sourceOf(auth), sourceKind: auth.kind });
+    return sendJson(res, 202, { job }); // 202 = รับแล้ว กัปตันกำลังวางแผน (ติดตามทาง SSE หรือ GET /api/jobs/:id) · reviewPlan = หยุดที่การ์ดแผนก่อนเริ่ม
+  }
+  if (m === "POST" && seg[1] === "jobs" && seg[2] && seg[3] === "plan") { // การ์ดแผน (docs/19-plan-review.md): /plan = อนุมัติ (+ แผนที่แก้) · /plan/cancel = ยกเลิกโจทย์ก่อนเริ่ม — ผู้ดูแลเท่านั้น
+    const body = await readBody(req);
+    const id = decodeURIComponent(seg[2]);
+    if (seg[4] === "cancel" && !seg[5]) return sendJson(res, 200, { job: orch.cancelPlan(id, { reason: cleanText(body.reason, 300), by: sourceOf(auth) }) });
+    if (!seg[4]) return sendJson(res, 202, orch.approvePlan(id, { tasks: Array.isArray(body.tasks) ? body.tasks : undefined, by: sourceOf(auth) }));
   }
   if (m === "POST" && pathname === "/api/uploads") { // ไฟล์แนบ: JSON { name, data: base64 } (คง Content-Type JSON ไว้กัน CSRF) → { upload: { id, name, mime, kind, bytes } }
     if (external && !jobRateOk()) throw new orch.HttpError(429, `อัปโหลดจากภายนอกได้ไม่เกิน ${JOB_RATE_LIMIT} ครั้งต่อ 10 นาที`);
@@ -738,7 +744,7 @@ state.online.auth = AUTH.mode;
 attachWriter(bus, { agentNameOf: (id, pack) => displayNameFor(state.agents.get(id), pack) || "" }); // ไฟล์ใน .grock/out ใช้ชื่อเฉพาะโปรเจกต์ (project.json roles/agents .name)
 attachTokenMeter(bus); // ต้นทุนของโจทย์ที่สั่งผ่านโทเคน → งบรายวัน (data/token-usage.json)
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
-attachInboxNotify(bus, { listRequests: approvals.listRequests }); // คำขออนุญาต/คำถามใหม่ → "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Telegram ผ่าน Hermes)
+attachInboxNotify(bus, { listRequests: approvals.listRequests, listPlans: () => [...state.jobs.values()].filter((j) => j.status === "plan_review") }); // คำขออนุญาต/คำถาม/การ์ดแผนใหม่ → "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Telegram ผ่าน Hermes)
 backlog.attachBacklog(bus); // งานค้างที่ส่งให้ทีม: โจทย์เสร็จ → รอตรวจ, ล้มเหลว → กลับมาค้าง; QA รับพร้อมหมายเหตุ → รายการใหม่
 // งานประจำ: ตรวจทุก 20 วินาที (โซนเวลา ROUTINES_TZ) + รันย้อนรอบที่พลาดตอนเครื่องปิด — ROUTINES=0 ปิด
 const ROUTINES_START = routines.startScheduler({
@@ -746,7 +752,7 @@ const ROUTINES_START = routines.startScheduler({
   runBrief: ({ routine }) => brief.createBrief({ by: `routine:${routine.id}`, notify: true }),
 });
 // ไฟล์แนบเก่ากว่า UPLOAD_KEEP_DAYS ถูกลบตอนเริ่มและทุก 6 ชั่วโมง (เว้นไฟล์ของโจทย์ที่ยังวิ่งอยู่)
-const pruneUploads = () => { try { const keep = new Set([...state.jobs.values()].filter((j) => ["planning", "running", "synthesizing"].includes(j.status)).flatMap((j) => (j.attachments || []).map((a) => a.id))); const n = uploads.pruneUploads({ keep }); if (n) bus.log(`🧹 ลบไฟล์แนบที่เก่ากว่า ${uploads.KEEP_DAYS} วัน ${n} ไฟล์`); } catch (err) { console.warn(`[uploads] ${err.message}`); } };
+const pruneUploads = () => { try { const keep = new Set([...state.jobs.values()].filter((j) => ["planning", "plan_review", "running", "synthesizing"].includes(j.status)).flatMap((j) => (j.attachments || []).map((a) => a.id))); const n = uploads.pruneUploads({ keep }); if (n) bus.log(`🧹 ลบไฟล์แนบที่เก่ากว่า ${uploads.KEEP_DAYS} วัน ${n} ไฟล์`); } catch (err) { console.warn(`[uploads] ${err.message}`); } };
 pruneUploads();
 setInterval(pruneUploads, 6 * 3600_000).unref();
 // ดัชนีค้นหา: สร้างจากโจทย์ที่โหลดจาก state.db + งานค้าง + งานประจำ แล้วตามทันด้วย event

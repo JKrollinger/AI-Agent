@@ -19,7 +19,7 @@ export const MAX_ROUTINES = 100;
 export const MAX_NAME = 80;
 export const MAX_GOAL = 2000;
 const NONCE_TTL_MS = 10 * 60_000;
-const ACTIVE_JOB = new Set(["planning", "running", "synthesizing"]);
+const ACTIVE_JOB = new Set(["planning", "plan_review", "running", "synthesizing"]);
 export const DOW_TH = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 
 /** โซนเวลาที่ใช้ (ตรวจว่า Intl รู้จัก ไม่งั้นใช้ Asia/Bangkok) */

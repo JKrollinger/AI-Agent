@@ -1,7 +1,7 @@
 // state-db.js — สถานะถาวรด้วย SQLite (node:sqlite ของ Node 22.13+/24) ไฟล์ data/state.db
 //   แบบ write-through: หน่วยความจำ (state.js) ยังเป็นแหล่งความจริงตอนรัน ทุก event ของโจทย์/งาน/ตัวชี้วัดถูกเขียนลงฐานทันที
 //   รีสตาร์ตแล้ว restoreState() โหลดโจทย์ที่จบแล้ว (done/failed) + งานย่อย + ตัวชี้วัดต่อคนกลับมา ให้แท็บผลงาน/ตัวชี้วัดไม่หาย
-//   โจทย์ที่ค้างอยู่ตอนรีสตาร์ต (planning/running/synthesizing) → failed พร้อมเหตุผล และงานย่อยที่ยังไม่จบ → cancelled
+//   โจทย์ที่ค้างอยู่ตอนรีสตาร์ต (planning/plan_review/running/synthesizing) → failed พร้อมเหตุผล และงานย่อยที่ยังไม่จบ → cancelled
 //   ปิดด้วย STATE_DB=0 (เช่นในเทสต์ที่ไม่ต้องการ) — เปิดไม่สำเร็จ (เช่น Node ไม่มี node:sqlite) จะเตือนแล้วทำงานในหน่วยความจำต่อ
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { DATA_DIR } from "./projects.js";
 
 export const STATE_DB_FILE = () => path.join(DATA_DIR, "state.db");
 export const STATE_DB_KEEP = Math.max(10, Math.min(5000, Number(process.env.STATE_DB_KEEP) || 300)); // โจทย์ที่โหลดกลับมาสูงสุด (ใหม่สุดก่อน)
-const ACTIVE_JOB = new Set(["planning", "running", "synthesizing"]);
+const ACTIVE_JOB = new Set(["planning", "plan_review", "running", "synthesizing"]);
 const ACTIVE_TASK = new Set(["queued", "assigned", "running", "review"]);
 const SKIP_EVENTS = new Set(["task.progress", "metrics.updated", "log", "log.history", "snapshot"]);
 const SCHEMA = `

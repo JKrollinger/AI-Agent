@@ -71,6 +71,12 @@
     <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3l6.5 -6.5a3 3 0 0 0 -6 -6l-6.5 6.5a4.5 4.5 0 0 0 9 9l6.5 -6.5"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9.785 6l8.215 8.215l-2.054 2.054a5.81 5.81 0 1 1 -8.215 -8.215l2.054 -2.054z"/><path d="M4 20l3.5 -3.5"/><path d="M15 4l-3.5 3.5"/><path d="M20 9l-3.5 3.5"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M18 11l-6 -6"/><path d="M6 11l6 -6"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M18 13l-6 6"/><path d="M6 13l6 6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></symbol>
   </svg>
 
   <a class="skip-link" href="#goalInput">ข้ามไปยังช่องสั่งงาน</a>
@@ -112,6 +118,8 @@
         <select id="projectSelect" class="proj-select hidden" title="โปรเจกต์ที่จะให้ทีม AI ทำงานให้ (ลงทะเบียนด้วย tools/grock.mjs init)"><option value="">ไม่ระบุโปรเจกต์</option></select>
         <label class="btn ghost icon-only attach-btn" for="attachInput" title="แนบไฟล์ให้ทีมดู: ภาพ (png jpg webp gif) PDF หรือข้อความ (txt md csv json) ≤ 10 MB ไม่เกิน 4 ไฟล์ — ลากไฟล์มาวางที่ช่องนี้ก็ได้"><svg class="i" aria-hidden="true"><use href="#i-paperclip"/></svg><span class="sr-only">แนบไฟล์</span></label>
         <input type="file" id="attachInput" class="sr-only" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,.md,.csv,.json" tabindex="-1" />
+        <button type="button" id="longPlanBtn" class="btn ghost icon-only" aria-label="พิมพ์แผนยาว" title="พิมพ์แผนยาวแบบไม่ต้องเรียบเรียง แล้วให้กัปตันแตกเป็นการ์ดแผนให้แก้ก่อนเริ่ม"><svg class="i" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+        <label class="plan-toggle" title="กัปตันวางแผนแล้วหยุดให้คุณแก้งาน ผู้รับผิดชอบ ลำดับ กำหนดส่ง หรือตั้งเป็นงานทำซ้ำ ก่อนเริ่มงานจริง"><input type="checkbox" id="reviewPlanChk" /><span>ตรวจแผนก่อนเริ่ม</span></label>
         <button type="submit" class="btn primary"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>มอบหมายงาน</span></button>
         <button type="button" id="demoBtn" class="btn ghost" title="สั่งโจทย์ตัวอย่างเพื่อดูทีมทำงาน">ลองงานตัวอย่าง</button>
         <div class="attach-list" id="attachList" aria-live="polite" hidden></div>
@@ -161,6 +169,8 @@
   <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
   <dialog id="help" class="modal-dialog confirm help" aria-labelledby="helpTitle"></dialog>
   <dialog id="search" class="modal-dialog search-dlg" aria-label="ค้นหาทั้งระบบ"></dialog>
+  <dialog id="plan" class="modal-dialog plan-dlg" aria-labelledby="planTitle"></dialog>
+  <dialog id="longplan" class="modal-dialog confirm longplan-dlg" aria-labelledby="longPlanTitle"></dialog>
   <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
   <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
