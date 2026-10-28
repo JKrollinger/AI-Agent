@@ -66,8 +66,21 @@ try {
   assert.match(page, /id="data"/); assert.match(page, /\/api\/audit\.csv/);
   console.log("✅ POST /api/backup: state.db มีโจทย์, ไม่มี secrets.json · GET /api/backups · การ์ดข้อมูลในหน้า /settings");
 
-  // ---------- สิทธิ์ ----------
+  // ---------- ค้นหาทั้งระบบ (docs/16 §5) ----------
+  await send("POST", "/api/backlog", { title: "ทำรายงานยอดขายเดือนตุลาคมให้ฝ่ายบัญชี" });
+  r = await json(`/api/search?q=${encodeURIComponent("ยอดขายเดือนตุลาคม")}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.results.find((x) => x.kind === "job")?.id, job.id); assert.equal(r.body.results.find((x) => x.kind === "job").href, `/#result=${job.id}`);
+  assert.ok(r.body.results.some((x) => x.kind === "backlog")); assert.ok(r.body.counts.task >= 0);
+  assert.equal((await json("/api/search?q=%E0%B8%A2")).body.results.length, 0); // 1 ตัวอักษร
   const H = { authorization: `Bearer ${TOKEN}` };
+  r = await json(`/api/search?q=${encodeURIComponent("ยอดขายเดือนตุลาคม")}`, { headers: H });
+  assert.equal(r.status, 200); assert.ok(r.body.results.some((x) => x.kind === "job"));
+  assert.ok(r.body.results.every((x) => ["job", "task", "file"].includes(x.kind)), "โทเคน jobs ไม่เห็นงานค้าง/งานประจำ");
+  assert.equal(r.body.counts.backlog, undefined);
+  console.log("✅ GET /api/search: เจอโจทย์ (ลิงก์ผลงาน) + งานค้าง · โทเคน jobs เห็นเฉพาะโจทย์/งาน/ไฟล์");
+
+  // ---------- สิทธิ์ ----------
   assert.equal((await fetch(`${BASE}/api/export`, { headers: H })).status, 403);
   assert.equal((await fetch(`${BASE}/api/audit.csv`, { headers: H })).status, 403);
   assert.equal((await send("POST", "/api/backup", {}, H)).status, 403);

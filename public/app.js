@@ -1196,7 +1196,7 @@ function openModal(dlg, focusSel, returnTo) {
   if (!dlg.open) { dlg._returnFocus = returnTo || document.activeElement; dlg.showModal(); }
   setTimeout(() => { const el = (focusSel && $(focusSel)) || dlg.querySelector("button, [href], input, select, textarea"); el?.focus(); }, 0); // setTimeout ไม่ใช่ rAF: แท็บเบื้องหลังก็ยังย้ายโฟกัส
 }
-for (const id of ["settings", "screen", "confirm", "help"]) {
+for (const id of ["settings", "screen", "confirm", "help", "search"]) {
   const dlg = $(`#${id}`);
   dlg.addEventListener("close", () => { const rf = dlg._returnFocus; dlg._returnFocus = null; if (rf && rf.isConnected && !document.querySelector("dialog[open]")) rf.focus(); });
   dlg.addEventListener("click", (e) => { if (e.target === dlg) requestClose(id); }); // คลิกฉากหลัง
@@ -1206,13 +1206,86 @@ function requestClose(id) {
   if (id === "settings") return closeSettings();
   if (id === "screen") return closeScreen();
   if (id === "confirm") return resolveConfirm("cancel");
-  if (id === "help") { const d = $("#help"); if (d.open) d.close(); }
+  if (id === "help" || id === "search") { const d = $(`#${id}`); if (d.open) d.close(); }
 }
+
+// ---------------------------------------------------------------------------
+// ค้นหาทั้งระบบ (GET /api/search — docs/16-data.md §5): ปุ่มแว่นขยาย / Ctrl+K · พิมพ์ ≥ 2 ตัวอักษร หน่วง 250 ms
+// ผลแยกชนิด (โจทย์ · งานย่อย · ไฟล์ผลงาน · งานค้าง · งานประจำ) · ไฮไลต์คำค้นหลัง escape · ↑↓ เลือก Enter เปิด
+// ---------------------------------------------------------------------------
+const SEARCH_KIND = { job: ["โจทย์", "clipboard-list"], task: ["งานย่อย", "users"], file: ["ไฟล์ผลงาน", "file-text"], backlog: ["งานค้าง", "clipboard-check"], routine: ["งานประจำ", "clock"] };
+const SEARCH_STATUS = { done: "เสร็จ", failed: "ล้มเหลว", running: "กำลังทำ", planning: "วางแผน", synthesizing: "กำลังสรุป", cancelled: "ยกเลิก", review: "รอตรวจ", open: "ค้าง", doing: "กำลังทำ", enabled: "เปิด", disabled: "ปิด" };
+/** escape ทุกส่วนก่อน แล้วค่อยครอบคำที่ตรง (ไม่สนตัวพิมพ์) ด้วย <mark> — ข้อความจากผลงาน/ไฟล์ไม่มีทางกลายเป็น HTML */
+function highlight(text, q) {
+  const t = String(text || ""), lt = t.toLowerCase(), lq = String(q || "").toLowerCase();
+  if (!lq || lt.length !== t.length) return esc(t); // ตัวพิมพ์เล็กที่ยาวไม่เท่าเดิม (อักษรพิเศษ) — ไม่ไฮไลต์ดีกว่าไฮไลต์ผิดตำแหน่ง
+  let out = "", i = 0, j;
+  while ((j = lt.indexOf(lq, i)) >= 0) { out += `${esc(t.slice(i, j))}<mark>${esc(t.slice(j, j + lq.length))}</mark>`; i = j + lq.length; }
+  return out + esc(t.slice(i));
+}
+let searchTimer = 0, searchSeq = 0;
+function openSearch() {
+  const dlg = $("#search");
+  if (!dlg.firstChild) {
+    dlg.innerHTML = `<div class="modal search-modal"><div class="m-head"><label class="search-field" for="searchInput">${icon("search")}<span class="sr-only">ค้นหาทั้งระบบ</span><input id="searchInput" type="search" placeholder="ค้นหาโจทย์ ผลงาน ไฟล์ งานค้าง งานประจำ…" autocomplete="off" spellcheck="false" maxlength="100" aria-describedby="searchHint" aria-controls="searchResults" /></label><button type="button" class="btn ghost icon-only close" data-close-search aria-label="ปิด">${icon("x")}</button></div>
+      <div class="m-body search-results" id="searchResults" aria-live="polite"><div class="empty small">${icon("search")}<span>พิมพ์อย่างน้อย 2 ตัวอักษร — ค้นได้ทั้งภาษาไทยและอังกฤษ</span></div></div>
+      <div class="m-foot search-foot" id="searchHint"><span><kbd>↑</kbd><kbd>↓</kbd> เลือก · <kbd>Enter</kbd> เปิด · <kbd>Esc</kbd> ปิด</span></div></div>`;
+    $("#searchInput").addEventListener("input", (e) => { clearTimeout(searchTimer); const q = e.target.value.trim(); searchTimer = setTimeout(() => runSearch(q), 250); });
+  }
+  openModal(dlg, "#searchInput");
+  setTimeout(() => $("#searchInput")?.select(), 0);
+}
+async function runSearch(q) {
+  const box = $("#searchResults"); if (!box) return;
+  const seq = ++searchSeq;
+  if ([...q].length < 2) { box.innerHTML = `<div class="empty small">${icon("search")}<span>พิมพ์อย่างน้อย 2 ตัวอักษร — ค้นได้ทั้งภาษาไทยและอังกฤษ</span></div>`; return; }
+  box.setAttribute("aria-busy", "true");
+  try {
+    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store", headers: { accept: "application/json" } });
+    const d = await r.json().catch(() => ({}));
+    if (seq !== searchSeq) return; // คำค้นใหม่กว่ามาแล้ว
+    if (!r.ok) throw new Error(d.error || `ค้นหาไม่สำเร็จ (HTTP ${r.status})`);
+    box.innerHTML = searchHtml(d);
+  } catch (e) { if (seq === searchSeq) box.innerHTML = `<div class="empty small">${icon("circle-x")}<span>${esc(e.message)}</span></div>`; }
+  finally { if (seq === searchSeq) box.removeAttribute("aria-busy"); }
+}
+function searchHtml(d) {
+  if (!d.results?.length) return `<div class="empty small">${icon("search")}<span>ไม่พบ “${esc(d.q)}”</span></div>`;
+  const groups = new Map();
+  for (const x of d.results) { if (!groups.has(x.kind)) groups.set(x.kind, []); groups.get(x.kind).push(x); }
+  return [...groups].map(([kind, list]) => {
+    const [label, ic] = SEARCH_KIND[kind] || [kind, "search"];
+    const more = (d.counts?.[kind] || 0) - list.length;
+    return `<section class="sr-group" aria-label="${esc(label)}"><h3>${icon(ic, "sm")} ${esc(label)} <span class="count">${d.counts?.[kind] || list.length}</span></h3><ul>${list.map((x) => `<li><a class="sr-item" href="${esc(x.href)}"${x.kind === "file" ? ' target="_blank" rel="noopener"' : ""}>
+      <span class="sr-title">${highlight(x.title, d.q)}</span>${x.snippet ? `<span class="sr-snip">${highlight(x.snippet, d.q)}</span>` : ""}
+      <span class="sr-meta">${x.status ? `<span class="chip ${esc(x.status)}">${esc(SEARCH_STATUS[x.status] || x.status)}</span>` : ""}${x.ts ? `<span>${esc(new Date(x.ts).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }))}</span>` : ""}</span></a></li>`).join("")}</ul>${more > 0 ? `<p class="sr-more">อีก ${more} รายการ — พิมพ์ให้เจาะจงขึ้น</p>` : ""}</section>`;
+  }).join("");
+}
+document.addEventListener("click", (e) => {
+  const el = e.target instanceof Element ? e.target : null; if (!el) return;
+  if (el.closest("#searchBtn")) { openSearch(); return; }
+  if (el.closest("[data-close-search]")) { requestClose("search"); return; }
+  const a = el.closest(".sr-item");
+  if (a && a.getAttribute("href").startsWith("/#") && location.pathname === "/") { // ลิงก์ในหน้าเดียวกัน: ปิดกล่องแล้วให้ applyHash เปิดโจทย์/ผลงาน
+    e.preventDefault();
+    requestClose("search");
+    const h = a.getAttribute("href").slice(1);
+    if (location.hash === h) applyHash(); else location.hash = h;
+  } else if (a) requestClose("search");
+});
+$("#search").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const items = $$("#searchResults .sr-item"); if (!items.length) return;
+  const i = items.indexOf(document.activeElement);
+  e.preventDefault();
+  if (e.key === "ArrowDown") items[i < 0 ? 0 : Math.min(items.length - 1, i + 1)].focus();
+  else if (i <= 0) $("#searchInput").focus(); else items[i - 1].focus();
+});
 function openHelp() {
   const dlg = $("#help");
   dlg.innerHTML = `<div class="modal"><div class="m-head"><h2 id="helpTitle">ช่วยเหลือและคีย์ลัด</h2><button type="button" class="btn ghost icon-only close" data-close-help aria-label="ปิด">${icon("x")}</button></div>
     <div class="m-body help-body">
-      <section><h3>คีย์ลัด</h3><dl><dt><kbd>/</kbd></dt><dd>ไปที่ช่องพิมพ์โจทย์</dd><dt><kbd>?</kbd></dt><dd>เปิดหน้านี้</dd><dt><kbd>Esc</kbd></dt><dd>ปิดรายละเอียด/กล่องที่เปิดอยู่</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>สลับแท็บ งาน · ตัวชี้วัด · บันทึก · ผลงาน (เมื่อโฟกัสอยู่ที่แท็บ)</dd><dt><kbd>Tab</kbd> <kbd>Enter</kbd></dt><dd>ทุกแถว/การ์ดเป็นปุ่ม เปิดรายละเอียดด้วยคีย์บอร์ดได้</dd></dl></section>
+      <section><h3>คีย์ลัด</h3><dl><dt><kbd>/</kbd></dt><dd>ไปที่ช่องพิมพ์โจทย์</dd><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>ค้นหาทั้งระบบ: โจทย์ ผลงาน ไฟล์ งานค้าง งานประจำ</dd><dt><kbd>?</kbd></dt><dd>เปิดหน้านี้</dd><dt><kbd>Esc</kbd></dt><dd>ปิดรายละเอียด/กล่องที่เปิดอยู่</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>สลับแท็บ งาน · ตัวชี้วัด · บันทึก · ผลงาน (เมื่อโฟกัสอยู่ที่แท็บ)</dd><dt><kbd>Tab</kbd> <kbd>Enter</kbd></dt><dd>ทุกแถว/การ์ดเป็นปุ่ม เปิดรายละเอียดด้วยคีย์บอร์ดได้</dd></dl></section>
       <section><h3>ไทม์ไลน์ 5 ขั้นของงาน</h3><p>สั่งงาน → รับงาน → กำลังทำ → ตรวจ QA → เสร็จ — จุดเขียว = ผ่านแล้ว, จุดน้ำเงินเต้น = ขั้นปัจจุบัน, จุดแดง = ล้มเหลว/ยกเลิก</p></section>
       <section><h3>คะแนน QA</h3><p>ผู้ตรวจคุณภาพให้ 0–100 ต่อผลงาน ต่ำกว่าเกณฑ์ (ค่าเริ่มต้น 70 — โปรเจกต์ตั้งเองได้) จะส่งกลับให้คนเดิมแก้ ไม่เกิน 3 รอบ; สีเขียว = ผ่าน สีส้ม = ไม่ผ่านเกณฑ์</p></section>
       <section><h3>รอการอนุมัติของคุณ</h3><p>patch ที่นักพัฒนาแก้ไฟล์จริง (แท็บงาน → แถว “patch รออนุมัติ”) และผลงานที่พร้อม push ขึ้น remote (แท็บผลงาน) — ไฟล์จริง/remote ไม่ถูกแตะจนกว่าคุณจะกดอนุมัติ</p></section>
@@ -1563,6 +1636,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !document.querySelector("dialog[open]") && S.selected) { e.preventDefault(); closeDrawer(); }
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && !document.querySelector("dialog[open]")) { e.preventDefault(); $("#goalInput").focus(); }
   if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") && !document.querySelector("dialog[open]")) { e.preventDefault(); openHelp(); }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k" && (!document.querySelector("dialog[open]") || $("#search").open)) { e.preventDefault(); openSearch(); } // ค้นหาทั้งระบบ (ทำงานแม้อยู่ในช่องพิมพ์)
 });
 // นาฬิกาบนหัวแดชบอร์ด: เวลาจริงของเครื่องที่เปิดหน้าเว็บ + วันที่ไทย (พ.ศ.) อัปเดตทุกวินาที
 function startClock() {

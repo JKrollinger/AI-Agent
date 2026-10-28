@@ -17,6 +17,7 @@ import * as routines from "./routines.js"; // งานประจำตาม�
 import * as brief from "./brief.js"; // สรุปตอนเช้าสำหรับผู้บริหาร (docs/15-routines.md §4)
 import { createBackup, listBackups, BACKUP_ROOT } from "./backup.js"; // สำรอง/กู้คืน (docs/16-data.md) — กู้คืนผ่าน CLI เท่านั้น
 import { exportJson, auditCsv } from "./export.js"; // ส่งออก JSON ไม่มีความลับ + audit CSV
+import * as finder from "./search.js"; // ค้นหาทั้งระบบ (SQLite FTS5 trigram ในหน่วยความจำ — docs/16-data.md §5)
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -463,6 +464,12 @@ async function handleApi(req, res, url, auth) {
   if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "routines" || seg[1] === "brief") return await handleRoutines(req, res, seg); // งานประจำ + สรุปตอนเช้า — docs/15-routines.md (ผู้ดูแลเท่านั้น)
   if (["export", "audit.csv", "backup", "backups"].includes(seg[1]) && !seg[2]) return await handleData(req, res, url); // สำรอง/ส่งออก — docs/16-data.md (ผู้ดูแลเท่านั้น)
+  if (m === "GET" && pathname === "/api/search") { // ค้นหาทั้งระบบ — โทเคน jobs เห็นเฉพาะโจทย์/งาน/ไฟล์ผลงาน (ที่ GET /api/jobs* อ่านได้อยู่แล้ว)
+    if (!finder.searchAvailable()) throw new orch.HttpError(503, "ดัชนีค้นหาใช้ไม่ได้ (node:sqlite ไม่มี FTS5) — ดู log ตอนเริ่มเซิร์ฟเวอร์");
+    const visible = auth.kind === "token" && auth.scope !== "admin" ? ["job", "task", "file"] : finder.KINDS;
+    const want = String(url.searchParams.get("kinds") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    return sendJson(res, 200, finder.search(url.searchParams.get("q"), { kinds: want.length ? visible.filter((k) => want.includes(k)) : visible, perKind: Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 8)) }));
+  }
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
@@ -696,6 +703,8 @@ const ROUTINES_START = routines.startScheduler({
   submitJob: (goal, opts) => orch.submitJob(goal, opts),
   runBrief: ({ routine }) => brief.createBrief({ by: `routine:${routine.id}`, notify: true }),
 });
+// ดัชนีค้นหา: สร้างจากโจทย์ที่โหลดจาก state.db + งานค้าง + งานประจำ แล้วตามทันด้วย event
+if (await finder.openSearch()) { finder.rebuild(); finder.attachSearch(bus); }
 
 // ---------- เครื่องมือสร้างภาพ (server/adapters/image.js) — คีย์อยู่ใน .env เท่านั้น ----------
 const IMAGE = imageConfig();

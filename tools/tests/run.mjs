@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ALL = ["test-projects.mjs", "test-templates.mjs", "test-plan-rules.mjs", "test-review2.mjs", "test-apply.mjs", "test-hermes.mjs", "test-storage.mjs", "test-state-db.mjs", "test-auth.mjs", "test-image.mjs", "test-llm.mjs", "test-integrations.mjs", "test-backlog.mjs", "test-security.mjs", "test-approvals.mjs", "test-routines.mjs", "test-backup.mjs", "e2e-projects.mjs", "e2e-templates.mjs", "e2e-apply.mjs", "e2e-hermes.mjs", "e2e-online.mjs", "e2e-image.mjs", "e2e-image-redo.mjs", "e2e-integrations.mjs", "e2e-backlog.mjs", "e2e-security.mjs", "e2e-approvals.mjs", "e2e-routines.mjs", "e2e-backup.mjs"];
+const ALL = ["test-projects.mjs", "test-templates.mjs", "test-plan-rules.mjs", "test-review2.mjs", "test-apply.mjs", "test-hermes.mjs", "test-storage.mjs", "test-state-db.mjs", "test-auth.mjs", "test-image.mjs", "test-llm.mjs", "test-integrations.mjs", "test-backlog.mjs", "test-security.mjs", "test-approvals.mjs", "test-routines.mjs", "test-backup.mjs", "test-search.mjs", "e2e-projects.mjs", "e2e-templates.mjs", "e2e-apply.mjs", "e2e-hermes.mjs", "e2e-online.mjs", "e2e-image.mjs", "e2e-image-redo.mjs", "e2e-integrations.mjs", "e2e-backlog.mjs", "e2e-security.mjs", "e2e-approvals.mjs", "e2e-routines.mjs", "e2e-backup.mjs"];
 const filter = process.argv.slice(2);
 const files = filter.length ? ALL.filter((f) => filter.some((x) => f.includes(x))) : ALL;
 const results = [];

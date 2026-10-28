@@ -87,6 +87,7 @@
     </div>
     <time id="clock" class="clock" title="เวลาปัจจุบันของเครื่องที่เปิดหน้าเว็บ"><b>--:--:--</b><small></small></time>
     <div class="topbar-actions">
+      <button type="button" id="searchBtn" class="btn ghost icon-only" aria-label="ค้นหาทั้งระบบ" title="ค้นหาโจทย์ ผลงาน ไฟล์ งานค้าง งานประจำ (Ctrl+K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
       <button type="button" id="helpBtn" class="btn ghost icon-only" aria-label="ช่วยเหลือและคีย์ลัด" title="ช่วยเหลือและคีย์ลัด (กด ?)"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button>
       <button type="button" id="notifyBtn" class="btn ghost icon-only hidden" aria-label="เปิดการแจ้งเตือนเมื่อมีเรื่องรอคุณ" title="เปิดการแจ้งเตือนของเบราว์เซอร์ เมื่อ AI ขออนุญาตหรือถามคุณ"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg></button>
       <a class="btn ghost" href="/backlog" id="backlogLink" title="งานค้าง: สิ่งที่ยังไม่เสร็จ ติ๊กได้ และส่งต่อให้ทีม AI ทำ"><svg class="i" aria-hidden="true"><use href="#i-clipboard-list"/></svg><span>งานค้าง</span><span class="count" id="backlogCount"></span></a>
@@ -153,6 +154,7 @@
   <dialog id="screen" class="modal-dialog" aria-labelledby="screenTitle"></dialog>
   <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
   <dialog id="help" class="modal-dialog confirm help" aria-labelledby="helpTitle"></dialog>
+  <dialog id="search" class="modal-dialog search-dlg" aria-label="ค้นหาทั้งระบบ"></dialog>
   <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
   <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
