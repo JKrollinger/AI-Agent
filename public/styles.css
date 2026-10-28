@@ -1188,3 +1188,40 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
   .plan-dlg .m-foot .btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
   .plan-dlg .m-foot .btn.primary { flex-basis: 100%; }
 }
+
+/* ---------- การ์ดตัดสินใจรวม + ตรวจข้อเท็จจริง (docs/20) ---------- */
+.digest-btn { margin-left: auto; border-color: var(--primary); color: var(--primary); }
+.modal-dialog.digest-dlg { width: min(760px, calc(100vw - 32px)); }
+.dg-body { gap: 10px; }
+.dg-sum { margin: 0; color: var(--text); }
+.dg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dg-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.dg-item.is-ok { border-color: var(--ok); background: var(--ok-soft); }
+.dg-item.is-bad { border-color: var(--bad); background: var(--bad-soft); }
+.dg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dg-title { min-width: 0; overflow-wrap: anywhere; }
+.dg-detail { font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.dg-rec { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dg-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dg-res { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); font-weight: 600; }
+.dg-item.is-ok .dg-res { color: var(--ok-text); }
+.dg-item.is-bad .dg-res { color: var(--bad-text); }
+.fc-run { color: var(--info-text); }
+.fc-box { margin: 6px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card-2); }
+.fc-box > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; font-size: var(--fs-xs); font-weight: 600; }
+.fc-box > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.fc-sum { margin: 0 12px 8px; font-size: var(--fs-xs); }
+.fc-list { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; gap: 6px; }
+.fc-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px; border-radius: var(--radius-sm); background: var(--card); border: 1px solid var(--line); }
+.fc-item.fc-refuted { border-color: var(--bad); }
+.fc-claim { font-weight: 600; overflow-wrap: anywhere; }
+.fc-ev { font-size: var(--fs-xs); color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.fc-src { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: var(--fs-xs); }
+.fc-src a, .fc-src span { display: inline-flex; align-items: center; gap: 3px; }
+@media (max-width: 640px) {
+  .digest-btn { margin-left: 0; flex: 1 1 100%; min-height: 44px; justify-content: center; }
+  .digest-dlg .m-foot { flex-wrap: wrap; }
+  .digest-dlg .m-foot .r-sub { flex-basis: 100%; }
+  .digest-dlg .m-foot .btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+  .fc-item { grid-template-columns: 1fr; }
+}

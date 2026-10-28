@@ -117,6 +117,7 @@ const S = {
   tab: "tasks",
   collapsed: new Set(),
   userToggled: new Set(), // โจทย์ที่ผู้ใช้ยุบ/ขยายเอง — ไม่ยุบอัตโนมัติทับ
+  fcOpen: new Set(), // jobId ที่กางผลตรวจข้อเท็จจริงไว้ (คงไว้ข้ามการวาดใหม่)
   autoCollapsed: new Set(), // โจทย์ที่เสร็จแล้วถูกยุบอัตโนมัติไปแล้วครั้งหนึ่ง
   taskFilter: "all", // all | active | waiting | done
   expandedResults: new Set(),
@@ -283,6 +284,13 @@ function handle(ev) {
       // busy = หน้านี้กำลังอนุมัติ/ยกเลิกเอง (event มาก่อนคำตอบของ API) — ไม่ใช่ถูกทำจากที่อื่น
       if (planEd.jobId === d.job.id && d.job.status !== "plan_review" && !planEd.busy) { planEd.jobId = null; if ($("#plan").open) { $("#plan").close(); toast("แผนนี้ถูกอนุมัติหรือยกเลิกจากที่อื่นแล้ว", "warn"); } }
       break;
+    case "factcheck.done": { // ผลตรวจข้อเท็จจริง (docs/20-decisions.md §3) — ตัวโจทย์มากับ job.updated แล้ว
+      const c = d.counts || {}, j = S.jobs.get(d.jobId);
+      if (j) S.fcOpen.add(j.id);
+      toast(`ตรวจข้อเท็จจริง${d.simulated ? " (จำลอง)" : ""} “${trunc(j?.goal || "", 40)}”: ถูก ${c.supported || 0} · ไม่ถูก ${c.refuted || 0} · ตรวจไม่ได้ ${c.unverifiable || 0} — ดูที่แท็บผลงาน`, c.refuted ? "warn" : "ok", 9000);
+      mark("results");
+      break;
+    }
     case "plan.review": // กัปตันร่างแผนเสร็จ รอตรวจ (docs/19-plan-review.md)
       if (d.job) { upsertJob(d.job); mark("tasks", "kpis"); toast(`กัปตันร่างแผน ${d.job.draftPlan?.tasks?.length || 0} งานแล้ว — กด “ตรวจและแก้แผน” ที่แถวโจทย์ก่อนเริ่ม`, "warn", 9000); notifyInbox({ id: `plan:${d.job.id}`, kind: "plan", jobId: d.job.id, question: d.job.goal }); }
       break;
@@ -720,6 +728,98 @@ $("#plan").addEventListener("click", (e) => {
   if (el.closest("[data-pl-del]")) { order.splice(i, 1); planReorder(order); return renderPlanList(planEd.tasks.length ? `#pl-title-${Math.min(i, planEd.tasks.length - 1)}` : "[data-pl-add]"); }
 });
 
+// ---------------------------------------------------------------------------
+// การ์ดตัดสินใจรวม (docs/20-decisions.md): ≥ 2 เรื่องรอคุณ → AI สรุปพร้อมคำแนะนำ (เฉพาะปุ่มที่เรื่องนั้นมีจริง) → คุณยืนยันก่อนทำ
+//   AI สรุปไม่ได้ (503) = ตอบทีละการ์ดตามเดิม · ผลการทำแสดงต่อรายการ (เรื่องที่ตอบไปแล้วจากที่อื่นขึ้นว่าไม่รออยู่แล้ว)
+// ---------------------------------------------------------------------------
+const DG_KIND = { approval: "ขออนุญาต", question: "คำถาม", plan: "แผน", patch: "patch", push: "push" };
+const DG_ACTION = { once: "อนุญาตครั้งนี้", deny: "ไม่อนุญาต", answer: "ตอบ", approve: "อนุมัติแผนตามร่าง", cancel: "ยกเลิกโจทย์", apply: "Apply patch", reject: "ปฏิเสธ patch", push: "Push", nopush: "ไม่ push" };
+const DG_STOP = new Set(["deny", "cancel", "reject", "nopush"]);
+const DG_RISKY = new Set(["apply", "push"]); // แตะไฟล์จริง/ส่งขึ้น remote — ยืนยันแยกให้เห็นชัด
+const waitingTotal = () => S.requests.size + pendingPlans().length + pendingPatches() + pendingPushes();
+const dg = { digest: null, busy: false, done: new Map() }; // done: ref → { ok, error }
+const dgRecText = (rec) => `${DG_ACTION[rec.action] || rec.action}${rec.answer ? ` “${trunc(rec.answer, 80)}”` : ""}`;
+function digestItemHtml(it) {
+  const rec = it.recommendation, res = dg.done.get(it.ref);
+  return `<li class="dg-item${res ? (res.ok ? " is-ok" : " is-bad") : ""}" data-ref="${esc(it.ref)}">
+      <div class="dg-top"><span class="chip src">${esc(DG_KIND[it.kind] || it.kind)}</span><b>${esc(it.who || "")}</b><span class="dg-title">${esc(it.title)}</span></div>
+      ${it.detail ? `<div class="dg-detail">${esc(it.detail)}</div>` : ""}
+      <div class="dg-rec">${rec ? `<span class="chip ${DG_STOP.has(rec.action) ? "warn" : "done"}">${icon("sparkles", "sm")} แนะนำ: ${esc(dgRecText(rec))}</span>${rec.reason ? `<span class="r-sub">${esc(rec.reason)}</span>` : ""}` : `<span class="chip src">ตัดสินเอง</span><span class="r-sub">AI ไม่แนะนำเรื่องนี้ — ดูรายละเอียดก่อน</span>`}</div>
+      <div class="dg-actions">${res ? `<span class="dg-res">${icon(res.ok ? "circle-check" : "circle-x", "sm")} ${esc(res.ok ? `ทำแล้ว: ${DG_ACTION[res.action] || ""}` : res.error)}</span>` : `${rec ? `<button type="button" class="btn small ${DG_STOP.has(rec.action) ? "" : "ok"}" data-dg-one="${esc(it.ref)}">${icon("check", "sm")} ทำตามนี้</button>` : ""}<button type="button" class="btn small ghost" data-dg-goto="${esc(it.ref)}">ไปที่เรื่องนี้</button>`}</div>
+    </li>`;
+}
+function renderDigest() {
+  const d = dg.digest, dlg = $("#digest"); if (!d) return;
+  const todo = d.items.filter((it) => it.recommendation && !dg.done.has(it.ref));
+  dlg.innerHTML = `<div class="modal"><div class="m-head"><div class="pl-hd"><h2 id="digestTitle">${icon("sparkles")} สรุปเรื่องที่รอคุณ ${d.items.length} เรื่อง</h2><div class="m-sub">${d.simulated ? "จำลอง (ไม่ได้ใช้โมเดล) — " : ""}AI แนะนำ คุณเป็นคนยืนยัน · ตั้งแต่ ${fmtTime(d.at)}${d.costUsd ? ` · ${fmtUsd(d.costUsd)}` : ""}</div></div><button type="button" class="btn ghost icon-only close" data-dg-close aria-label="ปิด">${icon("x")}</button></div>
+      <div class="m-body dg-body">${d.summary ? `<p class="dg-sum">${esc(d.summary)}</p>` : ""}<ol class="dg-list">${d.items.map(digestItemHtml).join("")}</ol></div>
+      <div class="m-foot"><span class="r-sub">แนะนำได้ ${d.items.filter((it) => it.recommendation).length}/${d.items.length} เรื่อง · ที่เหลือตอบเองที่การ์ดของเรื่องนั้น</span><button type="button" class="btn" data-dg-close>ปิด</button><button type="button" class="btn primary" data-dg-all${todo.length ? "" : " disabled"}>${icon("check", "sm")} ทำตามคำแนะนำ (${todo.length})</button></div></div>`;
+}
+async function openDigest(btn) {
+  if (dg.busy) return;
+  dg.busy = true; btn?.classList.add("loading");
+  try {
+    const r = await api("/api/inbox/digest", {});
+    dg.digest = r.digest; dg.done = new Map();
+    renderDigest();
+    openModal($("#digest"), "#digest [data-dg-all]:not(:disabled), #digest [data-dg-close]", btn);
+  } catch (e) { toast(e.message, "warn", 8000); }
+  finally { dg.busy = false; btn?.classList.remove("loading"); }
+}
+async function applyDigest(items, btn) {
+  btn?.classList.add("loading");
+  try {
+    const r = await api("/api/inbox/digest/apply", { items: items.map((it) => ({ ref: it.ref, action: it.recommendation.action, ...(it.recommendation.answer ? { answer: it.recommendation.answer } : {}), ...(Number.isInteger(it.recommendation.choice) ? { choice: it.recommendation.choice } : {}) })) });
+    for (const x of r.results) dg.done.set(x.ref, x);
+    const ok = r.results.filter((x) => x.ok).length;
+    toast(`ทำตามคำแนะนำแล้ว ${ok}/${r.results.length} เรื่อง`, ok === r.results.length ? "ok" : "warn");
+  } catch (e) { toast(e.message, "bad"); }
+  finally { btn?.classList.remove("loading"); renderDigest(); }
+}
+$("#digest").addEventListener("click", async (e) => {
+  const el = e.target instanceof Element ? e.target : null; if (!el || !dg.digest) return;
+  if (el.closest("[data-dg-close]")) return requestClose("digest");
+  const one = el.closest("[data-dg-one]");
+  if (one) { const it = dg.digest.items.find((x) => x.ref === one.dataset.dgOne); if (!it?.recommendation) return; if (DG_RISKY.has(it.recommendation.action) && (await confirmDialog({ title: `${DG_ACTION[it.recommendation.action]}?`, body: `<p>${esc(it.title)}</p><p>${it.recommendation.action === "apply" ? "แก้ไฟล์จริงในโปรเจกต์" : "ส่ง branch ขึ้น remote"} — ย้อนกลับเองภายหลัง</p>`, buttons: [{ id: "cancel", label: "ยกเลิก" }, { id: "ok", label: DG_ACTION[it.recommendation.action], kind: "primary" }] })) !== "ok") return; return void applyDigest([it], one); }
+  const go = el.closest("[data-dg-goto]");
+  if (go) { const it = dg.digest.items.find((x) => x.ref === go.dataset.dgGoto); requestClose("digest"); if (!it) return; location.hash = it.kind === "plan" ? `#plan-${it.id}` : it.kind === "push" ? `#result=${it.jobId}` : it.jobId ? `#job=${it.jobId}` : "#inbox"; applyHash(); return; }
+  const all = el.closest("[data-dg-all]");
+  if (all) {
+    const todo = dg.digest.items.filter((it) => it.recommendation && !dg.done.has(it.ref));
+    if (!todo.length) return;
+    const c = await confirmDialog({ title: `ทำตามคำแนะนำ ${todo.length} เรื่อง?`, body: `<ul>${todo.map((it) => `<li>${DG_RISKY.has(it.recommendation.action) ? `${icon("alert", "sm")} ` : ""}<b>${esc(dgRecText(it.recommendation))}</b> — ${esc(trunc(it.title, 90))}</li>`).join("")}</ul>${todo.some((it) => DG_RISKY.has(it.recommendation.action)) ? `<div class="warn-note">${icon("alert")}<span>มีรายการที่แก้ไฟล์จริงหรือ push ขึ้น remote</span></div>` : ""}`, buttons: [{ id: "cancel", label: "ยกเลิก" }, { id: "ok", label: "ยืนยันทำตามทั้งหมด", kind: "primary" }] });
+    if (c === "ok") void applyDigest(todo, all);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// ปุ่ม 🔎 ตรวจข้อเท็จจริงใต้ผลงาน (docs/20-decisions.md §3): QA ตรวจข้อความสำคัญกับเว็บที่อ้าง + ความรู้บริษัท
+// ---------------------------------------------------------------------------
+const FC_UI = { supported: ["circle-check", "ถูก", "done"], refuted: ["circle-x", "ไม่ถูก", "failed"], unverifiable: ["info", "ตรวจไม่ได้", "src"] };
+const hostOfUrl = (u) => { try { return new URL(u).host; } catch { return u; } };
+function factCheckSection(j) {
+  const f = j.factCheck; if (!f) return "";
+  if (f.status === "running") return `<div class="outdir fc-run">${icon("zoom-check")} ${esc(f.agentName || "QA")} กำลังตรวจข้อเท็จจริง${f.simulated ? " (จำลอง)" : ""}…</div>`;
+  if (f.status === "failed") return `<div class="outdir" style="color:var(--bad-text)">${icon("alert")} ตรวจข้อเท็จจริงไม่สำเร็จ: ${esc(f.error || "")}</div>`;
+  const c = f.counts || {};
+  return `<details class="fc-box" data-fc="${j.id}"${S.fcOpen.has(j.id) ? " open" : ""}><summary>${icon("zoom-check")} ตรวจข้อเท็จจริงโดย ${esc(f.agentName || "QA")}${f.simulated ? " (จำลอง)" : ""}
+      ${VERDICT_ORDER.map((v) => `<span class="chip ${FC_UI[v][2]}">${icon(FC_UI[v][0], "sm")} ${FC_UI[v][1]} ${c[v] || 0}</span>`).join(" ")}${f.costUsd ? ` <span class="r-sub">${usd(f.costUsd)}</span>` : ""}</summary>
+      ${f.summary ? `<p class="fc-sum">${esc(f.summary)}</p>` : ""}
+      ${(f.claims || []).length ? `<ul class="fc-list">${f.claims.map((cl) => `<li class="fc-item fc-${esc(cl.verdict)}"><span class="chip ${FC_UI[cl.verdict]?.[2] || "src"}">${icon(FC_UI[cl.verdict]?.[0] || "info", "sm")} ${FC_UI[cl.verdict]?.[1] || ""}</span><div class="fc-main"><div class="fc-claim">${esc(cl.claim)}</div>${cl.evidence ? `<div class="fc-ev">${esc(cl.evidence)}</div>` : ""}${(cl.sources || []).length ? `<div class="fc-src">${cl.sources.map((s) => (/^https?:\/\//i.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener noreferrer" title="${esc(s)}">${icon("external", "sm")} ${esc(hostOfUrl(s))}</a>` : `<span>${icon("book", "sm")} ${esc(s)}</span>`)).join("")}</div>` : ""}</div></li>`).join("")}</ul>` : `<p class="r-sub">ไม่พบข้อความที่ตรวจได้</p>`}
+    </details>`;
+}
+const VERDICT_ORDER = ["supported", "refuted", "unverifiable"];
+async function startFactCheckUi(jobId, btn) {
+  const j = S.jobs.get(jobId); if (!j) return;
+  if (S.mode === "live") {
+    const c = await confirmDialog({ title: "ตรวจข้อเท็จจริงของผลงานนี้?", body: `<p>QA จะเลือกข้อความสำคัญ (ตัวเลข ชื่อ วันที่ ข้อมูลอ้างอิง) แล้วตรวจกับเว็บที่อ้างและความรู้บริษัท</p><div class="warn-note">${icon("alert")}<span>โหมด LIVE: เรียก Claude 1 ครั้ง (ประมาณ $0.05–0.3 ตามความยาวผลงาน)</span></div>`, buttons: [{ id: "cancel", label: "ยกเลิก" }, { id: "ok", label: "ตรวจเลย", kind: "primary" }] });
+    if (c !== "ok") return;
+  }
+  btn?.classList.add("loading");
+  act(api(`/api/jobs/${encodeURIComponent(jobId)}/factcheck`, {}), (r) => { upsertJob(r.job); mark("results"); toast("เริ่มตรวจข้อเท็จจริงแล้ว — ผลจะขึ้นใต้ผลงานนี้", "ok"); }).finally(() => btn?.classList.remove("loading"));
+}
+document.addEventListener("toggle", (e) => { const id = e.target?.dataset?.fc; if (id) { if (e.target.open) S.fcOpen.add(id); else S.fcOpen.delete(id); } }, true);
+
 // แผนยาว: พิมพ์ (หรือพูด) แผนแบบไม่เรียบเรียง → กัปตันแตกเป็นการ์ดแผนให้แก้ก่อนเริ่ม (reviewPlan เสมอ)
 function openLongPlan() {
   const dlg = $("#longplan");
@@ -818,7 +918,9 @@ function renderTasks() {
   const FILTERS = [["all", "ทั้งหมด"], ["active", "กำลังทำ"], ["waiting", "รอคุณ"], ["done", "เสร็จแล้ว"]];
   const allFinishedCollapsed = finished.length > 0 && finished.every((j) => S.collapsed.has(j.id));
   const visibleJobs = jobs.filter((j) => S.taskFilter === "all" || (S.taskFilter === "waiting" && j.status === "plan_review") || j.taskIds.some((id) => { const t = S.tasks.get(id); return t && matches(t); }));
+  const nWait = waitingTotal();
   const toolbar = `<div class="table-tools"><div class="seg" role="group" aria-label="กรองงาน">${FILTERS.map(([k, l]) => `<button type="button" class="btn small${S.taskFilter === k ? " on" : ""}" data-filter="${k}" aria-pressed="${S.taskFilter === k ? "true" : "false"}">${l}</button>`).join("")}</div>
+      ${nWait >= 2 ? `<button type="button" class="btn small digest-btn" data-digest title="AI สรุปทุกเรื่องที่รอคุณในการ์ดเดียวพร้อมคำแนะนำ — คุณยืนยันก่อนทำ${S.mode === "live" ? " (เรียก Claude 1 ครั้ง)" : ""}">${icon("sparkles", "sm")} ให้ AI สรุป ${nWait} เรื่องที่รอคุณ</button>` : ""}
       ${finished.length ? `<button type="button" class="btn small ghost" data-collapse-done="${allFinishedCollapsed ? "expand" : "collapse"}">${icon(allFinishedCollapsed ? "chevron-down" : "chevron-up", "sm")} ${allFinishedCollapsed ? "ขยายโจทย์ที่เสร็จ" : "ยุบโจทย์ที่เสร็จ"} (${finished.length})</button>` : ""}</div>`;
   setHtml(root, toolbar + (visibleJobs.length ? "" : `<div class="empty">${icon("filter")}<div>ไม่มีงานในหมวดนี้ — ลองเลือก “ทั้งหมด”</div></div>`) + `<table class="ttable tasks-table${visibleJobs.length ? "" : " hidden"}"><thead><tr>
       <th scope="col">งาน</th><th scope="col">ผู้รับ</th><th scope="col">สถานะ</th>
@@ -929,7 +1031,8 @@ function renderResults() {
     ? jobs.map((j) => { const open = S.expandedResults.has(j.id); return `<div class="result">
         <button type="button" class="head" data-result="${j.id}" aria-expanded="${open ? "true" : "false"}" aria-controls="result-${j.id}">${icon("chevron-down", "chev")}<span class="goal">${esc(j.goal)}</span><span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status])}</span></button>
         <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย${j.project ? ` <span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""} ${originChips(j)}</div>
-        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}</div>
+        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-factcheck="${j.id}"${j.factCheck?.status === "running" ? " disabled" : ""} title="ให้ QA ตรวจข้อความสำคัญกับเว็บที่อ้างและความรู้บริษัท แล้วติดป้าย ถูก / ไม่ถูก / ตรวจไม่ได้">${icon("zoom-check", "sm")} ${j.factCheck?.status === "done" ? "ตรวจข้อเท็จจริงอีกครั้ง" : "ตรวจข้อเท็จจริง"}</button>` : ""}</div>
+        ${factCheckSection(j)}
         ${onlineSection(j)}
         ${(j.deliverables || []).length ? `<div class="outdir">${icon("photo")} ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม)</span></div>${fileThumbs(j.deliverables)}` : ""}
         <div id="result-${j.id}"${open ? "" : " hidden"}>${open ? `<div class="md">${j.result ? mdToHtml(j.result, j.id) : `<p class="muted">${j.status === "failed" ? `โจทย์ล้มเหลว${j.error ? `: ${esc(j.error)}` : ""} — ผลงานที่เสร็จแล้วยังอยู่ในโฟลเดอร์ผลงาน` : "(ไม่มีผลลัพธ์)"}</p>`}</div>` : ""}</div>
@@ -1370,7 +1473,7 @@ function openModal(dlg, focusSel, returnTo) {
   if (!dlg.open) { dlg._returnFocus = returnTo || document.activeElement; dlg.showModal(); }
   setTimeout(() => { const el = (focusSel && $(focusSel)) || dlg.querySelector("button, [href], input, select, textarea"); el?.focus(); }, 0); // setTimeout ไม่ใช่ rAF: แท็บเบื้องหลังก็ยังย้ายโฟกัส
 }
-for (const id of ["settings", "screen", "confirm", "help", "search", "plan", "longplan"]) {
+for (const id of ["settings", "screen", "confirm", "help", "search", "plan", "longplan", "digest"]) {
   const dlg = $(`#${id}`);
   dlg.addEventListener("close", () => { const rf = dlg._returnFocus; dlg._returnFocus = null; if (rf && rf.isConnected && !document.querySelector("dialog[open]")) rf.focus(); });
   dlg.addEventListener("click", (e) => { if (e.target === dlg) requestClose(id); }); // คลิกฉากหลัง
@@ -1380,7 +1483,7 @@ function requestClose(id) {
   if (id === "settings") return closeSettings();
   if (id === "screen") return closeScreen();
   if (id === "confirm") return resolveConfirm("cancel");
-  if (id === "help" || id === "search" || id === "plan" || id === "longplan") { const d = $(`#${id}`); if (d.open) d.close(); } // ปิดการ์ดแผน = เก็บที่แก้ไว้ในหน้านี้ (planEd) เปิดใหม่ได้
+  if (id === "help" || id === "search" || id === "plan" || id === "longplan" || id === "digest") { const d = $(`#${id}`); if (d.open) d.close(); } // ปิดการ์ดแผน = เก็บที่แก้ไว้ในหน้านี้ (planEd) เปิดใหม่ได้
 }
 
 // ---------------------------------------------------------------------------
@@ -1815,6 +1918,10 @@ document.addEventListener("click", async (e) => {
     if (r === "ok") act(api(`/api/tasks/${retry.dataset.retry}/retry`), () => toast("สั่งทำใหม่แล้ว", "ok"));
     return;
   }
+  const dgBtn = el.closest("[data-digest]");
+  if (dgBtn) return void openDigest(dgBtn); // การ์ดตัดสินใจรวม (docs/20-decisions.md)
+  const fcBtn = el.closest("[data-factcheck]");
+  if (fcBtn) return void startFactCheckUi(fcBtn.dataset.factcheck, fcBtn); // 🔎 ตรวจข้อเท็จจริงใต้ผลงาน
   const planBtn = el.closest("[data-plan-open], [data-plan-approve], [data-plan-cancel]");
   if (planBtn && !planBtn.closest("#plan")) { // การ์ดแผนที่แถวโจทย์ (docs/19-plan-review.md)
     if (planBtn.dataset.planOpen) return openPlan(planBtn.dataset.planOpen);

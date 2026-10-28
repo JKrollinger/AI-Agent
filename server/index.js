@@ -20,6 +20,8 @@ import { exportJson, auditCsv } from "./export.js"; // ส่งออก JSON �
 import * as finder from "./search.js"; // ค้นหาทั้งระบบ (SQLite FTS5 trigram ในหน่วยความจำ — docs/16-data.md §5)
 import * as kb from "./knowledge.js"; // ความรู้บริษัท + ความจำรายตัว + หน้า /knowledge (docs/17-knowledge.md)
 import * as uploads from "./uploads.js"; // ไฟล์แนบตอนสั่งงาน (docs/18-uploads.md)
+import * as decisions from "./decisions.js"; // การ์ดตัดสินใจรวม (AI แนะนำ คนยืนยัน) — docs/20-decisions.md
+import { startFactCheck } from "./factcheck.js"; // ปุ่ม 🔎 ตรวจข้อเท็จจริงใต้ผลงาน — docs/20-decisions.md §3
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -342,6 +344,10 @@ async function handleApi(req, res, url, auth) {
     const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, reviewPlan: body.reviewPlan === true, source: sourceOf(auth), sourceKind: auth.kind });
     return sendJson(res, 202, { job }); // 202 = รับแล้ว กัปตันกำลังวางแผน (ติดตามทาง SSE หรือ GET /api/jobs/:id) · reviewPlan = หยุดที่การ์ดแผนก่อนเริ่ม
   }
+  if (m === "POST" && seg[1] === "jobs" && seg[2] && seg[3] === "factcheck" && !seg[4]) { // 🔎 ตรวจข้อเท็จจริงของผลงาน (เบื้องหลัง → job.updated) — ผู้ดูแลเท่านั้น
+    await readBody(req);
+    return sendJson(res, 202, { job: rethrowStatus(() => startFactCheck(decodeURIComponent(seg[2]), { live: state.mode === "live", by: sourceOf(auth) })) });
+  }
   if (m === "POST" && seg[1] === "jobs" && seg[2] && seg[3] === "plan") { // การ์ดแผน (docs/19-plan-review.md): /plan = อนุมัติ (+ แผนที่แก้) · /plan/cancel = ยกเลิกโจทย์ก่อนเริ่ม — ผู้ดูแลเท่านั้น
     const body = await readBody(req);
     const id = decodeURIComponent(seg[2]);
@@ -593,6 +599,14 @@ async function handleInbox(req, res, auth, seg) {
   const by = auth.kind === "token" ? `token:${auth.name}` : auth.kind === "basic" ? `web:${auth.name}` : auth.kind === "local" ? "local" : "dashboard";
   if (seg[1] === "inbox") {
     if (m === "GET" && !seg[2]) return sendJson(res, 200, { requests: approvals.listRequests(), rules: approvals.rulesView() });
+    if (m === "POST" && seg[2] === "digest" && !seg[3]) { // AI สรุปทุกเรื่องที่รอพร้อมคำแนะนำ (≥ 2 เรื่อง) — โมเดลไม่ว่าง 503
+      const digest = await rethrowStatusAsync(() => decisions.createDigest({ live: state.mode === "live", by }));
+      return sendJson(res, 200, { digest });
+    }
+    if (m === "POST" && seg[2] === "digest" && seg[3] === "apply" && !seg[4]) { // ทำตามการตัดสินใจที่ผู้ใช้ยืนยันแล้ว (ตรวจซ้ำทุกเรื่อง)
+      const body = await readBody(req);
+      return sendJson(res, 200, { results: rethrowStatus(() => decisions.applyDecisions(body.items, { handlers: decisionHandlers(auth, by) })) });
+    }
     if (m === "POST" && seg[2] && seg[3] === "answer") {
       const body = await readBody(req);
       return sendJson(res, 200, { request: rethrowStatus(() => approvals.answer(decodeURIComponent(seg[2]), body, { by })) });
@@ -640,8 +654,21 @@ async function handleBacklog(req, res, auth, seg) {
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
+/** การกระทำของแต่ละชนิดเรื่องในการ์ดตัดสินใจรวม → ฟังก์ชันเดิมที่ปุ่มบนการ์ดเดี่ยวเรียก (decisions.applyDecisions) */
+function decisionHandlers(auth, by) {
+  const src = sourceOf(auth), note = "จากการ์ดตัดสินใจรวม";
+  return {
+    approval: (id, rec) => approvals.answer(id, { decision: rec.action }, { by }),
+    question: (id, rec) => approvals.answer(id, Number.isInteger(rec.choice) ? { choice: rec.choice } : { answer: rec.answer }, { by }),
+    plan: (id, rec) => (rec.action === "approve" ? orch.approvePlan(id, { by: src }) : orch.cancelPlan(id, { reason: note, by: src })),
+    patch: (id, rec) => (rec.action === "apply" ? orch.applyPatch(id, { note }) : orch.rejectPatch(id, { reason: note })),
+    push: (id, rec) => (rec.action === "push" ? approvePush(id, { note, by: src }) : rejectPush(id, { reason: note, by: src })),
+  };
+}
+
 // ---------- ระบบภายนอก (MCP) + คลังคีย์ลับ ----------
 const rethrowStatus = (fn) => { try { return fn(); } catch (err) { if (err?.status) throw new orch.HttpError(err.status, err.message); throw err; } };
+const rethrowStatusAsync = async (fn) => { try { return await fn(); } catch (err) { if (err?.status) throw new orch.HttpError(err.status, err.message); throw err; } };
 /** รายชื่อเครื่องมือของพนักงานเปลี่ยน (mcp:<id>) → แจ้งหน้าเว็บ */
 function afterIntegrationChange() {
   integ.refreshAgentTools([...state.agents.values()], (a) => bus.publish("agent.updated", { agent: agentView(a) }));
