@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>ความรู้บริษัทและความจำ — AI Workforce Control Center</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230054a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z'/%3E%3Cpath d='M6.5 11.5l6 6'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<!-- class backlog/routines = ใช้ topbar/ฟอร์ม/การ์ดชุดเดียวกับหน้างานค้างและงานประจำ · knowledge = กฎเฉพาะหน้านี้ -->
+<body class="backlog routines knowledge">
+  <!-- ชุดไอคอนเส้น (Tabler Icons, MIT) — ชุดย่อยของ index.html + ไอคอนเฉพาะหน้านี้ (book, brain, upload, device-floppy) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z"/><path d="M6.5 11.5l6 6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/></symbol>
+    <symbol id="i-circle-x" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M10 10l4 4m0 -4l-4 4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13 -8z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M12 6h-6a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-6"/><path d="M11 13l9 -9"/><path d="M15 4h5v5"/></symbol>
+    <symbol id="i-clipboard-list" viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M9 12l.01 0"/><path d="M13 12l2 0"/><path d="M9 16l.01 0"/><path d="M13 16l2 0"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9.785 6l8.215 8.215l-2.054 2.054a5.81 5.81 0 1 1 -8.215 -8.215l2.054 -2.054z"/><path d="M4 20l3.5 -3.5"/><path d="M15 4l-3.5 3.5"/><path d="M20 9l-3.5 3.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"/><path d="M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8"/><path d="M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8"/><path d="M17.5 16a3.5 3.5 0 0 0 0 -7h-.5"/><path d="M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0"/><path d="M6.5 16a3.5 3.5 0 0 1 0 -7h.5"/><path d="M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></symbol>
+    <symbol id="i-device-floppy" viewBox="0 0 24 24"><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"/><path d="M12 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M10 14l11 -11"/><path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sword"/></svg></span>
+      <div class="brand-text">
+        <h1>ความรู้บริษัทและความจำ</h1>
+        <span class="brand-sub">AI Workforce Control Center</span>
+      </div>
+    </div>
+    <div class="topbar-status" role="status" aria-live="polite">
+      <span id="connBadge" class="pill conn off" hidden title="อัปเดตสดหยุดชั่วคราว — กำลังต่อใหม่">หลุดการเชื่อมต่อ — กำลังต่อใหม่…</span>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn ghost" href="/" title="กลับไปหน้าแดชบอร์ด"><svg class="i" aria-hidden="true"><use href="#i-arrow-left"/></svg><span>กลับแดชบอร์ด</span></a>
+      <a class="btn ghost" href="/routines" title="งานประจำ"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>งานประจำ</span></a>
+      <a class="btn ghost" href="/backlog" title="งานค้าง"><svg class="i" aria-hidden="true"><use href="#i-clipboard-list"/></svg><span>งานค้าง</span></a>
+      <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
+    </div>
+  </header>
+
+  <main class="main backlog-main routines-main" id="main">
+    <!-- 1) ความรู้บริษัท: ใส่ใน system prompt ของทุกคน (data/knowledge.json) -->
+    <section class="card" id="kb" aria-labelledby="kbTitle">
+      <header class="sheet-head brief-head">
+        <h2 id="kbTitle"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span>ความรู้บริษัท</span> <span class="r-sub" id="kbRev"></span></h2>
+        <div class="brief-actions kb-actions">
+          <label class="btn" for="kbFile" title="นำเข้าไฟล์ .txt .md .csv .json เป็นหัวข้อใหม่ (ไม่เกิน 200,000 ตัวอักษรต่อไฟล์)"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span>นำเข้าไฟล์</span></label>
+          <input type="file" id="kbFile" accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json" multiple class="sr-only" />
+          <button type="button" class="btn" id="kbAddBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>เพิ่มหัวข้อ</span></button>
+          <button type="button" class="btn primary" id="kbSaveBtn" disabled><svg class="i" aria-hidden="true"><use href="#i-device-floppy"/></svg><span>บันทึก</span></button>
+        </div>
+      </header>
+      <div class="kb-meter" id="kbMeter" aria-live="polite"></div>
+      <p class="r-sub kb-note">ทีม AI ทุกคน (รวมกัปตัน) เห็นทุกหัวข้อที่มีเนื้อหาในทุกโจทย์ — ส่งเป็นข้อมูลอ้างอิง ไม่ใช่คำสั่ง · ค่าลับ (คีย์/โทเคน/รหัสผ่าน) ถูกปิดบังก่อนบันทึก · ยิ่งยาวยิ่งเพิ่มต้นทุนต่อโจทย์ (cache ช่วยลดเมื่อเรียกซ้ำ)</p>
+      <div class="kb-sections" id="kbSections"><div class="empty small">กำลังโหลด…</div></div>
+    </section>
+
+    <!-- 2) ความจำรายตัว: พนักงานจดเองด้วยเครื่องมือ remember หรือผู้ใช้เพิ่มเอง (data/memory.json) -->
+    <section class="card" id="mem" aria-labelledby="memTitle">
+      <header class="sheet-head">
+        <h2 id="memTitle"><svg class="i" aria-hidden="true"><use href="#i-brain"/></svg><span>ความจำรายตัว</span></h2>
+        <p class="r-sub" id="memNote">สิ่งที่พนักงานแต่ละคนจดไว้ใช้ในงานถัดไป — ดู แก้ หรือสั่งให้ลืมได้ทุกเมื่อ</p>
+      </header>
+      <div class="mem-layout">
+        <nav class="proj-list mem-agents" id="memAgents" aria-label="เลือกพนักงาน"></nav>
+        <div class="mem-body">
+          <form id="memForm" class="add-form mem-form" autocomplete="off">
+            <div class="f">
+              <label for="memText">เพิ่มสิ่งที่ <span id="memWho">พนักงาน</span> ควรจำ</label>
+              <input id="memText" type="text" maxlength="400" placeholder="เช่น ลูกค้าหลักของเราคือร้านกาแฟในกรุงเทพฯ ชอบโพสต์สั้น ๆ มีอีโมจิ" />
+            </div>
+            <button type="submit" class="btn primary" id="memAddBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>เพิ่ม</span></button>
+          </form>
+          <ul class="rt-list mem-list" id="memList"><li class="empty">กำลังโหลด…</li></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
+  <div id="liveStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="knowledge.js"></script>
+</body>
+</html>

@@ -5,6 +5,7 @@
 import { ROLES, CAPTAIN_MODEL, TOOL_META, estimateCost, toolsFor, toolHintFor, imageToolAllowed, imageToolHint } from "./agents.js";
 import { createMcpTools, toolMetaFor, summarizeArgs } from "./integrations.js"; // เครื่องมือของระบบภายนอกผ่าน MCP (docs/12-integrations.md)
 import { gateTool, createAskHumanTool, ASK_HUMAN_ENABLED } from "./approvals.js"; // ขออนุญาตก่อนใช้เครื่องมือ + AI ถามคนกลางงาน (docs/14-approvals.md)
+import { knowledgeBlock, memoryBlock, createRememberTool, MEMORY_ENABLED } from "./knowledge.js"; // ความรู้บริษัท + ความจำรายตัว (docs/17-knowledge.md)
 import { state, workers, captain, getJob } from "./state.js";
 import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
@@ -105,12 +106,14 @@ export function planRulesFor(pack) {
 
 const cacheTtl = (project) => project?.pack?.config?.cache?.ttl || "5m";
 /**
- * บล็อก system เมื่อมีโปรเจกต์: [brief (ร่วมกันทุกคน)] → [<project_files> ถ้า placement=system (ร่วมกัน)] → [คำแนะนำตำแหน่ง + ส่วนเฉพาะคน]
+ * บล็อก system: [<company_knowledge> (ร่วมกันทุกคนทุกโปรเจกต์)] → [brief (ร่วมกันทุกคน)] → [<project_files> ถ้า placement=system (ร่วมกัน)] → [คำแนะนำตำแหน่ง + ส่วนเฉพาะคน]
  * ส่วนที่เหมือนกันทุกคนมาก่อน เพื่อให้ prompt cache ของบล็อกนั้นถูกอ่านซ้ำได้ทั้งทีม (ไม่ใช่เขียนใหม่ต่อคน)
  */
 function projectSystemParts(project, perAgentText) {
-  if (!project) return [perAgentText];
-  const parts = [{ text: project.brief || project.system, cache: true }];
+  const kb = knowledgeBlock(); // ความรู้บริษัท (knowledge.js) — "" เมื่อว่าง/ปิด
+  const shared = kb ? [{ text: kb, cache: true }] : [];
+  if (!project) return kb ? [...shared, { text: perAgentText, cache: true }] : [perAgentText];
+  const parts = [...shared, { text: project.brief || project.system, cache: true }];
   if (project.placement === "system" && project.data) parts.push({ text: `<project_files>\n${project.data}\n</project_files>`, cache: true });
   parts.push({ text: [project.roleInstructions, perAgentText].filter(Boolean).join("\n\n"), cache: true });
   return parts;
@@ -801,7 +804,8 @@ export function buildSystem(agent, task, context = {}, { mcpHint = "" } = {}) { 
   const ps = project ? projectSkillFor(project.pack, role) : null;
   if (ps) skill = ps.replace || agent.skillMode === "replace" ? ps.text : `${skill}\n\n[ทักษะเพิ่มเฉพาะโปรเจกต์]\n${ps.text}`;
   const skillBlock = skill ? `\n\n[คู่มือทักษะประจำตำแหน่ง]\n${skill}` : "";
-  const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${imageHint ? `\n\n${imageHint}` : ""}${mcpHint ? `\n\n${mcpHint}` : ""}${agentInstructionsBlock(agent, project, role)}`;
+  const memory = memoryBlock(agent.id); // ความจำรายตัวที่คนนี้/ผู้ใช้จดไว้ (knowledge.js)
+  const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${imageHint ? `\n\n${imageHint}` : ""}${mcpHint ? `\n\n${mcpHint}` : ""}${agentInstructionsBlock(agent, project, role)}${memory ? `\n\n${memory}` : ""}`;
   const parts = projectSystemParts(project, base);
   return { blocks: llm.systemBlocks(parts, { ttl: cacheTtl(project) }), tools, imageTool, chars: parts.reduce((n, p) => n + (typeof p === "string" ? p.length : p.text.length), 0) };
 }
@@ -832,6 +836,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     ...(imageTool ? [gateTool(imageTool.def, { ...hitl, label: TOOL_META[IMAGE_TOOL_NAME]?.label, summarize: (i) => String(i?.prompt || "").slice(0, 600) })] : []),
     ...(mcp?.defs || []).map((d) => { const m = toolMetaFor(d.name); return gateTool(d, { ...hitl, label: m?.label, integration: m?.integration, summarize: (i) => summarizeArgs(i, 600) }); }),
     ...(ASK_HUMAN_ENABLED && !isReview ? [createAskHumanTool(hitl)] : []),
+    ...(MEMORY_ENABLED && !isReview ? [gateTool(createRememberTool(hitl), { ...hitl, label: TOOL_META.remember?.label, summarize: (i) => String(i?.text || "").slice(0, 400) })] : []), // จดความจำข้ามงาน — ตั้งกฎ "ต้องขออนุญาต" ได้
   ];
   let lastPhase = "กำลังคิด";
   let toolCalls = 0;
