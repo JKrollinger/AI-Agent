@@ -121,7 +121,7 @@ export function attachGitGate(bus, { contextOf }) {
   const handler = (ev) => {
     if (ev.type !== "job.completed") return;
     const job = ev.data?.job;
-    if (!job || job.git) return;
+    if (!job || job.git || job.watch) return; // โหมดเฝ้าดู (ทริกเกอร์) ไม่ส่งอะไรออกไปเอง
     const ctx = contextOf(job);
     if (!ctx?.pack) return;
     const { pushBranch: on, remote } = gitSettingsOf(ctx.pack);

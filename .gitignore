@@ -7,6 +7,7 @@ logs/
 /data/
 # ชุดสำรองจาก node tools/grock.mjs backup / POST /api/backup (docs/16-data.md) — มีข้อมูลโจทย์/ผลงานทั้งหมด
 /backups/
+/inbox/
 samples/
 tools/out/
 # ภาพสไปรต์/แผนที่ของฉาก 2D เดิม (เลิกใช้แล้ว แต่ไฟล์ภาพของผู้ใช้ยังอยู่ในเครื่อง)

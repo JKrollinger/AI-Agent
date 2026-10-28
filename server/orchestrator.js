@@ -98,8 +98,9 @@ function projectFor(jobId, role = "captain") {
  * @param {object|null} [opts.routine]    งานประจำที่สั่ง { id, name } (routines.js)
  * @param {object[]} [opts.attachments]   ไฟล์แนบที่ตรวจแล้ว [{ id, name, mime, kind, bytes }] (uploads.js resolveAttachments)
  * @param {boolean} [opts.reviewPlan]     กัปตันวางแผนแล้วหยุดรอผู้ใช้ตรวจ/แก้การ์ดแผนก่อนเริ่ม (plan_review — docs/19-plan-review.md)
+ * @param {object|null} [opts.watch]      โหมดเฝ้าดูจากทริกเกอร์ { triggerId, name, via } — เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตทุกครั้ง (docs/21-triggers.md)
  */
-export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false } = {}) {
+export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false, watch = null } = {}) {
   goal = String(goal || "").trim();
   if (!goal) throw new HttpError(400, "กรุณาระบุโจทย์งาน");
   if (goal.length > 2000) throw new HttpError(400, "โจทย์ยาวเกิน 2000 ตัวอักษร");
@@ -112,7 +113,7 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
     }
   }
 
-  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments, reviewPlan: reviewPlan === true });
+  const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments, reviewPlan: reviewPlan === true, watch: watch || null });
   if (pack) {
     let out;
     try {
@@ -425,7 +426,7 @@ function buildContext(task) {
     }
   }
   const project = projectFor(task.jobId, task.role);
-  return { goal: job?.goal || "", inputs, reviewTarget, project, files: project?.files || [], attachments: job?.attachments || [] };
+  return { goal: job?.goal || "", inputs, reviewTarget, project, files: project?.files || [], attachments: job?.attachments || [], watch: job?.watch || null };
 }
 
 async function start(task, agent) {
@@ -512,7 +513,7 @@ function progress(task, agent, { phase, progress: p, text, tool, toolStarted, to
     task.activeTool = tool;
     agent.activeTool = tool;
   }
-  if (toolStarted) recordToolUse(agent, task);
+  if (toolStarted) { recordToolUse(agent, task); if (typeof tool === "string" && tool && !(task.toolsUsed || []).includes(tool)) task.toolsUsed = [...(task.toolsUsed || []), tool].slice(-30); } // toolsUsed = เครื่องมือที่งานนี้ใช้จริง (เสนอกฎจากคำติ — rule-suggest.js)
 
   const last = progressStamp.get(task.id) || 0;
   if (!phaseChanged && !toolChanged && !toolStarted && !toolStep && now() - last < 180) return;

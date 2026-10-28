@@ -22,6 +22,8 @@ import * as kb from "./knowledge.js"; // ความรู้บริษัท
 import * as uploads from "./uploads.js"; // ไฟล์แนบตอนสั่งงาน (docs/18-uploads.md)
 import * as decisions from "./decisions.js"; // การ์ดตัดสินใจรวม (AI แนะนำ คนยืนยัน) — docs/20-decisions.md
 import { startFactCheck } from "./factcheck.js"; // ปุ่ม 🔎 ตรวจข้อเท็จจริงใต้ผลงาน — docs/20-decisions.md §3
+import * as triggers from "./triggers.js"; // ทริกเกอร์ปลุก agent โหมดเฝ้าดู (โฟลเดอร์ inbox + webhook ที่เซ็นแล้ว) — docs/21-triggers.md
+import { suggestRules } from "./rule-suggest.js"; // คำติ → เสนอกฎ "ต้องขออนุญาต" — docs/21-triggers.md §5
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
 import { codeMode, codeLive, validateExternalPlan } from "./executor.js";
@@ -492,6 +494,11 @@ async function handleApi(req, res, url, auth) {
   if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
   if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "routines" || seg[1] === "brief") return await handleRoutines(req, res, seg); // งานประจำ + สรุปตอนเช้า — docs/15-routines.md (ผู้ดูแลเท่านั้น)
+  if (seg[1] === "triggers") return await handleTriggers(req, res, seg); // ทริกเกอร์โหมดเฝ้าดู — docs/21-triggers.md (ผู้ดูแลเท่านั้น)
+  if (m === "POST" && pathname === "/api/rules/suggest") { // คำติ → เสนอกฎ "ต้องขออนุญาต" (เสนอเท่านั้น ไม่ตั้งเอง)
+    const body = await readBody(req);
+    return sendJson(res, 200, suggestRules({ text: cleanText(body.text, 2000), jobId: typeof body.jobId === "string" ? body.jobId : null }));
+  }
   if (["export", "audit.csv", "backup", "backups"].includes(seg[1]) && !seg[2]) return await handleData(req, res, url); // สำรอง/ส่งออก — docs/16-data.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "knowledge" || seg[1] === "memory") return await handleKnowledge(req, res, url, auth, seg); // ความรู้บริษัท + ความจำรายตัว — docs/17-knowledge.md (ผู้ดูแลเท่านั้น)
   if (m === "GET" && pathname === "/api/search") { // ค้นหาทั้งระบบ — โทเคน jobs เห็นเฉพาะโจทย์/งาน/ไฟล์ผลงาน (ที่ GET /api/jobs* อ่านได้อยู่แล้ว)
@@ -654,6 +661,20 @@ async function handleBacklog(req, res, auth, seg) {
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }
 
+// ---------- ทริกเกอร์โหมดเฝ้าดู (server/triggers.js) ----------
+async function handleTriggers(req, res, seg) {
+  const m = req.method;
+  const id = seg[2] ? decodeURIComponent(seg[2]) : "";
+  if (m === "GET" && !id) return sendJson(res, 200, triggers.apiView());
+  if (m === "POST" && !id) { const body = await readBody(req); return sendJson(res, 201, rethrowStatus(() => triggers.createTrigger(body))); } // { trigger, secret } — รหัสลับ webhook แสดงครั้งเดียว
+  if (!id) return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  if (m === "PUT" && !seg[3]) { const body = await readBody(req); return sendJson(res, 200, { trigger: rethrowStatus(() => triggers.updateTrigger(id, body)) }); }
+  if (m === "DELETE" && !seg[3]) { if (!triggers.deleteTrigger(id)) throw new orch.HttpError(404, "ไม่พบทริกเกอร์นี้"); return sendJson(res, 200, { ok: true }); }
+  if (m === "POST" && seg[3] === "test" && !seg[4]) { await readBody(req); return sendJson(res, 202, { entry: rethrowStatus(() => triggers.testTrigger(id)) }); }
+  if (m === "POST" && seg[3] === "secret" && !seg[4]) { await readBody(req); return sendJson(res, 200, { secret: rethrowStatus(() => triggers.rotateSecret(id)) }); }
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
 /** การกระทำของแต่ละชนิดเรื่องในการ์ดตัดสินใจรวม → ฟังก์ชันเดิมที่ปุ่มบนการ์ดเดี่ยวเรียก (decisions.applyDecisions) */
 function decisionHandlers(auth, by) {
   const src = sourceOf(auth), note = "จากการ์ดตัดสินใจรวม";
@@ -778,6 +799,8 @@ const ROUTINES_START = routines.startScheduler({
   submitJob: (goal, opts) => orch.submitJob(goal, opts),
   runBrief: ({ routine }) => brief.createBrief({ by: `routine:${routine.id}`, notify: true }),
 });
+// ทริกเกอร์โหมดเฝ้าดู: ตรวจโฟลเดอร์ inbox ทุก TRIGGER_POLL_SEC (15) วินาที — TRIGGERS=0 ปิด (webhook /hooks/<id> ก็ไม่รับ)
+triggers.startPolling({ submit: (goal, opts) => orch.submitJob(goal, { ...opts, plan: validateExternalPlan(opts.plan), source: "trigger", sourceKind: "trigger" }) });
 // ไฟล์แนบเก่ากว่า UPLOAD_KEEP_DAYS ถูกลบตอนเริ่มและทุก 6 ชั่วโมง (เว้นไฟล์ของโจทย์ที่ยังวิ่งอยู่)
 const pruneUploads = () => { try { const keep = new Set([...state.jobs.values()].filter((j) => ["planning", "plan_review", "running", "synthesizing"].includes(j.status)).flatMap((j) => (j.attachments || []).map((a) => a.id))); const n = uploads.pruneUploads({ keep }); if (n) bus.log(`🧹 ลบไฟล์แนบที่เก่ากว่า ${uploads.KEEP_DAYS} วัน ${n} ไฟล์`); } catch (err) { console.warn(`[uploads] ${err.message}`); } };
 pruneUploads();
@@ -850,6 +873,21 @@ function rejectPush(jobId, { reason = "", by = "dashboard" } = {}) {
   return job;
 }
 
+/**
+ * POST /hooks/<triggerId> — webhook ขาเข้าที่เซ็นแล้ว (triggers.receiveWebhook): Host/JSON ตาม requestAllowed, body ≤ 64 KB,
+ * ลายเซ็นผิดหลายครั้งต่อ IP = 429 (ตัวนับแยกจากการล็อกอิน — triggers.HOOK_MAX_FAILS) · ไม่บอกว่า id มีจริงไหม
+ */
+async function handleHook(req, res, url) {
+  const seg = url.pathname.split("/").filter(Boolean);
+  if (req.method !== "POST" || seg.length !== 2) return sendJson(res, 405, { error: "ใช้ POST /hooks/<id>" });
+  const denied = requestAllowed(req);
+  if (denied) return sendJson(res, denied.status, { error: denied.error });
+  const raw = await readRawBody(req, 64 * 1024);
+  const r = triggers.receiveWebhook(decodeURIComponent(seg[1]), { raw, timestamp: req.headers["x-grock-timestamp"], signature: req.headers["x-grock-signature"], ip: clientIp(req) });
+  if (r.retryAfterSec) res.setHeader("Retry-After", String(r.retryAfterSec));
+  return sendJson(res, r.status, r.body);
+}
+
 const server = http.createServer((req, res) => {
   handleRequest(req, res).catch((err) => { // ด่านสุดท้าย: ข้อผิดพลาดที่หลุด try ต้องไม่กลายเป็น unhandled rejection ที่ปิดทั้งโปรเซส
     console.error(err);
@@ -863,6 +901,7 @@ async function handleRequest(req, res) {
   try {
     if (url.pathname === "/login") return await handleLogin(req, res, url); // หน้า login เปิดได้โดยไม่ต้องล็อกอิน (โหมด token)
     if (url.pathname === "/logout" && req.method === "POST") return handleLogout(req, res);
+    if (url.pathname.startsWith("/hooks/")) return await handleHook(req, res, url); // webhook ขาเข้าของทริกเกอร์: ไม่ใช้ล็อกอิน แต่ต้องเซ็น HMAC (docs/21-triggers.md)
     const auth = authenticate(req); // ตัวตนก่อนทุกอย่าง (รวมไฟล์หน้าเว็บ): Bearer token ตาม API_TOKENS/DASHBOARD_TOKEN, คุกกี้เซสชัน หรือ Basic Auth
     if (auth.status) {
       if (auth.status === 429) { res.setHeader("Retry-After", String(auth.retryAfterSec || 60)); return sendJson(res, 429, { error: auth.error }); }

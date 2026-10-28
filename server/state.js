@@ -75,7 +75,7 @@ export function createTask({ jobId, seq, title, description, role, dependsOn = [
   return task;
 }
 
-export function createJob(goal, { project = null, files = [], source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, plan = null, routine = null, attachments = [], reviewPlan = false } = {}) {
+export function createJob(goal, { project = null, files = [], source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, plan = null, routine = null, attachments = [], reviewPlan = false, watch = null } = {}) {
   const job = {
     id: uid("job"),
     goal,
@@ -95,6 +95,7 @@ export function createJob(goal, { project = null, files = [], source = "local", 
     plan, // แผนจากภายนอกที่ตรวจแล้ว (ใช้ตอนวางแผนแล้วล้างทิ้ง)
     planSource: plan ? "external" : "captain", // ใครวางแผน: กัปตัน หรือผู้ส่งโจทย์
     reviewPlan, // true = กัปตันวางแผนแล้วหยุดรอผู้ใช้ตรวจการ์ดแผนก่อนเริ่ม (plan-review.js)
+    watch, // โหมดเฝ้าดูจากทริกเกอร์ { triggerId, name, via } (triggers.js) — อ่าน/ตรวจได้ เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตทุกครั้ง หรือ null
     draftPlan: null, // ร่างแผนที่รอตรวจ { tasks: [{ title, description, role, assignee, dependsOn, due, repeat }], at, external } — ล้างเมื่ออนุมัติ/ยกเลิก
     planReview: null, // ผลการตรวจแผน { at, by, edited, tasks, routines } หรือ { at, by, cancelled: true }
     error: null, // สาเหตุที่ล้มเหลว (ส่งต่อใน webhook/ผลลัพธ์)

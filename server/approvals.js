@@ -93,7 +93,7 @@ export function request(req, { signal, timeoutMs } = {}) {
     jobId: req.jobId || null, taskId: req.taskId || null, agentId: req.agentId || null, agentName: clean(req.agentName, 60),
     taskTitle: clean(req.taskTitle, 160), jobGoal: clean(req.jobGoal, 200),
     ...(kind === "approval"
-      ? { tool: clean(req.tool, 80), toolLabel: clean(req.toolLabel || req.tool, 120), integration: req.integration || null, summary: clean(req.summary, 600) }
+      ? { tool: clean(req.tool, 80), toolLabel: clean(req.toolLabel || req.tool, 120), integration: req.integration || null, summary: clean(req.summary, 600), ...(req.watch ? { watch: true } : {}) }
       : { question: clean(req.question, 1000), choices: (Array.isArray(req.choices) ? req.choices : []).map((c) => clean(c, 120)).filter(Boolean).slice(0, 6) }),
   };
   return new Promise((resolve, reject) => {
@@ -164,8 +164,8 @@ export function gateTool(def, ctx = {}) {
   return {
     ...def,
     run: async (input, runCtx = {}) => {
-      if (ruleFor(def.name, ctx.integration) === "ask") {
-        const r = await waitHuman({ kind: "approval", tool: def.name, toolLabel: ctx.label || def.name, integration: ctx.integration || null, summary: ctx.summarize ? ctx.summarize(input) : clean(JSON.stringify(input ?? {}), 600) }, { ...ctx, signal: runCtx.signal });
+      if (ctx.watch || ruleFor(def.name, ctx.integration) === "ask") { // โหมดเฝ้าดู (ทริกเกอร์) = ขออนุญาตทุกครั้ง แม้มีกฎ allow
+        const r = await waitHuman({ kind: "approval", tool: def.name, toolLabel: ctx.label || def.name, integration: ctx.integration || null, watch: Boolean(ctx.watch), summary: ctx.summarize ? ctx.summarize(input) : clean(JSON.stringify(input ?? {}), 600) }, { ...ctx, signal: runCtx.signal });
         if (r.decision !== "once" && r.decision !== "always") {
           return { content: r.timedOut ? `ไม่มีคนอนุญาตให้ใช้ ${def.name} ภายในเวลา — อย่าเรียกเครื่องมือนี้ซ้ำในงานนี้ ทำต่อด้วยวิธีอื่นและระบุในผลงานว่าข้ามขั้นนี้` : `ผู้ใช้ไม่อนุญาตให้ใช้ ${def.name} ครั้งนี้ — อย่าเรียกซ้ำ ทำต่อด้วยวิธีอื่นและระบุในผลงานว่าข้ามขั้นนี้`, is_error: true, summary: r.timedOut ? "ไม่มีคนอนุญาตภายในเวลา" : "ผู้ใช้ไม่อนุญาต" };
         }

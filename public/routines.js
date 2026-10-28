@@ -242,6 +242,7 @@ function connect() {
 }
 function handle(ev) {
   const d = ev.data || {};
+  for (const fn of onEvent) { try { fn(ev); } catch { /* ส่วนอื่นล้มไม่กระทบงานประจำ */ } }
   switch (ev.type) {
     case "snapshot": if (d.mode) S.mode = d.mode; if (d.online) { S.auth = d.online.auth || "none"; $("#logoutBtn").classList.toggle("hidden", S.auth !== "token"); } break;
     case "mode.updated": if (d.mode) S.mode = d.mode; break;
@@ -322,3 +323,6 @@ loadRoutines();
 loadBrief();
 connect();
 window.__routines = { S, loadRoutines };
+/** ส่วนอื่นของหน้านี้ (triggers.js — ทริกเกอร์โหมดเฝ้าดู) ใช้ helper และ SSE ชุดเดียวกัน */
+export const onEvent = new Set();
+export { $, $$, api, toast, confirmDialog, esc, icon, trunc, fmtDT, rel, S };

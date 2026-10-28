@@ -763,6 +763,7 @@ function taskPrompt(task, context, policy = null) {
     inputs ? `\nผลงานจากเพื่อนร่วมทีมที่ต้องใช้ประกอบ:\n${inputs}` : "",
     task.feedback ? `\nงานนี้ถูก QA ส่งกลับมาแก้ (รอบที่ ${task.attempts}) โดยมี feedback ที่ต้องแก้ให้ครบ:\n${task.feedback}` : "",
     images,
+    context.watch ? `\n[โหมดเฝ้าดู] งานนี้ถูกปลุกโดยทริกเกอร์ "${context.watch.name}" — อ่าน ตรวจ และสรุปได้ แต่ห้ามสร้าง แก้ หรือส่งอะไรออกไปเอง เสนอสิ่งที่ควรทำเป็นข้อแนะนำในผลงานแทน (เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตผู้ใช้ทุกครั้ง)` : "",
     `\nส่งผลงานฉบับสมบูรณ์เป็นภาษาไทย`,
   ]
     .filter(Boolean)
@@ -842,7 +843,7 @@ async function liveRun({ agent, task, context, signal, onProgress }) {
     for (const s of img.skipped) onProgress?.({ note: `ส่งภาพ ${s.path} ให้ QA ไม่ได้: ${s.reason}`, level: "warn" });
   }
   // เครื่องมือฝั่งเรา: ทุกตัวผ่านกฎอนุมัติ (approvals.js — "ask" = หยุดขออนุญาตก่อน) + ask_human ให้ถามคนเมื่อขาดข้อมูลสำคัญ (ไม่ให้ QA)
-  const hitl = { task, agent, job: getJob(task.jobId), onProgress };
+  const hitl = { task, agent, job: getJob(task.jobId), onProgress, watch: Boolean(context.watch) }; // watch = โหมดเฝ้าดู: gateTool บังคับขออนุญาตทุกเครื่องมือ
   const clientTools = [
     ...(imageTool ? [gateTool(imageTool.def, { ...hitl, label: TOOL_META[IMAGE_TOOL_NAME]?.label, summarize: (i) => String(i?.prompt || "").slice(0, 600) })] : []),
     ...(mcp?.defs || []).map((d) => { const m = toolMetaFor(d.name); return gateTool(d, { ...hitl, label: m?.label, integration: m?.integration, summarize: (i) => summarizeArgs(i, 600) }); }),

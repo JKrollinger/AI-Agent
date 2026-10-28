@@ -555,9 +555,9 @@ function requestCard(r) {
   const mins = r.expiresAt ? Math.max(1, Math.round((r.expiresAt - Date.now()) / 60_000)) : null;
   if (r.kind === "approval") {
     return `<div class="wait-inline" data-req="${r.id}">
-      <span class="msg">${icon("alert")} ${who} ขออนุญาตใช้ <b>${esc(r.toolLabel || r.tool)}</b>${r.summary ? `<code class="req-args">${esc(r.summary)}</code>` : ""}<small>${mins ? `ไม่ตอบภายใน ${mins} นาที = ไม่อนุญาต · ` : ""}งานหยุดรอจนกว่าคุณจะตอบ</small></span>
+      <span class="msg">${icon("alert")} ${who} ขออนุญาตใช้ <b>${esc(r.toolLabel || r.tool)}</b>${r.watch ? ` <span class="chip watch">${icon("eye", "sm")} โหมดเฝ้าดู</span>` : ""}${r.summary ? `<code class="req-args">${esc(r.summary)}</code>` : ""}<small>${r.watch ? "งานนี้ถูกทริกเกอร์ปลุกให้อ่าน/ตรวจเท่านั้น — เครื่องมือที่มีผลข้างเคียงต้องถามทุกครั้ง · " : ""}${mins ? `ไม่ตอบภายใน ${mins} นาที = ไม่อนุญาต · ` : ""}งานหยุดรอจนกว่าคุณจะตอบ</small></span>
       <button type="button" class="btn small ok" data-req-decision="once" data-req-id="${r.id}">${icon("check")} อนุญาตครั้งนี้</button>
-      <button type="button" class="btn small" data-req-decision="always" data-req-id="${r.id}" title="ต่อไป AI ใช้เครื่องมือนี้ได้โดยไม่ถาม (แก้ได้ที่หน้าเชื่อมต่อ → กฎอนุมัติ)">อนุญาตเสมอ</button>
+      ${r.watch ? "" : `<button type="button" class="btn small" data-req-decision="always" data-req-id="${r.id}" title="ต่อไป AI ใช้เครื่องมือนี้ได้โดยไม่ถาม (แก้ได้ที่หน้าเชื่อมต่อ → กฎอนุมัติ)">อนุญาตเสมอ</button>`}
       <button type="button" class="btn small danger" data-req-decision="deny" data-req-id="${r.id}">${icon("x")} ไม่อนุญาต</button>
     </div>`;
   }
@@ -820,6 +820,38 @@ async function startFactCheckUi(jobId, btn) {
 }
 document.addEventListener("toggle", (e) => { const id = e.target?.dataset?.fc; if (id) { if (e.target.open) S.fcOpen.add(id); else S.fcOpen.delete(id); } }, true);
 
+// ---------------------------------------------------------------------------
+// คำติ → เสนอกฎ "ต้องขออนุญาต" (docs/21-triggers.md §5): ข้อความแนว "ต่อไปให้ถามก่อน / อย่า…เอง" ในช่องสั่งงานหรือคำตอบถึง AI
+//   → เสนอติ๊กเครื่องมือที่ทีมเพิ่งใช้จริง แล้วตั้งกฎด้วย PUT /api/approval-rules เดิม — เสนอเท่านั้น ไม่ตั้งเอง
+// ---------------------------------------------------------------------------
+const COMPLAINT_HINT = /ก่อน|เอง|ask|without|yourself/i; // กรองเบื้องต้นฝั่งหน้าเว็บ (ไม่ยิง API ทุกโจทย์) — ตัดสินจริงที่เซิร์ฟเวอร์
+const RULE_NOW_TH = { ask: "ต้องขออนุญาตอยู่แล้ว", allow: "อนุญาตเสมอ", default: "ใช้ได้ตามสิทธิ์ (ไม่ถาม)" };
+async function apiPut(path, body) {
+  const res = await fetch(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `คำขอไม่สำเร็จ (HTTP ${res.status})`);
+  return data;
+}
+/** → "rules" (ตั้งกฎแล้ว) | "submit" | "cancel" | null (ไม่ใช่คำติ หรือไม่มีเครื่องมือให้เสนอ) */
+async function offerRules(text, { jobId = null, allowSubmit = false } = {}) {
+  if (!COMPLAINT_HINT.test(text)) return null;
+  let d;
+  try { d = await api("/api/rules/suggest", { text, ...(jobId ? { jobId } : {}) }); } catch { return null; }
+  if (!d.matched || !d.candidates?.length) return null;
+  const body = `<p>ดูเหมือนคุณอยากให้ทีม<b>ถามก่อน</b> (“${esc(d.phrase)}”) — ตั้งกฎ “ต้องขออนุญาต” ให้เครื่องมือที่ทีมเพิ่งใช้ได้ (เปลี่ยนกลับได้ที่หน้าเชื่อมต่อ → กฎอนุมัติ)</p>
+    <ul class="rule-cands">${d.candidates.map((c) => `<li><label><input type="checkbox" data-rule-key="${esc(c.key)}"${c.current === "ask" ? " checked disabled" : c.key.startsWith("mcp:") ? "" : " checked"} /><span><b>${esc(c.label)}</b><span class="r-sub">ตอนนี้: ${esc(RULE_NOW_TH[c.current] || c.current)} · ใช้ในงาน “${esc(trunc(c.usedIn.taskTitle, 50))}”${c.usedIn.agentName ? ` โดย ${esc(c.usedIn.agentName)}` : ""}</span></span></label></li>`).join("")}</ul>`;
+  const buttons = [{ id: "cancel", label: "ปิด" }, ...(allowSubmit ? [{ id: "submit", label: "ไม่ตั้งกฎ ส่งเป็นโจทย์" }] : []), { id: "rules", label: "ตั้งกฎที่เลือก", kind: "primary" }];
+  const c = await confirmDialog({ title: "ตั้งกฎให้ทีมถามก่อนไหม?", body, buttons, focus: "rules" });
+  if (c !== "rules") return c;
+  const keys = $$("#confirm [data-rule-key]").filter((x) => x.checked && !x.disabled).map((x) => x.dataset.ruleKey);
+  if (!keys.length) { toast("ไม่ได้เลือกเครื่องมือ — ไม่ได้ตั้งกฎ", "warn"); return "cancel"; }
+  try {
+    for (const key of keys) await apiPut("/api/approval-rules", { key, effect: "ask" });
+    toast(`ตั้งกฎ “ต้องขออนุญาต” แล้ว ${keys.length} รายการ — ต่อไปทีมจะถามคุณก่อนใช้`, "ok", 8000);
+  } catch (e) { toast(e.message, "bad"); }
+  return "rules";
+}
+
 // แผนยาว: พิมพ์ (หรือพูด) แผนแบบไม่เรียบเรียง → กัปตันแตกเป็นการ์ดแผนให้แก้ก่อนเริ่ม (reviewPlan เสมอ)
 function openLongPlan() {
   const dlg = $("#longplan");
@@ -879,10 +911,11 @@ function taskRow(t) {
 function originChips(j) {
   const parts = [];
   if (j.routine) parts.push(`<a class="chip src" href="/routines" title="สั่งโดยงานประจำตามเวลา (หน้า /routines)">${icon("clock", "sm")} งานประจำ: ${esc(j.routine.name)}</a>`);
-  if (j.source && j.source !== "local" && j.source !== "routine") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
-  if (j.requestedBy && !j.routine) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
+  if (j.watch) parts.push(`<a class="chip watch" href="/routines#triggers" title="ปลุกโดยทริกเกอร์ (${esc(j.watch.via === "webhook" ? "webhook" : j.watch.via === "test" ? "ปุ่มทดสอบ" : "ไฟล์ใหม่")}) — โหมดเฝ้าดู: อ่าน/ตรวจได้ เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตทุกครั้ง">${icon("eye", "sm")} เฝ้าดู: ${esc(j.watch.name)}</a>`);
+  if (j.source && j.source !== "local" && j.source !== "routine" && j.source !== "trigger") parts.push(`<span class="chip src" title="สั่งผ่านโทเคน/บัญชี">${icon("link", "sm")} ${esc(j.source)}</span>`);
+  if (j.requestedBy && !j.routine && !j.watch) parts.push(`<span class="chip src" title="ผู้ขอ">${icon("user", "sm")} ${esc(j.requestedBy)}</span>`);
   for (const a of j.attachments || []) parts.push(`<a class="chip src" href="/api/uploads/${encodeURIComponent(a.id)}/file" target="_blank" rel="noopener" title="ไฟล์แนบจากผู้สั่งงาน (${esc(a.mime || "")})">${icon(a.kind === "image" ? "photo" : "file-text", "sm")} ${esc(trunc(a.name, 28))}</a>`);
-  if (j.planSource === "external") parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">${icon("clipboard-list", "sm")} แผนจากภายนอก</span>`);
+  if (j.planSource === "external" && !j.watch) parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">${icon("clipboard-list", "sm")} แผนจากภายนอก</span>`);
   if (j.webhook) parts.push(`<span class="chip ${j.webhook.status === "sent" ? "done" : j.webhook.status === "failed" ? "failed" : "running"}" title="${esc(j.webhook.url)}${j.webhook.error ? ` — ${esc(j.webhook.error)}` : ""}">${icon("broadcast", "sm")} ${j.webhook.status === "sent" ? "แจ้งผลแล้ว" : j.webhook.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
   if (j.restored?.from && j.restored.from !== "done") parts.push(`<span class="chip src" title="โจทย์นี้ถูกโหลดกลับมาจากฐานข้อมูลหลังรีสตาร์ต (สถานะเดิม: ${esc(j.restored.from)})">${icon("database", "sm")} หลังรีสตาร์ต</span>`);
   parts.push(storageChip(j), gitChip(j));
@@ -1750,7 +1783,8 @@ document.addEventListener("submit", (e) => { // ตอบคำถามขอ�
   e.preventDefault();
   const text = form.querySelector("input")?.value.trim() || "";
   if (!text) { toast("พิมพ์คำตอบก่อนส่ง", "warn"); return; }
-  void answerRequest(form.dataset.reqForm, { answer: text }, form.querySelector("button[type=submit]"));
+  const jobId = S.requests.get(form.dataset.reqForm)?.jobId || null;
+  void answerRequest(form.dataset.reqForm, { answer: text }, form.querySelector("button[type=submit]")).then(() => offerRules(text, { jobId })); // คำตอบแนว "ต่อไปถามก่อน" → เสนอกฎ
 });
 document.addEventListener("input", (e) => { const id = e.target?.dataset?.reqInput; if (id) S.reqDraft.set(id, e.target.value); });
 // ---------------------------------------------------------------------------
@@ -1807,6 +1841,8 @@ $("#jobForm").addEventListener("submit", async (e) => {
   if (!goal) { toast("พิมพ์โจทย์ก่อน แล้วกด “มอบหมายงาน”", "warn"); input.focus(); return; }
   const btn = $("#jobForm .primary");
   if (btn.classList.contains("loading")) return;
+  const offered = await offerRules(goal, { allowSubmit: true }); // คำติแทนที่จะเป็นโจทย์ → เสนอตั้งกฎก่อน (ไม่เสียค่าโจทย์โดยไม่ตั้งใจ)
+  if (offered === "rules" || offered === "cancel") { input.focus(); return; }
   btn.classList.add("loading");
   const project = selectedProject();
   try {
