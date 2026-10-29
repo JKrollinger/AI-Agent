@@ -18,9 +18,30 @@ COMPUTE = os.environ.get("STT_COMPUTE", "int8")
 _model = None
 
 
+def _av_compat():
+    # PyAV รุ่นใหม่ (19) ตัด av.open(metadata_errors=...) ออก แต่ faster-whisper 1.2.x ยังส่งมา → ตัดอาร์กิวเมนต์นั้นทิ้งเมื่อไม่รองรับ
+    import av
+    if getattr(av.open, "_grock_compat", False):
+        return
+    _open = av.open
+
+    def open_compat(*args, **kwargs):
+        try:
+            return _open(*args, **kwargs)
+        except TypeError as e:
+            if "metadata_errors" not in kwargs or "metadata_errors" not in str(e):
+                raise
+            kwargs.pop("metadata_errors")
+            return _open(*args, **kwargs)
+
+    open_compat._grock_compat = True
+    av.open = open_compat
+
+
 def load():
     global _model
     if _model is None:
+        _av_compat()
         from faster_whisper import WhisperModel
         _model = WhisperModel(MODEL, device=DEVICE, compute_type=COMPUTE)
     return _model
