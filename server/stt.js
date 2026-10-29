@@ -1,7 +1,8 @@
 // stt.js — แปลงเสียงพูดเป็นข้อความ "ในเครื่อง" ผ่าน worker ที่รันค้าง (faster-whisper) — docs/22-voice.md
-//   worker = โปรเซสเดียว รับ/ส่ง JSON ทีละบรรทัด: { id, cmd: "warm" } · { id, cmd: "transcribe", path, lang } → { id, ok, text?, duration?, ms?, error? }
+//   worker = โปรเซสเดียว รับ/ส่ง JSON ทีละบรรทัด: { id, cmd: "warm" } · { id, cmd: "transcribe", path, lang, prompt } → { id, ok, text?, duration?, ms?, model?, device?, error? }
 //   ค่าเริ่มต้น: python tools/stt_worker.py (ต้อง pip install faster-whisper) · ตั้ง STT_WORKER เป็นคำสั่งอื่นได้ · STT=0 = ปิด
 //   ทีละคลิป (คิว) · อุ่นโมเดลตอนผู้ใช้เริ่มอัด (warm) · ว่างนาน STT_IDLE_MIN นาที = ปิด worker คืนหน่วยความจำ · คลิปค้างเกิน STT_TIMEOUT_SEC = ฆ่า worker
+//   คำเฉพาะของธุรกิจ (stt-words.json ในโฟลเดอร์ข้อมูลของธุรกิจที่เปิดอยู่) ส่งไปเป็นคำใบ้ทุกคลิป — ให้สะกดชื่อเฉพาะ/ศัพท์วงการถูก
 //   เสียงไม่ออกนอกเครื่อง — ไฟล์ชั่วคราวใน os.tmpdir() ลบทันทีหลังแปลง
 import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
@@ -52,8 +53,53 @@ export function detect() {
   return probe;
 }
 
+// ---------- คำเฉพาะของธุรกิจ → คำใบ้ (initial prompt ของ Whisper) ----------
+export const MAX_WORDS = 60;
+export const MAX_WORD_LEN = 40;
+export const PROMPT_MAX = 220; // Whisper รับคำใบ้ได้ราว 220 โทเคน (เกินแล้วตัดหัวทิ้ง) — ส่งเฉพาะคำแรก ๆ ที่พอดี
+let wordsFile = null, words = null;
+/** โฟลเดอร์ข้อมูลของธุรกิจที่เปิดอยู่ — index.js ตั้งตอนเริ่ม (โมดูลนี้ไม่ import business.js เพื่อให้เทสต์ import ได้โดยไม่แตะ data/ จริง) */
+export function setDataDir(dir) { wordsFile = dir ? path.join(dir, "stt-words.json") : null; words = null; }
+/** รายการคำ (array หรือข้อความคั่นด้วย , / ขึ้นบรรทัด) → คำที่สะอาด ไม่ซ้ำ ≤ MAX_WORDS */
+export function cleanWords(list) {
+  const src = Array.isArray(list) ? list : String(list ?? "").split(/[,\n]+/);
+  const out = [], seen = new Set();
+  for (const w of src) {
+    const s = String(w ?? "").replace(/[\u0000-\u001f\u007f,]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_WORD_LEN);
+    if (!s || seen.has(s.toLowerCase())) continue;
+    seen.add(s.toLowerCase()); out.push(s);
+    if (out.length >= MAX_WORDS) break;
+  }
+  return out;
+}
+export function getWords() {
+  if (words) return words;
+  try { words = wordsFile ? cleanWords(JSON.parse(fs.readFileSync(wordsFile, "utf8")).words) : []; } catch { words = []; }
+  return words;
+}
+export function setWords(list) {
+  if (!wordsFile) throw err(503, "ยังไม่ได้ตั้งโฟลเดอร์ข้อมูลของคำเฉพาะ");
+  const next = cleanWords(list);
+  fs.mkdirSync(path.dirname(wordsFile), { recursive: true });
+  const tmp = `${wordsFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ words: next, savedAt: new Date().toISOString() }, null, 2) + "\n", "utf8");
+  fs.renameSync(tmp, wordsFile);
+  return (words = next);
+}
+/** คำใบ้ที่ส่งให้ worker: "ก, ข, ค" (worker ส่งเป็น hotwords — ทดสอบแล้วผลไม่มี , หรือช่องว่างแปลก ๆ ตามรายการ) · ไม่มีคำ = "" */
+export function promptOf(list = getWords()) {
+  let s = "";
+  for (const w of list) {
+    const next = s ? `${s}, ${w}` : w;
+    if (next.length > PROMPT_MAX) break;
+    s = next;
+  }
+  return s;
+}
+
 // ---------- worker ----------
 let worker = null; // { child, pending: Map(id → { resolve, reject, timer }), warm, startedAt }
+let engineInfo = { model: null, device: null }; // จากคำตอบล่าสุดของ worker (tools/stt_worker.py บอกโมเดล + cpu/cuda)
 let seq = 0, idleTimer = null, chain = Promise.resolve();
 function stopWorker(reason = "") {
   if (!worker) return;
@@ -73,6 +119,7 @@ function ensureWorker() {
     const p = w.pending.get(msg.id);
     if (!p) return;
     w.pending.delete(msg.id); clearTimeout(p.timer);
+    if (msg.model || msg.device) engineInfo = { model: String(msg.model || "").slice(0, 80) || null, device: String(msg.device || "").slice(0, 16) || null };
     if (msg.ok) p.resolve(msg); else p.reject(err(422, `แปลงเสียงไม่สำเร็จ: ${String(msg.error || "ไม่ทราบสาเหตุ").slice(0, 200)}`));
   });
   child.stderr.on("data", (c) => { w.stderr = (w.stderr + c).slice(-2000); });
@@ -123,7 +170,7 @@ export async function transcribe({ data } = {}) {
   fs.writeFileSync(file, buf, { mode: 0o600 });
   const t0 = Date.now();
   try {
-    const r = await queued(() => send("transcribe", { path: file, lang: STT_LANG }));
+    const r = await queued(() => send("transcribe", { path: file, lang: STT_LANG, prompt: promptOf() }));
     if (worker) worker.warm = true;
     touch();
     const text = String(r.text || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 2000);
@@ -135,6 +182,6 @@ export async function transcribe({ data } = {}) {
 
 export async function status() {
   const d = await detect();
-  return { enabled: STT_ENABLED, available: d.available, engine: d.engine, reason: d.reason, running: Boolean(worker), warm: Boolean(worker?.warm), lang: STT_LANG, maxBytes: STT_MAX_BYTES };
+  return { enabled: STT_ENABLED, available: d.available, engine: d.engine, reason: d.reason, running: Boolean(worker), warm: Boolean(worker?.warm), lang: STT_LANG, maxBytes: STT_MAX_BYTES, ...engineInfo, words: getWords().length };
 }
-export function _resetForTests() { stopWorker("รีเซ็ต"); probe = null; seq = 0; chain = Promise.resolve(); clearTimeout(idleTimer); }
+export function _resetForTests() { stopWorker("รีเซ็ต"); probe = null; seq = 0; chain = Promise.resolve(); clearTimeout(idleTimer); engineInfo = { model: null, device: null }; }

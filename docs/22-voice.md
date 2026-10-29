@@ -16,20 +16,31 @@
 ### ตัวแปลงเสียง
 
 1. **ในเครื่อง (แนะนำ)** — `faster-whisper` ผ่าน worker ที่รันค้าง (`tools/stt_worker.py`)
-   - ติดตั้ง: `pip install faster-whisper` แล้วรีสตาร์ตเซิร์ฟเวอร์ · ครั้งแรกดาวน์โหลดโมเดลจาก Hugging Face (`small` ≈ 460 MB) ใช้เวลาหลายนาที
+   - ติดตั้ง: `pip install faster-whisper` แล้วรีสตาร์ตเซิร์ฟเวอร์ · ครั้งแรกดาวน์โหลดโมเดลจาก Hugging Face (`large-v3-turbo` ≈ 1.6 GB) ใช้เวลาหลายนาที
    - อุ่นโมเดลตอนผู้ใช้**เริ่มอัด** (`POST /api/stt/warm`) ให้พร้อมเมื่อพูดจบ · แปลง**ทีละคลิป** (คิว) · ว่าง `STT_IDLE_MIN` นาที = ปิด worker คืนหน่วยความจำ · คลิปค้างเกิน `STT_TIMEOUT_SEC` = ฆ่า worker (เริ่มใหม่ครั้งถัดไป)
    - ไฟล์เสียงชั่วคราวอยู่ใน temp ของระบบ (`grock-stt-*`) ลบทันทีหลังแปลง · ตรวจชนิดจากไบต์ต้นไฟล์ (webm ogg wav mp3 m4a) ≤ `UPLOAD_MAX_MB`
    - ใช้ตัวแปลงอื่นที่พูดโปรโตคอลเดียวกันได้ด้วย `STT_WORKER` (เช่น whisper.cpp ที่ห่อด้วยสคริปต์)
    - `pip install faster-whisper` ตอนนี้ได้ PyAV 19 ที่ตัด `av.open(metadata_errors=…)` ออก แต่ faster-whisper 1.2.x ยังส่งมา — worker ตัดอาร์กิวเมนต์นั้นให้เอง ไม่ต้องล็อกรุ่น `av`
-   - โมเดล `small` ฟังคำทั่วไปได้ แต่อาจพลาดคำพ้องเสียง (เช่น "ภายใน" → "พายใน") จึงให้ตรวจข้อความก่อนส่งเสมอ — อยากแม่นขึ้นใช้ `STT_MODEL=large-v3-turbo` (ใหญ่/ช้ากว่า)
+   - **โมเดลเริ่มต้น `large-v3-turbo`** (beam 5) — ทดสอบกับเสียงไทย 3 ประโยค: `small` ผิด ~20% ของตัวอักษร ("ธุรกิจ" → "โทรกิจ", "อสังหาริมทรัพย์" → "อสังหาริมาสับ") · `large-v3-turbo` ~9% · `large-v3` ไม่ดีกว่า turbo แต่ช้ากว่าเกือบเท่าตัว · ยังต้องตรวจข้อความก่อนส่งเสมอ
+   - **การ์ดจอ** (`STT_DEVICE=auto` ค่าเริ่มต้น): มีการ์ด NVIDIA + ไลบรารี CUDA = ใช้การ์ดจอ (เร็วขึ้นหลายเท่า) · ไลบรารีไม่ครบ/หน่วยความจำการ์ดไม่พอ (เช่น กำลังสร้างภาพ) = ใช้ CPU เอง · ติดตั้งไลบรารี: `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` (~1 GB) แล้วรีสตาร์ต — worker หา DLL ใน `site-packages/nvidia/*/bin` ให้เอง · CPU (i5-14400): คลิป 5 วินาทีใช้ ~7 วินาที
+   - **คำเฉพาะของธุรกิจ** (ชื่อร้าน ศัพท์วงการ เช่น "อสังหาริมทรัพย์, ขายฝาก, จำนอง") ส่งไปเป็นคำใบ้ (`hotwords` ของ faster-whisper — อยู่ในบริบททุกช่วง 30 วินาที; `initial_prompt` ทำให้ผลเว้นวรรค/ใส่ , ตามรายการ) ทุกคลิป → สะกดคำเหล่านั้นถูก (ทดสอบ: ผิดลดจาก ~9% เหลือ ~5% และประโยคที่มีคำเฉพาะถูกทุกคำ) · ตั้งที่หน้า **/interview** (ใต้ช่องตอบ) · เก็บที่ `data/stt-words.json` ของธุรกิจที่เปิดอยู่ · ≤ 60 คำ คำละ ≤ 40 ตัวอักษร · ส่งได้ราว 220 ตัวอักษรแรก (Whisper รับคำใบ้ ~220 โทเคน) จึงใส่คำสำคัญไว้ก่อน · ใช้กับไมค์ทุกที่ (แดชบอร์ด ซักประวัติ Telegram)
 2. **ของเบราว์เซอร์ (สำรอง)** — Web Speech API (`th-TH`) ใช้เมื่อเครื่องยังไม่มีตัวแปลง และผู้ใช้กดยินยอมครั้งแรก (จำไว้ในเบราว์เซอร์นั้น) เพราะ**เสียงถูกส่งไปประมวลผลที่บริการออนไลน์ของผู้ผลิตเบราว์เซอร์**
 3. ไม่มีทั้งสอง → แจ้งวิธีติดตั้ง
+
+### มือถือ
+
+- เปิดแดชบอร์ด/หน้าซักประวัติ **ผ่านลิงก์ https** (Cloudflare Tunnel — docs/10-deploy-tunnel.md) → ไมค์ใช้ได้ทั้ง iPhone (Safari อัดเป็น m4a/AAC) และ Android (Chrome อัดเป็น webm/Opus) · เสียงวิ่งผ่าน tunnel มาแปลงที่เครื่องนี้ (ใช้คำเฉพาะชุดเดียวกัน)
+- หน้าที่เปิดด้วย http ธรรมดา (เช่น IP ในวง LAN) เบราว์เซอร์บล็อกไมค์ — หน้าเว็บบอกให้เปิดผ่าน https
+- ทดสอบแล้ว: ประโยคเดียวกันในรูป wav · m4a · webm · ogg ได้ข้อความเท่ากัน
+- Cloudflare ตัดคำขอที่รอเกิน ~100 วินาที — CPU แปลงราวความยาวคลิป (คลิปสูงสุด 60 วินาที ≈ 1 นาที) จึงพอดี แต่ถ้าหลายคลิปต่อคิวหรือเครื่องช้า ใช้การ์ดจอ (`STT_DEVICE=auto` + ไลบรารี CUDA)
+- Telegram: ส่ง voice note (ogg/Opus) ให้บอทต่อตรง (`npm run telegram`) → ใช้ตัวแปลงและคำเฉพาะชุดเดียวกัน
 
 โปรโตคอล worker (JSON ทีละบรรทัดทาง stdin/stdout):
 
 ```
 → {"id":1,"cmd":"warm"}                                  ← {"id":1,"ok":true,"ms":4200}
-→ {"id":2,"cmd":"transcribe","path":"…","lang":"th"}     ← {"id":2,"ok":true,"text":"…","duration":3.2,"ms":900}
+→ {"id":2,"cmd":"transcribe","path":"…","lang":"th","prompt":"อสังหาริมทรัพย์, ขายฝาก"}
+                                                          ← {"id":2,"ok":true,"text":"…","duration":3.2,"ms":900,"model":"large-v3-turbo","device":"cuda"}
                                                           ← {"id":2,"ok":false,"error":"…"}   (เซิร์ฟเวอร์ตอบ 422)
 ```
 
@@ -44,7 +55,8 @@
 
 | Method | Path | ผล | สิทธิ์ |
 |---|---|---|---|
-| GET | `/api/stt` | `{ enabled, available, engine, reason, running, warm, lang, maxBytes }` | ผู้ดูแล |
+| GET | `/api/stt` | `{ enabled, available, engine, reason, running, warm, lang, maxBytes, model, device, words }` (`model`/`device` หลัง worker ตอบครั้งแรก) | ผู้ดูแล |
+| GET / PUT | `/api/stt/words` `{ words: [..] \| "ก, ข" }` | `{ words, prompt, max }` — คำเฉพาะของธุรกิจที่เปิดอยู่ (PUT = แทนทั้งชุด, `[]` = ล้าง) | ผู้ดูแล |
 | POST | `/api/stt/warm` | 202 `{ ok }` — อุ่นโมเดล · ไม่มีตัวแปลง 503 | ผู้ดูแล |
 | POST | `/api/stt` `{ data: base64 }` | `{ text, durationSec, ms, engine }` · ไม่ใช่เสียง/สั้น 400 · ใหญ่เกิน 413 · worker ผิดพลาด 422 · ไม่มีตัวแปลง 503 · เกิน 120 วินาที 504 | ผู้ดูแล + โทเคน `jobs` (นับรวม `JOB_RATE_LIMIT`) |
 | POST | `/api/jobs` `{ …, voice: true }` | ติดป้ายสั่งด้วยเสียง | ตามเดิม |
@@ -58,8 +70,10 @@
 | `STT` | 1 | 0 = ปิดการแปลงเสียงฝั่งเซิร์ฟเวอร์ (แดชบอร์ดยังเสนอตัวแปลงของเบราว์เซอร์ได้) |
 | `STT_WORKER` | `python tools/stt_worker.py` | คำสั่ง worker (ใส่ `"…"` ครอบพาธที่มีช่องว่าง) |
 | `STT_PYTHON` | `python` (Windows) / `python3` | Python ที่ใช้ตรวจ/รัน faster-whisper |
-| `STT_MODEL` | small | โมเดล faster-whisper (`small` · `medium` · `large-v3-turbo` แม่นกว่าแต่ช้า/ใหญ่กว่า) |
-| `STT_DEVICE` / `STT_COMPUTE` | cpu / int8 | มีการ์ดจอ NVIDIA ใช้ `cuda` / `float16` |
+| `STT_MODEL` | large-v3-turbo | โมเดล faster-whisper (`small` เล็ก/เร็วแต่ฟังไทยพลาดมาก · `large-v3` · หรือชื่อ/โฟลเดอร์โมเดล CTranslate2 อื่น เช่นรุ่นปรับจูนภาษาไทย) |
+| `STT_DEVICE` | auto | `auto` = การ์ดจอเมื่อพร้อม ไม่งั้น CPU · `cpu` · `cuda` (ไม่ถอยไป CPU) |
+| `STT_COMPUTE` | (ตามอุปกรณ์) | cuda → `float16` · cpu → `int8` |
+| `STT_BEAM` | 5 | beam search (1 = เร็วสุดแต่พลาดง่ายขึ้น) |
 | `STT_LANG` | th | ภาษาที่ให้ตัวแปลงฟัง |
 | `STT_TIMEOUT_SEC` | 120 | เวลาสูงสุดต่อคลิป |
 | `STT_IDLE_MIN` | 10 | ว่างกี่นาทีแล้วปิด worker |

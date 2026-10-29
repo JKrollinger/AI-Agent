@@ -1,6 +1,6 @@
 // interview.js — หน้า /interview: ซักประวัติ (docs/24-interview.md)
 // บน = กัปตันถามทีละข้อ (พิมพ์/พูด · ข้ามได้ · LIVE อาจถามต่อ) · กลาง = ร่างรูปแบบการทำงาน ติ๊กเลือกแล้วใช้ · ล่าง = งานสั่งบ่อย (ปุ่มบนแดชบอร์ด)
-// ไมค์ใช้ตัวแปลงเสียงในเครื่องของเซิร์ฟเวอร์ (/api/stt) เท่านั้น — ข้อความไปอยู่ในช่องให้ตรวจก่อนส่งเสมอ
+// ไมค์ใช้ตัวแปลงเสียงในเครื่องของเซิร์ฟเวอร์ (/api/stt) เท่านั้น — ข้อความไปอยู่ในช่องให้ตรวจก่อนส่งเสมอ · คำเฉพาะ (/api/stt/words) = คำใบ้ให้ตัวแปลงสะกดถูก
 // helper รูปแบบเดียวกับ knowledge.js / businesses.js (esc / icon / toast / confirmDialog)
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -11,7 +11,7 @@ const fmtDT = (ts) => (ts ? new Date(ts).toLocaleString("th-TH", { dateStyle: "m
 const DOW_TH = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const ROLE_TH = { marketer: "การตลาด", researcher: "วิจัย", finance: "การเงิน", engineer: "วิศวกร AI", coder: "นักพัฒนา", reviewer: "QA" };
 
-const S = { v: null, busy: false, auth: "none", rec: null };
+const S = { v: null, busy: false, auth: "none", rec: null, words: null };
 
 async function api(p, { method = "GET", body } = {}) {
   const init = { method, cache: "no-store", headers: { accept: "application/json" } };
@@ -148,6 +148,7 @@ async function restart() {
 // ---------- ไมค์ (ตัวแปลงเสียงในเครื่องเท่านั้น) ----------
 async function toggleMic() {
   if (S.rec) { S.rec.stop(); return; }
+  if (!window.isSecureContext) { toast("เบราว์เซอร์ให้ใช้ไมค์เฉพาะหน้าที่เปิดผ่าน https (ลิงก์ออนไลน์) หรือบนเครื่องนี้ (localhost) — มือถือให้เปิดผ่านลิงก์ https", "warn", 10_000); return; }
   let st;
   try { st = await api("/api/stt"); } catch (e) { toast(e.message, "bad"); return; }
   if (!st.available) { toast(st.reason || "เครื่องนี้ยังไม่มีตัวแปลงเสียงในเครื่อง", "warn", 10_000); return; }
@@ -168,12 +169,32 @@ async function toggleMic() {
       const buf = new Uint8Array(await new Blob(chunks, { type: rec.mimeType }).arrayBuffer());
       let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
       const r = await api("/api/stt", { method: "POST", body: { data: btoa(bin) } });
-      if (r.text) { const box = $("#ivAnswer"); box.value = box.value.trim() ? `${box.value.trim()} ${r.text}` : r.text; box.focus(); toast("ตรวจข้อความก่อนกดส่ง", "ok", 3000); }
+      if (r.text) { const box = $("#ivAnswer"); box.value = box.value.trim() ? `${box.value.trim()} ${r.text}` : r.text; box.focus(); toast(S.words?.length ? "ตรวจข้อความก่อนกดส่ง" : "ตรวจข้อความก่อนกดส่ง — คำเฉพาะผิด? ใส่คำที่ใช้บ่อยไว้ใต้ช่องตอบ", "ok", S.words?.length ? 3000 : 6000); }
       else toast("ไม่ได้ยินคำพูด — ลองใหม่ใกล้ไมค์อีกนิด", "warn");
     } catch (e) { toast(`แปลงเสียงไม่สำเร็จ: ${e.message}`, "bad"); }
     finally { btn.querySelector("span").textContent = "พูด"; btn.disabled = false; }
   };
   rec.start();
+}
+
+// ---------- คำเฉพาะของธุรกิจ (คำใบ้ของตัวแปลงเสียง) ----------
+function renderWords() {
+  const w = S.words || [];
+  $("#wordsCount").textContent = w.length ? `· ${w.length} คำ` : "";
+  if (document.activeElement !== $("#wordsInput")) $("#wordsInput").value = w.join(", ");
+}
+async function loadWords() {
+  try { S.words = (await api("/api/stt/words")).words; renderWords(); } catch { $("#wordsBox").classList.add("hidden"); }
+}
+async function saveWords() {
+  const btn = $("#wordsSave"); btn.disabled = true;
+  try {
+    const r = await api("/api/stt/words", { method: "PUT", body: { words: $("#wordsInput").value } });
+    S.words = r.words; $("#wordsInput").blur(); renderWords();
+    const sent = r.words.filter((w) => r.prompt.includes(w)).length;
+    toast(r.words.length ? `บันทึก ${r.words.length} คำแล้ว — ไมค์จะสะกดคำเหล่านี้ถูกขึ้น${sent < r.words.length ? ` (ส่งเป็นคำใบ้ได้ราว ${sent} คำแรก — ใส่คำสำคัญไว้ก่อน)` : ""}` : "ล้างคำเฉพาะแล้ว", "ok", 6000);
+  } catch (e) { toast(e.message, "bad"); }
+  finally { btn.disabled = false; }
 }
 
 // ---------------------------------------------------------------------------
@@ -229,6 +250,7 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("submit", async (e) => {
   const f = e.target;
   if (f.id === "ivForm") { e.preventDefault(); void send(false); }
+  if (f.id === "wordsForm") { e.preventDefault(); void saveWords(); }
   if (f.id === "quickForm") {
     e.preventDefault();
     try { await api("/api/interview/quick", { method: "POST", body: { name: $("#qName").value, goal: $("#qGoal").value } }); f.reset(); S.v = await api("/api/interview"); render(); toast("เพิ่มงานสั่งบ่อยแล้ว", "ok", 2500); }
@@ -244,4 +266,5 @@ api("/api/state").then((d) => {
   if (d.online?.business?.name) $("#bizSub").textContent = `ธุรกิจ: ${d.online.business.name}`;
 }).catch(() => {});
 load();
+loadWords();
 window.__interview = { S, load };

@@ -950,6 +950,7 @@ function startWebSpeech(btn, target) {
 }
 async function toggleMic(btn) {
   if (voiceState.rec || voiceState.recognition) return stopMic();
+  if (!window.isSecureContext) return void toast("เบราว์เซอร์ให้ใช้ไมค์เฉพาะหน้าที่เปิดผ่าน https (ลิงก์ออนไลน์) หรือบนเครื่องนี้ (localhost) — มือถือให้เปิดผ่านลิงก์ https", "warn", 10_000);
   const target = $(btn.dataset.micTarget);
   const st = await sttStatus();
   if (st.available && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) return startRecording(btn, target);

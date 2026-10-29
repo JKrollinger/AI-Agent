@@ -1,6 +1,7 @@
 // e2e-voice.mjs — เซิร์ฟเวอร์จริงโหมด sim กับ worker แปลงเสียงจำลอง: พูดสั่งงาน (docs/22-voice.md)
 //   GET /api/stt สถานะ · POST /api/stt/warm อุ่นโมเดล · POST /api/stt { data } → ข้อความ (ตรวจชนิดจากไบต์ต้นไฟล์, สั้น/ไม่ใช่เสียง → 400)
-//   worker ตอบผิดพลาด → 422 · ทีละคลิป (ยิงพร้อมกันได้ผลครบทุกคลิป) · โจทย์ voice: true มีป้าย · โทเคน jobs แปลงเสียงได้ (บอท Telegram) แต่ดูสถานะ/อุ่นไม่ได้
+//   worker ตอบผิดพลาด → 422 · ทีละคลิป (ยิงพร้อมกันได้ผลครบทุกคลิป) · คำเฉพาะ (/api/stt/words) ส่งเป็นคำใบ้ · โจทย์ voice: true มีป้าย
+//   โทเคน jobs แปลงเสียงได้ (บอท Telegram) แต่ดูสถานะ/อุ่น/แก้คำเฉพาะไม่ได้
 //   ไม่มีตัวแปลง (STT=0) → 503 พร้อมเหตุผล
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
@@ -63,6 +64,20 @@ try {
   assert.equal(tmpLeft.length, 0, "ไฟล์เสียงชั่วคราวถูกลบ");
   console.log("✅ แปลงเสียง: webm/ogg → ข้อความ · ไม่ใช่เสียง/สั้น/ไม่ใช่ base64 400 · worker ผิดพลาด 422 · พร้อมกัน 3 คลิปผลถูกคลิป · ลบไฟล์ชั่วคราว");
 
+  // ---------- คำเฉพาะของธุรกิจ → คำใบ้ ----------
+  const put = (p, body, h = {}) => s.json(p, { method: "PUT", headers: { "content-type": "application/json", ...h }, body: JSON.stringify(body ?? {}) });
+  r = await s.json("/api/stt/words");
+  assert.equal(r.status, 200); assert.deepEqual(r.body.words, []); assert.equal(r.body.prompt, "");
+  r = await put("/api/stt/words", { words: "อสังหาริมทรัพย์, ขายฝาก\nจำนอง, ขายฝาก" });
+  assert.equal(r.status, 200); assert.deepEqual(r.body.words, ["อสังหาริมทรัพย์", "ขายฝาก", "จำนอง"]);
+  assert.equal(r.body.prompt, "อสังหาริมทรัพย์, ขายฝาก, จำนอง");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(TMP, `data-${P1}`, "stt-words.json"), "utf8")).words, r.body.words, "เก็บในโฟลเดอร์ข้อมูลของธุรกิจ");
+  r = await s.post("/api/stt", { data: webm(4100) });
+  assert.match(r.body.text, /\(4100 ไบต์, อุ่นแล้ว\) \[คำใบ้: อสังหาริมทรัพย์, ขายฝาก, จำนอง\]$/, "ส่งคำใบ้ไปกับทุกคลิป");
+  r = await s.json("/api/stt");
+  assert.equal(r.body.words, 3); assert.equal(r.body.model, "fake-model"); assert.equal(r.body.device, "cpu");
+  console.log("✅ คำเฉพาะ: GET/PUT /api/stt/words (ตัดซ้ำ) · เก็บในโฟลเดอร์ธุรกิจ · ส่งเป็นคำใบ้ · สถานะบอกจำนวนคำ/โมเดล/อุปกรณ์");
+
   // ---------- โจทย์ที่สั่งด้วยเสียง ----------
   r = await s.post("/api/jobs", { goal: "สรุปยอดขายเมื่อวาน", voice: true });
   assert.equal(r.status, 202); assert.equal(r.body.job.voice, true);
@@ -74,8 +89,12 @@ try {
   assert.equal((await s.post("/api/stt", { data: ogg(3000) }, H)).status, 200, "บอทแปลง voice note ได้");
   assert.equal((await s.json("/api/stt", { headers: H })).status, 403);
   assert.equal((await s.post("/api/stt/warm", {}, H)).status, 403);
+  assert.equal((await s.json("/api/stt/words", { headers: H })).status, 403);
+  assert.equal((await put("/api/stt/words", { words: "แก้จากบอท" }, H)).status, 403);
   assert.equal((await s.post("/api/jobs", { goal: "จากเสียง", voice: true, requestedBy: "telegram:@e2e" }, H)).body.job.voice, true);
-  console.log("✅ โทเคน jobs: แปลงเสียงและสั่งโจทย์ voice ได้ · ดูสถานะ/อุ่นไม่ได้ (403)");
+  r = await put("/api/stt/words", { words: [] });
+  assert.deepEqual(r.body.words, []); assert.equal(r.body.prompt, "");
+  console.log("✅ โทเคน jobs: แปลงเสียงและสั่งโจทย์ voice ได้ · ดูสถานะ/อุ่น/แก้คำเฉพาะไม่ได้ (403) · ล้างคำเฉพาะได้");
 
   // ---------- ปิดตัวแปลง ----------
   off = await startServer(P2, { STT: "0" });

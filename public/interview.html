@@ -78,6 +78,15 @@
           <button type="submit" class="btn primary" id="sendBtn"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>ส่งคำตอบ</span></button>
         </div>
       </form>
+      <!-- คำเฉพาะ → คำใบ้ของตัวแปลงเสียง (docs/22-voice.md §1) ใช้กับไมค์ทุกที่ของธุรกิจนี้ -->
+      <details class="iv-words" id="wordsBox">
+        <summary><svg class="i sm" aria-hidden="true"><use href="#i-microphone"/></svg><span>ไมค์ฟังคำเฉพาะผิด? ใส่คำที่ธุรกิจใช้บ่อย</span><span class="r-sub" id="wordsCount"></span></summary>
+        <form id="wordsForm" autocomplete="off" novalidate>
+          <label class="sr-only" for="wordsInput">คำเฉพาะของธุรกิจ</label>
+          <textarea id="wordsInput" rows="2" maxlength="3000" placeholder="เช่น อสังหาริมทรัพย์, ขายฝาก, จำนอง, โฉนด"></textarea>
+          <div class="rt-foot"><span class="r-sub">คั่นด้วยจุลภาคหรือขึ้นบรรทัดใหม่ · ใส่คำสำคัญไว้ก่อน · ใช้กับไมค์ทุกที่ของธุรกิจนี้ (แดชบอร์ด Telegram)</span><span class="spacer"></span><button type="submit" class="btn" id="wordsSave"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>บันทึกคำ</span></button></div>
+        </form>
+      </details>
       <div class="iv-sum" id="ivSumRow"></div>
     </section>
 

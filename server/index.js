@@ -361,9 +361,18 @@ async function handleApi(req, res, url, auth) {
     if (seg[4] === "cancel" && !seg[5]) return sendJson(res, 200, { job: orch.cancelPlan(id, { reason: cleanText(body.reason, 300), by: sourceOf(auth) }) });
     if (!seg[4]) return sendJson(res, 202, orch.approvePlan(id, { tasks: Array.isArray(body.tasks) ? body.tasks : undefined, by: sourceOf(auth) }));
   }
-  if (pathname === "/api/stt" || pathname === "/api/stt/warm") { // พูดสั่งงาน (docs/22-voice.md): GET สถานะ · POST /warm อุ่นโมเดล · POST { data: base64 } → { text } — เสียงไม่ออกนอกเครื่อง
+  if (pathname === "/api/stt" || pathname === "/api/stt/warm" || pathname === "/api/stt/words") { // พูดสั่งงาน (docs/22-voice.md): GET สถานะ · POST /warm อุ่นโมเดล · POST { data: base64 } → { text } · GET/PUT /words คำเฉพาะ — เสียงไม่ออกนอกเครื่อง
     if (m === "GET" && pathname === "/api/stt") return sendJson(res, 200, await stt.status());
     if (m === "POST" && pathname === "/api/stt/warm") { await readBody(req); return sendJson(res, 202, await rethrowStatusAsync(() => stt.warm())); }
+    if (pathname === "/api/stt/words") { // ผู้ดูแลเท่านั้น (โทเคน jobs ถูกกันโดย scopeAllows)
+      if (m === "GET") return sendJson(res, 200, { words: stt.getWords(), prompt: stt.promptOf(), max: stt.MAX_WORDS });
+      if (m === "PUT") {
+        const body = await readBody(req, 32 * 1024);
+        const list = rethrowStatus(() => stt.setWords(body.words));
+        bus.log(`🎤 คำเฉพาะสำหรับแปลงเสียง: ${list.length} คำ (โดย ${sourceOf(auth)})`);
+        return sendJson(res, 200, { words: list, prompt: stt.promptOf(), max: stt.MAX_WORDS });
+      }
+    }
     if (m === "POST" && pathname === "/api/stt") {
       if (external && !jobRateOk()) throw new orch.HttpError(429, `แปลงเสียงจากภายนอกได้ไม่เกิน ${JOB_RATE_LIMIT} ครั้งต่อ 10 นาที`);
       const body = await readBody(req, Math.ceil(stt.STT_MAX_BYTES * 1.37) + 8192);
@@ -894,6 +903,7 @@ attachTokenMeter(bus); // ต้นทุนของโจทย์ที่ส
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
 attachInboxNotify(bus, { listRequests: approvals.listRequests, listPlans: () => [...state.jobs.values()].filter((j) => j.status === "plan_review") }); // คำขออนุญาต/คำถาม/การ์ดแผนใหม่ → "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Telegram ผ่าน Hermes)
 backlog.attachBacklog(bus); // งานค้างที่ส่งให้ทีม: โจทย์เสร็จ → รอตรวจ, ล้มเหลว → กลับมาค้าง; QA รับพร้อมหมายเหตุ → รายการใหม่
+stt.setDataDir(biz.DATA_DIR); // คำเฉพาะของธุรกิจที่เปิดอยู่ → คำใบ้ของตัวแปลงเสียง (docs/22-voice.md §1)
 // ธุรกิจที่เพิ่งสร้างจากแม่แบบ: ใช้แม่แบบครั้งเดียวตอนเปิดครั้งแรก (งานประจำ/ทริกเกอร์สร้างแบบปิดไว้) — docs/23-businesses.md
 {
   const pending = biz.takePendingPattern();
