@@ -46,7 +46,7 @@ export function mdToHtml(text, jobId) {
     if (/^(-{3,}|\*{3,})\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); i++; continue; }
     const li = /^\s*([-*•]|\d+[.)])\s+(.*)$/.exec(line);
     if (li) { flushPara(); const tag = /\d/.test(li[1]) ? "ol" : "ul"; if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; } list.items.push(mdInline(li[2], jobId)); i++; continue; }
-    if (/^>\s?/.test(line)) { flushPara(); flushList(); out.push(`<blockquote>${mdInline(line.replace(/^>\s?/, ""), jobId)}</blockquote>`); i++; continue; }
+    if (/^&gt;\s?/.test(line)) { flushPara(); flushList(); out.push(`<blockquote>${mdInline(line.replace(/^&gt;\s?/, ""), jobId)}</blockquote>`); i++; continue; } // บรรทัดถูก escape แล้ว: > กลายเป็น &gt;
     if (!line.trim()) { flushPara(); flushList(); i++; continue; }
     flushList(); para.push(mdInline(line, jobId)); i++;
   }

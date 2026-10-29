@@ -1217,6 +1217,12 @@ export async function runTask(args) {
 // ====================================================================
 // 3) การสังเคราะห์ผลลัพธ์สุดท้าย (Captain รวบรวม)
 // ====================================================================
+/** ป้ายหัวผลลัพธ์ SIM: เนื้อหาเป็นตัวอย่าง ไม่ได้อ่านโจทย์/ไฟล์แนบจริง + วิธีเปิด LIVE (กันผู้ใช้เข้าใจว่าทีมตอบผิดโจทย์) */
+export function simNotice(job) {
+  const files = (job?.attachments || []).map((a) => a.name);
+  return `> ⚠️ **โหมดจำลอง (SIM)** — เนื้อหาด้านล่างเป็นตัวอย่างอัตโนมัติ ทีมไม่ได้คิดจากโจทย์จริง${files.length ? ` และไม่ได้เปิดดูไฟล์แนบ (${files.join(", ")})` : ""} · ใส่ ANTHROPIC_API_KEY ที่หน้า /settings (หรือ .env) แล้วเปิดโหมด LIVE ที่ปุ่ม “ตั้งค่า AI” เพื่อให้ตอบจริง`;
+}
+
 export async function synthesizeJob(job, tasks, { project = null, onPhase, signal } = {}) {
   const capChars = project ? 12000 : Infinity; // มีโปรเจกต์ = ผลงานเต็มอยู่ในไฟล์แล้ว ตัดให้สั้นลงเพื่อประหยัดโทเคน
   const parts = tasks
@@ -1229,7 +1235,7 @@ export async function synthesizeJob(job, tasks, { project = null, onPhase, signa
     }
     const reviews = tasks.filter((t) => t.review).map((t) => `- ${t.title}: ${t.review.score}/100`);
     return {
-      text: `# ผลลัพธ์สุดท้าย: ${job.goal}\n\n## บทสรุปจากกัปตัน\nทีมทำงานครบ ${tasks.length} ชิ้น ผ่านการตรวจคุณภาพแล้ว\n${reviews.join("\n")}\n\n${parts.join("\n\n")}`,
+      text: `# ผลลัพธ์สุดท้าย: ${job.goal}\n\n${simNotice(job)}\n\n## บทสรุปจากกัปตัน\nทีมทำงานครบ ${tasks.length} ชิ้น ผ่านการตรวจคุณภาพแล้ว\n${reviews.join("\n")}\n\n${parts.join("\n\n")}`,
       usage: { input_tokens: 2500 + parts.length * 600, output_tokens: 900 },
       model: effectiveCaptain(project)?.model || CAPTAIN_MODEL,
     };
