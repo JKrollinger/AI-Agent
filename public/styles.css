@@ -1133,6 +1133,10 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
 .attach-btn:focus-within, #attachInput:focus-visible + .attach-btn { outline: 2px solid var(--primary); outline-offset: 2px; }
 .command.drop { outline: 2px dashed var(--primary); outline-offset: -4px; background: var(--primary-soft); }
 .attach-list { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-row { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.quick-row .lbl { color: var(--muted); font-size: var(--fs-xs); }
+.quick-row .btn { max-width: 260px; }
+.quick-row .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; background: var(--card-2); border: 1px solid var(--line); color: var(--text); max-width: 100%; }
 .attach-chip .an { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-chip .as { color: var(--muted); font-size: var(--fs-xs); }
@@ -1286,3 +1290,32 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
 .biz-split h3 > .i { color: var(--muted); }
 .biz-split ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.6; }
 @media (max-width: 600px) { .biz-actions .btn, .biz-file label.btn { min-height: 44px; } }
+
+/* ---------- หน้า /interview: ซักประวัติ (docs/24) ---------- */
+.iv-intro { padding: 12px 16px 0; }
+.iv-topics { list-style: none; margin: 0; padding: 10px 16px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.iv-topics li { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: var(--fs-xs); }
+.iv-topics li.done { color: var(--ok-text); background: var(--ok-soft); border-color: #bfe6c5; }
+.iv-topics li.cur { color: var(--primary); background: var(--primary-soft); border-color: var(--primary); font-weight: 600; }
+.iv-chat { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; max-height: 56vh; overflow-y: auto; }
+.iv-msg { max-width: min(640px, 88%); padding: 8px 12px; border-radius: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.iv-msg.cap { align-self: flex-start; background: var(--card-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.iv-msg.cap.now { background: var(--primary-soft); border-color: var(--primary); }
+.iv-msg.me { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; }
+.iv-msg.me.skipped { background: var(--card-2); color: var(--muted); border: 1px dashed var(--line-2); }
+.iv-msg small { display: block; margin-top: 4px; color: var(--muted); font-size: var(--fs-xs); }
+.iv-tag { display: block; margin-bottom: 2px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.iv-form { display: grid; gap: 8px; padding: 0 16px 14px; }
+.iv-form textarea { width: 100%; min-height: 72px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--card); color: var(--text); font: inherit; line-height: 1.6; resize: vertical; }
+.iv-form textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(0, 84, 166, 0.15); }
+.iv-sum { padding: 0 16px 14px; }
+.iv-profile { display: grid; gap: 12px; padding: 14px 16px; }
+.iv-group { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+.iv-group legend, .iv-group > .lbl { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 600; }
+.iv-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 6px 4px; border-radius: var(--radius-sm); cursor: pointer; }
+.iv-item:hover { background: var(--card-2); }
+.iv-item input { margin-top: 5px; }
+.iv-body { margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.iv-problems ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; font-size: var(--fs-xs); }
+.iv-apply { padding: 0 16px 16px; }
+@media (max-width: 600px) { .iv-msg { max-width: 94%; } .iv-form .btn, .iv-apply .btn { min-height: 44px; } }

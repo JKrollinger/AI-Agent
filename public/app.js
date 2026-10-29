@@ -200,6 +200,7 @@ function handle(ev) {
       S.mode = d.mode; S.settings = d.settings; S.totals = d.totals; S.projects = d.projects || []; S.online = d.online || { auth: "none" };
       $("#logoutBtn")?.classList.toggle("hidden", S.online.auth !== "token"); // ปุ่มออกจากระบบเฉพาะโหมดล็อกอินด้วยโทเคน (คุกกี้)
       renderBusiness();
+      void loadQuick();
       S.agents = new Map(d.agents.map((a) => [a.id, a]));
       S.tasks = new Map(d.tasks.map((t) => [t.id, t]));
       S.jobs = new Map(d.jobs.map((j) => [j.id, j]));
@@ -327,6 +328,9 @@ function handle(ev) {
       for (const m of d.agents) { const a = S.agents.get(m.id); if (a) { a.metrics = m.metrics; a.computed = m.computed; } }
       mark("kpis", "metrics", "roster");
       break;
+    case "interview.updated":
+      void loadQuick();
+      break;
     case "business.updated":
       S.online = { ...S.online, business: d.business };
       renderBusiness();
@@ -393,6 +397,16 @@ function selectedProject() {
   return v || null;
 }
 
+/** งานสั่งบ่อย (docs/24-interview.md) ใต้ช่องสั่งงาน — แตะ = ใส่โจทย์ให้แก้ก่อนส่ง · ยังไม่มี = ชวนซักประวัติ */
+let quickTasks = [];
+async function loadQuick() {
+  try { const r = await fetch("/api/interview/quick", { cache: "no-store", headers: { accept: "application/json" } }); if (!r.ok) return; quickTasks = (await r.json()).quick || []; } catch { return; }
+  const row = $("#quickRow");
+  row.hidden = false;
+  row.innerHTML = quickTasks.length
+    ? `<span class="lbl">งานสั่งบ่อย:</span>${quickTasks.map((q, i) => `<button type="button" class="btn small ghost" data-quick="${i}" title="${esc(q.goal)}">${icon("send", "sm")}<span>${esc(q.name)}</span></button>`).join("")}<a class="btn small ghost" href="/interview" title="จัดการงานสั่งบ่อย / ซักประวัติ">${icon("pencil", "sm")}<span>แก้</span></a>`
+    : `<a class="btn small ghost" href="/interview" title="กัปตันถามทีละข้อ แล้วตั้งความรู้บริษัท งานประจำ และงานสั่งบ่อยให้">${icon("message-dots", "sm")}<span>ซักประวัติให้ทีมรู้จักงานของคุณ</span></a>`;
+}
 /** ชื่อธุรกิจที่เปิดอยู่บนแถบบน (docs/23-businesses.md) — แตะไปหน้า /businesses */
 function renderBusiness() {
   const b = S.online?.business;
@@ -2054,6 +2068,8 @@ document.addEventListener("click", async (e) => {
   const rosterRow = el.closest(".roster-row");
   if (rosterRow) return focusAgent(rosterRow.dataset.agent, rosterRow);
   if (el.closest("#settingsBtn") || el.closest("#modeBadge")) return openSettings();
+  const qk = el.closest("[data-quick]"); // งานสั่งบ่อย → ใส่โจทย์ในช่อง (ไม่ส่งเอง)
+  if (qk) { const q = quickTasks[Number(qk.dataset.quick)]; if (q) { const box = $("#goalInput"); box.value = q.goal; box.focus(); box.setSelectionRange(box.value.length, box.value.length); } return; }
   if (el.closest("#helpBtn")) return openHelp();
   if (el.closest("[data-close-help]")) return requestClose("help");
   if (el.closest("[data-close-settings]")) return closeSettings();

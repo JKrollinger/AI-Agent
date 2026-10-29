@@ -44,6 +44,7 @@ function render() {
     <div class="biz-path" title="โฟลเดอร์ข้อมูลของธุรกิจนี้">${icon("folder", "sm")} ${esc(a?.dataDir || "")}</div>
     ${pendingSel ? `<div class="biz-warn">${icon("alert", "sm")} เลือก “${esc(pendingSel.name)}” ไว้แล้ว — รีสตาร์ตเซิร์ฟเวอร์เพื่อเปิด</div>` : ""}
     <div class="biz-actions">
+      <a class="btn" href="/interview" title="กัปตันถามทีละข้อ แล้วตั้งความรู้บริษัท งานประจำ และงานสั่งบ่อยของธุรกิจนี้">${icon("message-dots", "sm")}<span>ซักประวัติ</span></a>
       <button type="button" class="btn" data-rename="${esc(a?.id || "")}">${icon("pencil", "sm")}<span>แก้ชื่อ</span></button>
       <button type="button" class="btn" id="exportBtn" title="ดาวน์โหลดโครงงานของธุรกิจนี้เป็นไฟล์ .json ไปตั้งธุรกิจอื่นหรือเครื่องอื่น">${icon("download", "sm")}<span>ส่งออกแม่แบบ</span></button>
       <span class="r-sub">แม่แบบมีเฉพาะโครงงาน: หัวข้อความรู้ (ไม่มีเนื้อหา) งานประจำ ทริกเกอร์ กฎขออนุมัติ และทีม</span>

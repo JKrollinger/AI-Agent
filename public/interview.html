@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>ซักประวัติ — AI Workforce Control Center</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230054a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z'/%3E%3Cpath d='M6.5 11.5l6 6'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<!-- class backlog/routines = ใช้ topbar/ฟอร์ม/รายการชุดเดียวกับหน้างานค้างและงานประจำ · interview = กฎเฉพาะหน้านี้ (docs/24-interview.md) -->
+<body class="backlog routines interview">
+  <!-- ชุดไอคอนเส้น (Tabler Icons, MIT) — ชุดย่อยของ index.html + message-dots, player-skip-forward -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z"/><path d="M6.5 11.5l6 6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/></symbol>
+    <symbol id="i-circle-x" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M10 10l4 4m0 -4l-4 4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M10 14l11 -11"/><path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M3 21l18 0"/><path d="M9 8l1 0"/><path d="M9 12l1 0"/><path d="M9 16l1 0"/><path d="M14 8l1 0"/><path d="M14 12l1 0"/><path d="M14 16l1 0"/><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16"/></symbol>
+    <symbol id="i-message-dots" viewBox="0 0 24 24"><path d="M12 11v.01"/><path d="M8 11v.01"/><path d="M16 11v.01"/><path d="M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-5l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3z"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><path d="M4 5v14l12 -7z"/><path d="M20 5l0 14"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></symbol>
+    <symbol id="i-microphone" viewBox="0 0 24 24"><path d="M9 2m0 3a3 3 0 0 1 3 -3h0a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3h0a3 3 0 0 1 -3 -3z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M8 21l8 0"/><path d="M12 17l0 4"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M5 5m0 2a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sword"/></svg></span>
+      <div class="brand-text">
+        <h1>ซักประวัติ</h1>
+        <span class="brand-sub" id="bizSub">AI Workforce Control Center</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn ghost" href="/" title="กลับไปหน้าแดชบอร์ด"><svg class="i" aria-hidden="true"><use href="#i-arrow-left"/></svg><span>กลับแดชบอร์ด</span></a>
+      <a class="btn ghost" href="/knowledge" title="ความรู้บริษัท"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span>ความรู้บริษัท</span></a>
+      <a class="btn ghost" href="/routines" title="งานประจำ"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>งานประจำ</span></a>
+      <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
+    </div>
+  </header>
+
+  <main class="main backlog-main routines-main" id="main">
+    <!-- 1) สัมภาษณ์ -->
+    <section class="card" id="chatCard" aria-labelledby="chatTitle">
+      <header class="sheet-head brief-head">
+        <h2 id="chatTitle"><svg class="i" aria-hidden="true"><use href="#i-message-dots"/></svg><span>กัปตันขอรู้จักงานของคุณ</span></h2>
+        <div class="brief-actions">
+          <button type="button" class="btn ghost" id="restartBtn" title="ล้างคำตอบและร่างเดิม แล้วเริ่มถามใหม่ตั้งแต่ข้อแรก"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span>เริ่มซักใหม่</span></button>
+        </div>
+      </header>
+      <p class="r-sub iv-intro" id="ivIntro">ตอบทีละข้อด้วยการพิมพ์หรือพูด — ทีม AI จะใช้คำตอบเป็นความรู้บริษัท งานประจำ และงานที่คุณสั่งบ่อย (คุณตรวจทุกข้อก่อนใช้)</p>
+      <ol class="iv-topics" id="ivTopics" aria-label="หมวดคำถาม"></ol>
+      <div class="iv-chat" id="ivChat" aria-live="polite"><div class="empty small">กำลังโหลด…</div></div>
+      <form class="iv-form" id="ivForm" autocomplete="off" novalidate>
+        <label class="sr-only" for="ivAnswer">คำตอบ</label>
+        <textarea id="ivAnswer" rows="3" maxlength="2000" placeholder="พิมพ์คำตอบ หรือกดไมค์แล้วพูด"></textarea>
+        <div class="rt-foot">
+          <button type="button" class="btn mic-btn" id="micBtn" aria-pressed="false" title="พูดคำตอบ (แปลงเสียงในเครื่อง — ข้อความไปอยู่ในช่องให้ตรวจก่อนส่ง)"><svg class="i" aria-hidden="true"><use href="#i-microphone"/></svg><span>พูด</span></button>
+          <span class="spacer"></span>
+          <button type="button" class="btn ghost" id="skipBtn" title="ข้ามข้อนี้ (กลับมาตอบได้เมื่อเริ่มซักใหม่)"><svg class="i" aria-hidden="true"><use href="#i-skip"/></svg><span>ข้าม</span></button>
+          <button type="submit" class="btn primary" id="sendBtn"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>ส่งคำตอบ</span></button>
+        </div>
+      </form>
+      <div class="iv-sum" id="ivSumRow"></div>
+    </section>
+
+    <!-- 2) ร่างรูปแบบการทำงาน -->
+    <section class="card hidden" id="profileCard" aria-labelledby="profileTitle">
+      <header class="sheet-head">
+        <h2 id="profileTitle"><svg class="i" aria-hidden="true"><use href="#i-sparkles"/></svg><span>รูปแบบการทำงานที่ได้</span></h2>
+        <p class="r-sub" id="profileNote"></p>
+      </header>
+      <div class="iv-profile" id="profileBody"></div>
+      <div class="rt-foot iv-apply">
+        <label class="chk"><input type="checkbox" id="enableRoutines" /> เปิดงานประจำที่เลือกทันที <span class="r-sub">(ไม่ติ๊ก = ปิดไว้ก่อน เปิดเองที่หน้างานประจำ)</span></label>
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" id="applyBtn"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>ใช้รูปแบบที่เลือก</span></button>
+      </div>
+    </section>
+
+    <!-- 3) งานสั่งบ่อย (ปุ่มบนแดชบอร์ด) -->
+    <section class="card" id="quickCard" aria-labelledby="quickTitle">
+      <header class="sheet-head">
+        <h2 id="quickTitle"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg><span>งานสั่งบ่อย</span></h2>
+        <p class="r-sub">แสดงเป็นปุ่มใต้ช่องสั่งงานบนแดชบอร์ด — แตะแล้วโจทย์ไปอยู่ในช่องให้แก้ก่อนส่ง</p>
+      </header>
+      <form id="quickForm" class="add-form" autocomplete="off" novalidate>
+        <div class="rt-grid">
+          <div class="f"><label for="qName">ชื่อปุ่ม</label><input id="qName" type="text" maxlength="60" placeholder="เช่น แคปชันขายของ" /></div>
+          <div class="f"><label for="qGoal">โจทย์</label><input id="qGoal" type="text" maxlength="2000" placeholder="เช่น เขียนแคปชันโพสต์ขายการ์ดชุดใหม่ 3 แบบ" /></div>
+        </div>
+        <div class="rt-foot"><span class="spacer"></span><button type="submit" class="btn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>เพิ่มงานสั่งบ่อย</span></button></div>
+      </form>
+      <ul class="rt-list" id="quickList"><li class="empty">กำลังโหลด…</li></ul>
+    </section>
+  </main>
+
+  <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
+
+  <script type="module" src="interview.js"></script>
+</body>
+</html>

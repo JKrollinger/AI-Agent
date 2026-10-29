@@ -91,6 +91,7 @@ try {
     triggers: [{ type: "webhook", name: "ฮุก", agentId: "res-1", goal: "อ่าน", folder: "ไม่ควรมี" }, { type: "evil", name: "บิล", agentId: "fin-1", goal: "สรุป", folder: "bills", maxPerHour: 5 }],
     approvalRules: { generate_image: "ask", remember: "allow", "mcp:x": "deny", bad: 1 },
     team: [{ id: "mkt-1", name: "ริน", model: 5, toolsEnabled: "yes", duties: "โพสต์" }, { name: "ไม่มี id" }],
+    quick: [{ name: "แคปชัน", goal: "เขียนแคปชัน 3 แบบ" }, { name: "ว่าง", goal: "  " }, "x"],
   });
   assert.equal(p.name, "แม่แบบร้าน"); assert.equal(p.extra, undefined);
   assert.deepEqual(p.knowledge, [{ title: "ธุรกิจ", hint: "ทำอะไร" }], "หัวข้อเท่านั้น ไม่มีเนื้อหา");
@@ -100,7 +101,8 @@ try {
   assert.deepEqual([p.triggers[1].type, p.triggers[1].folder, p.triggers[1].maxPerHour], ["folder", "bills", 5]);
   assert.deepEqual(p.approvalRules, { generate_image: "ask", remember: "allow" }, "deny/ค่าแปลกถูกตัด");
   assert.deepEqual(p.team, [{ id: "mkt-1", name: "ริน", duties: "โพสต์" }], "ชนิดผิดถูกตัด ไม่มี id ถูกทิ้ง");
-  assert.deepEqual(P.summarize(p), { name: "แม่แบบร้าน", from: "", exportedAt: "", knowledge: 1, routines: 2, triggers: 2, rules: 2, team: 1 });
+  assert.deepEqual(p.quick, [{ name: "แคปชัน", goal: "เขียนแคปชัน 3 แบบ" }], "งานสั่งบ่อยที่ไม่มีโจทย์ถูกทิ้ง");
+  assert.deepEqual(P.summarize(p), { name: "แม่แบบร้าน", from: "", exportedAt: "", knowledge: 1, routines: 2, triggers: 2, rules: 2, quick: 1, team: 1 });
   const big = P.validatePattern({ kind: "grock-pattern", version: 1, knowledge: Array.from({ length: 100 }, (_, i) => ({ title: `h${i}` })), triggers: Array.from({ length: 80 }, () => ({ name: "t" })) });
   assert.equal(big.knowledge.length, 40); assert.equal(big.triggers.length, 50);
   console.log("✅ แม่แบบ: kind/version ผิด 400 · หัวข้อไม่มีเนื้อหา · ฟิลด์ที่ไม่รู้จัก/ชนิดผิดถูกตัด · กฎรับเฉพาะ ask/allow · จำกัดจำนวน");

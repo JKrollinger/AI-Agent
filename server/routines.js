@@ -142,6 +142,8 @@ export function describeSchedule(s) {
   if (s.kind === "weekdays") return `วันธรรมดา (จ–ศ) ${s.time}`;
   if (s.kind === "weekly") return `ทุก ${s.days.map((d) => DOW_TH[d]).join(", ")} ${s.time}`;
   if (s.kind === "hourly") return `ทุกชั่วโมง นาทีที่ ${pad2(s.minute)}`;
+  const monthly = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$/.exec(s.expr || ""); // รายเดือนจากการซักประวัติ (docs/24) เช่น "0 9 1 * *"
+  if (monthly) return `ทุกวันที่ ${Number(monthly[3])} ของเดือน ${pad2(monthly[2])}:${pad2(monthly[1])}`;
   return `cron ${s.expr}`;
 }
 

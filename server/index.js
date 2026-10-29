@@ -26,7 +26,8 @@ import { startFactCheck } from "./factcheck.js"; // ปุ่ม 🔎 ตรว�
 import * as stt from "./stt.js"; // พูดสั่งงาน: แปลงเสียงเป็นข้อความในเครื่อง (faster-whisper worker) — docs/22-voice.md
 import * as triggers from "./triggers.js"; // ทริกเกอร์ปลุก agent โหมดเฝ้าดู (โฟลเดอร์ inbox + webhook ที่เซ็นแล้ว) — docs/21-triggers.md
 import * as biz from "./business.js"; // ชุดธุรกิจ: ข้อมูลแยกโฟลเดอร์ต่อธุรกิจ เปิดทีละชุด + หน้า /businesses (docs/23-businesses.md)
-import * as patterns from "./patterns.js"; // แม่แบบรูปแบบงาน: ส่งออก/นำเข้าโครงโดยไม่พาข้อมูลธุรกิจไปด้วย
+import * as patterns from "./patterns.js";
+import * as interview from "./interview.js"; // ซักประวัติ: กัปตันสัมภาษณ์เจ้าของ → รูปแบบการทำงาน + หน้า /interview (docs/24-interview.md) // แม่แบบรูปแบบงาน: ส่งออก/นำเข้าโครงโดยไม่พาข้อมูลธุรกิจไปด้วย
 import { suggestRules } from "./rule-suggest.js"; // คำติ → เสนอกฎ "ต้องขออนุญาต" — docs/21-triggers.md §5
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
@@ -268,7 +269,7 @@ function readBody(req, max = 1_000_000) { // max = ความยาว body �
 }
 
 function serveStatic(req, res, pathname) {
-  const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html", "/knowledge": "/knowledge.html", "/businesses": "/businesses.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ · /knowledge = ความรู้บริษัท + ความจำ
+  const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html", "/knowledge": "/knowledge.html", "/businesses": "/businesses.html", "/interview": "/interview.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ · /knowledge = ความรู้บริษัท + ความจำ
   const rel = PAGES[pathname] || pathname;
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "forbidden" });
@@ -507,6 +508,7 @@ async function handleApi(req, res, url, auth) {
   if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
   if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "routines" || seg[1] === "brief") return await handleRoutines(req, res, seg); // งานประจำ + สรุปตอนเช้า — docs/15-routines.md (ผู้ดูแลเท่านั้น)
+  if (seg[1] === "interview") return await handleInterview(req, res, auth, seg); // ซักประวัติ — docs/24-interview.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "businesses") return await handleBusinesses(req, res, url, seg); // ชุดธุรกิจ + แม่แบบรูปแบบงาน — docs/23-businesses.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "triggers") return await handleTriggers(req, res, seg); // ทริกเกอร์โหมดเฝ้าดู — docs/21-triggers.md (ผู้ดูแลเท่านั้น)
   if (m === "POST" && pathname === "/api/rules/suggest") { // คำติ → เสนอกฎ "ต้องขออนุญาต" (เสนอเท่านั้น ไม่ตั้งเอง)
@@ -676,6 +678,30 @@ async function handleBacklog(req, res, auth, seg) {
 }
 
 // ---------- ทริกเกอร์โหมดเฝ้าดู (server/triggers.js) ----------
+// ---------- ซักประวัติ (server/interview.js) ----------
+async function handleInterview(req, res, auth, seg) {
+  const m = req.method;
+  const live = state.mode === "live";
+  const by = auth.kind === "token" ? `token:${auth.name}` : auth.kind === "basic" ? `web:${auth.name}` : "dashboard";
+  const ruleKeys = () => approvalToolCatalog().map((t) => t.key);
+  if (m === "GET" && !seg[2]) return sendJson(res, 200, interview.view({ live }));
+  if (m === "GET" && seg[2] === "quick" && !seg[3]) return sendJson(res, 200, { quick: interview.quickList() });
+  if (m === "POST" && seg[2] === "start") { const body = await readBody(req); interview.start({ restart: body.restart === true }); return sendJson(res, 200, interview.view({ live })); }
+  if (m === "POST" && seg[2] === "answer") {
+    const body = await readBody(req, 64 * 1024);
+    const r = await rethrowStatusAsync(() => interview.answer({ qid: String(body.qid || ""), text: body.text, skip: body.skip === true }, { live }));
+    return sendJson(res, 200, { ...interview.view({ live }), costUsd: r.costUsd });
+  }
+  if (m === "POST" && seg[2] === "summarize") {
+    const r = await rethrowStatusAsync(() => interview.summarize({ live, ruleKeys: ruleKeys() }));
+    return sendJson(res, 200, { ...interview.view({ live }), costUsd: r.costUsd });
+  }
+  if (m === "POST" && seg[2] === "apply") { const body = await readBody(req); const result = rethrowStatus(() => interview.apply(body, { by, ruleKeys: ruleKeys() })); return sendJson(res, 200, { ...interview.view({ live }), result }); }
+  if (m === "POST" && seg[2] === "quick" && !seg[3]) { const body = await readBody(req); return sendJson(res, 201, { quick: rethrowStatus(() => interview.addQuick(body)) }); }
+  if (m === "DELETE" && seg[2] === "quick" && seg[3]) { rethrowStatus(() => interview.removeQuick(decodeURIComponent(seg[3]))); return sendJson(res, 200, { ok: true }); }
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+
 // ---------- ชุดธุรกิจ (server/business.js) + แม่แบบรูปแบบงาน (server/patterns.js) ----------
 const BUSY_JOB = new Set(["planning", "plan_review", "running", "synthesizing"]);
 const RESTART_MODE = process.env.BUSINESS_RESTART === "0" ? "manual" : "auto"; // auto = สลับแล้วเปิดตัวเองใหม่ · 0 = ผู้ดูแลรีสตาร์ตเอง
@@ -873,9 +899,9 @@ backlog.attachBacklog(bus); // งานค้างที่ส่งให้�
   const pending = biz.takePendingPattern();
   if (pending) {
     let r;
-    try { r = patterns.applyPattern(pending); } catch (err) { r = { knowledge: 0, routines: 0, triggers: 0, rules: 0, team: 0, errors: [err.message] }; }
+    try { r = patterns.applyPattern(pending); } catch (err) { r = { knowledge: 0, routines: 0, triggers: 0, rules: 0, quick: 0, team: 0, errors: [err.message] }; }
     biz.markPatternApplied(r);
-    bus.log(`🏢 ใช้แม่แบบ "${String(pending.name || "ไม่มีชื่อ").slice(0, 80)}" กับธุรกิจนี้: หัวข้อความรู้ ${r.knowledge} · งานประจำ ${r.routines} · ทริกเกอร์ ${r.triggers} · กฎขออนุมัติ ${r.rules} · ทีม ${r.team} คน (งานประจำและทริกเกอร์ปิดไว้ — ตรวจแล้วเปิดที่ /routines)${r.errors.length ? ` · ข้าม ${r.errors.length} รายการ: ${r.errors.slice(0, 3).join("; ")}` : ""}`, { level: r.errors.length ? "warn" : "info" });
+    bus.log(`🏢 ใช้แม่แบบ "${String(pending.name || "ไม่มีชื่อ").slice(0, 80)}" กับธุรกิจนี้: หัวข้อความรู้ ${r.knowledge} · งานประจำ ${r.routines} · ทริกเกอร์ ${r.triggers} · กฎขออนุมัติ ${r.rules} · งานสั่งบ่อย ${r.quick} · ทีม ${r.team} คน (งานประจำและทริกเกอร์ปิดไว้ — ตรวจแล้วเปิดที่ /routines)${r.errors.length ? ` · ข้าม ${r.errors.length} รายการ: ${r.errors.slice(0, 3).join("; ")}` : ""}`, { level: r.errors.length ? "warn" : "info" });
   }
 }
 // งานประจำ: ตรวจทุก 20 วินาที (โซนเวลา ROUTINES_TZ) + รันย้อนรอบที่พลาดตอนเครื่องปิด — ROUTINES=0 ปิด
