@@ -283,10 +283,10 @@ export async function uploadFiles(client, files, keyPrefix, { attempts = STORAGE
 // ---------------------------------------------------------------------------
 // subscriber: โจทย์จบ → อัปโหลด (async) → job.storage + event job.storage
 // ---------------------------------------------------------------------------
-/** key prefix ของโจทย์: <S3_PREFIX>/<projectId|workspace>/<jobId> */
-export function jobKeyPrefix(cfg, job) {
+/** key prefix ของโจทย์: <S3_PREFIX>/[<ธุรกิจ>/]<projectId|workspace>/<jobId> — business = id ของธุรกิจอื่น (ธุรกิจหลัก = null ไม่มีส่วนนี้) */
+export function jobKeyPrefix(cfg, job, business = null) {
   const project = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(String(job.project || "")) ? job.project : "workspace";
-  return [cfg.prefix, project, job.id].filter(Boolean).join("/");
+  return [cfg.prefix, business, project, job.id].filter(Boolean).join("/"); // ธุรกิจอื่นแยกโฟลเดอร์บนคลาวด์ (ธุรกิจหลักคงที่อยู่เดิม)
 }
 
 /**
@@ -299,14 +299,14 @@ export function jobKeyPrefix(cfg, job) {
  * @param {function} [opts.extraFilesOf] (job) → [{ rel, abs }] ไฟล์บนดิสก์ที่ต้องอัปโหลดเพิ่มให้โจทย์ workspace (เช่น data/out/<jobId>/files/*.png + manifest.json)
  * @param {function} [opts.afterUpload] (job) → เรียกหลังบันทึก job.storage และยิง event แล้ว (เช่น อัปโหลด job.json ฉบับที่มี storage อีกครั้ง)
  */
-export function attachStorage(bus, { client, cfg, outDirOf, tasksOf = () => [], agentNameOf = () => "", extraFilesOf = null, onUploaded = null }) {
+export function attachStorage(bus, { client, cfg, outDirOf, tasksOf = () => [], agentNameOf = () => "", extraFilesOf = null, onUploaded = null, business = null }) {
   const inflight = new Set();
   const handler = (ev) => {
     if (ev.type !== "job.completed" && ev.type !== "job.failed") return;
     const job = ev.data?.job;
     if (!job || inflight.has(job.id) || job.storage?.status === "uploaded") return;
     inflight.add(job.id);
-    const keyPrefix = jobKeyPrefix(cfg, job);
+    const keyPrefix = jobKeyPrefix(cfg, job, business);
     const dir = outDirOf(job);
     let files;
     if (dir) files = listFilesRecursive(dir);

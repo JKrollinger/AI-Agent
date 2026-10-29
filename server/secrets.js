@@ -5,9 +5,9 @@
 //   ดู docs/12-integrations.md §3.2
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR } from "./projects.js";
+import { BASE_DATA_DIR } from "./business.js"; // คลังคีย์เดียวใช้ร่วมทุกธุรกิจ (คีย์เป็นของเจ้าของระบบ ไม่ใช่ข้อมูลธุรกิจ) — docs/23-businesses.md
 
-export const SECRETS_FILE = path.join(DATA_DIR, "secrets.json");
+export const SECRETS_FILE = path.join(BASE_DATA_DIR, "secrets.json");
 export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
 export const MAX_SECRET_LENGTH = 4000;
 export const MASK = "••••••"; // ค่าที่ API ส่งกลับแทนคีย์จริง และที่หน้าเว็บส่งกลับมาเมื่อต้องการคงค่าเดิม
@@ -55,7 +55,7 @@ function load() {
   return map;
 }
 function save(map) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(BASE_DATA_DIR, { recursive: true });
   const secrets = {};
   for (const [name, v] of map) secrets[name] = { value: v.value, updatedAt: v.updatedAt };
   const tmp = `${SECRETS_FILE}.${process.pid}.tmp`;

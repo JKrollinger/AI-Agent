@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
 import { bus } from "./bus.js";
 import { state, snapshot, agentView } from "./state.js";
 import * as orch from "./orchestrator.js";
@@ -24,6 +25,8 @@ import * as decisions from "./decisions.js"; // การ์ดตัดสิ�
 import { startFactCheck } from "./factcheck.js"; // ปุ่ม 🔎 ตรวจข้อเท็จจริงใต้ผลงาน — docs/20-decisions.md §3
 import * as stt from "./stt.js"; // พูดสั่งงาน: แปลงเสียงเป็นข้อความในเครื่อง (faster-whisper worker) — docs/22-voice.md
 import * as triggers from "./triggers.js"; // ทริกเกอร์ปลุก agent โหมดเฝ้าดู (โฟลเดอร์ inbox + webhook ที่เซ็นแล้ว) — docs/21-triggers.md
+import * as biz from "./business.js"; // ชุดธุรกิจ: ข้อมูลแยกโฟลเดอร์ต่อธุรกิจ เปิดทีละชุด + หน้า /businesses (docs/23-businesses.md)
+import * as patterns from "./patterns.js"; // แม่แบบรูปแบบงาน: ส่งออก/นำเข้าโครงโดยไม่พาข้อมูลธุรกิจไปด้วย
 import { suggestRules } from "./rule-suggest.js"; // คำติ → เสนอกฎ "ต้องขออนุญาต" — docs/21-triggers.md §5
 import { listProjects, registerProject, loadPack, buildProjectContext, reloadPacks, attachWriter, displayNameFor, getJobContext } from "./projects.js";
 import { WORKER_MODEL } from "./agents.js";
@@ -265,7 +268,7 @@ function readBody(req, max = 1_000_000) { // max = ความยาว body �
 }
 
 function serveStatic(req, res, pathname) {
-  const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html", "/knowledge": "/knowledge.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ · /knowledge = ความรู้บริษัท + ความจำ
+  const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html", "/knowledge": "/knowledge.html", "/businesses": "/businesses.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ · /knowledge = ความรู้บริษัท + ความจำ
   const rel = PAGES[pathname] || pathname;
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "forbidden" });
@@ -313,7 +316,7 @@ async function handleApi(req, res, url, auth) {
     return sendJson(res, 200, { events: bus.recent(limit).filter((e) => e.type === "log") });
   }
   if (m === "GET" && pathname === "/api/health") {
-    return sendJson(res, 200, { ok: true, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, integrations: { enabled: integ.INTEGRATIONS_ENABLED, servers: integ.listIntegrations().length, connected: integ.poolSize() }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
+    return sendJson(res, 200, { ok: true, business: state.online.business, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, integrations: { enabled: integ.INTEGRATIONS_ENABLED, servers: integ.listIntegrations().length, connected: integ.poolSize() }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
   }
 
   const remote = isRemote(req);
@@ -504,6 +507,7 @@ async function handleApi(req, res, url, auth) {
   if (seg[1] === "backlog") return await handleBacklog(req, res, auth, seg); // งานค้าง — docs/13-backlog.md §3 (ผู้ดูแลเท่านั้น)
   if (seg[1] === "inbox" || seg[1] === "approval-rules") return await handleInbox(req, res, auth, seg); // เรื่องที่รอคน + กฎอนุมัติ — docs/14-approvals.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "routines" || seg[1] === "brief") return await handleRoutines(req, res, seg); // งานประจำ + สรุปตอนเช้า — docs/15-routines.md (ผู้ดูแลเท่านั้น)
+  if (seg[1] === "businesses") return await handleBusinesses(req, res, url, seg); // ชุดธุรกิจ + แม่แบบรูปแบบงาน — docs/23-businesses.md (ผู้ดูแลเท่านั้น)
   if (seg[1] === "triggers") return await handleTriggers(req, res, seg); // ทริกเกอร์โหมดเฝ้าดู — docs/21-triggers.md (ผู้ดูแลเท่านั้น)
   if (m === "POST" && pathname === "/api/rules/suggest") { // คำติ → เสนอกฎ "ต้องขออนุญาต" (เสนอเท่านั้น ไม่ตั้งเอง)
     const body = await readBody(req);
@@ -672,6 +676,65 @@ async function handleBacklog(req, res, auth, seg) {
 }
 
 // ---------- ทริกเกอร์โหมดเฝ้าดู (server/triggers.js) ----------
+// ---------- ชุดธุรกิจ (server/business.js) + แม่แบบรูปแบบงาน (server/patterns.js) ----------
+const BUSY_JOB = new Set(["planning", "plan_review", "running", "synthesizing"]);
+const RESTART_MODE = process.env.BUSINESS_RESTART === "0" ? "manual" : "auto"; // auto = สลับแล้วเปิดตัวเองใหม่ · 0 = ผู้ดูแลรีสตาร์ตเอง
+async function handleBusinesses(req, res, url, seg) {
+  const m = req.method;
+  const id = seg[2] ? decodeURIComponent(seg[2]) : "";
+  if (m === "GET" && !id) return sendJson(res, 200, { ...biz.listBusinesses(), restart: RESTART_MODE, pid: process.pid });
+  if (m === "GET" && id === "pattern" && !seg[3]) return sendJson(res, 200, patterns.exportPattern({ name: url.searchParams.get("name") || "" }));
+  if (m === "POST" && id === "pattern" && seg[3] === "check") { // ตรวจไฟล์แม่แบบก่อนสร้างธุรกิจ → สรุปจำนวนแต่ละส่วน
+    const body = await readBody(req, patterns.MAX_PATTERN_BYTES + 4096);
+    return sendJson(res, 200, { summary: patterns.summarize(rethrowStatus(() => patterns.validatePattern(body.pattern))) });
+  }
+  if (m === "POST" && !id) { // { name, note, from: empty | current | file, pattern? }
+    const body = await readBody(req, patterns.MAX_PATTERN_BYTES + 4096);
+    const from = ["current", "file"].includes(body.from) ? body.from : "empty";
+    const pattern = from === "current" ? patterns.validatePattern(patterns.exportPattern()) : from === "file" ? rethrowStatus(() => patterns.validatePattern(body.pattern)) : null;
+    const business = rethrowStatus(() => biz.createBusiness({ name: body.name, note: body.note, pattern }));
+    bus.log(`🏢 สร้างธุรกิจ "${business.name}" (${business.id}) ${pattern ? `จากแม่แบบ${from === "current" ? `ของ ${biz.ACTIVE.name}` : ` “${pattern.name || "จากไฟล์"}”`}` : "แบบว่าง"} — ยังไม่เปิดจนกว่าจะสลับไป`);
+    return sendJson(res, 201, { business, pattern: pattern ? patterns.summarize(pattern) : null });
+  }
+  if (!id) return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+  if (m === "PUT" && !seg[3]) {
+    const body = await readBody(req);
+    const business = rethrowStatus(() => biz.updateBusiness(id, { name: body.name, note: body.note }));
+    if (business.active) { state.online.business = { id: business.id, name: business.name }; bus.publish("business.updated", { business: state.online.business }); }
+    return sendJson(res, 200, { business });
+  }
+  if (m === "POST" && seg[3] === "activate" && !seg[4]) {
+    if (id === biz.ACTIVE.id) throw new orch.HttpError(400, "ธุรกิจนี้เปิดอยู่แล้ว");
+    const busy = [...state.jobs.values()].filter((j) => BUSY_JOB.has(j.status));
+    if (busy.length) throw new orch.HttpError(409, `ยังมีโจทย์ทำงานอยู่ ${busy.length} รายการ (${busy.slice(0, 3).map((j) => `“${cleanText(j.goal, 40)}”`).join(", ")}) — รอให้เสร็จหรือยกเลิกก่อนสลับธุรกิจ`);
+    const business = rethrowStatus(() => biz.selectBusiness(id));
+    bus.log(`🏢 สลับไปธุรกิจ "${business.name}" — ${RESTART_MODE === "auto" ? "เซิร์ฟเวอร์กำลังเปิดตัวเองใหม่" : "รีสตาร์ตเซิร์ฟเวอร์เพื่อเปิดธุรกิจนี้"}`);
+    sendJson(res, 202, { business, restart: RESTART_MODE });
+    if (RESTART_MODE === "auto") setTimeout(() => void restartSelf(`เปิดธุรกิจ "${business.name}"`), 300);
+    return;
+  }
+  return sendJson(res, 404, { error: "ไม่พบ endpoint" });
+}
+/**
+ * สลับธุรกิจ = เปิดโปรเซสใหม่ด้วยคำสั่งเดิม (อ่านทะเบียนธุรกิจใหม่ตอนเริ่ม) แล้วปิดตัวเอง
+ * stdout/stderr ของโปรเซสใหม่ต่อที่เดิม (logs/server.log ของ autostart) · PID ใหม่ลง logs/server.pid ผ่าน --import pidfile.mjs เดิม
+ * → tools/autostart/restart-task.ps1 ยังหาโปรเซสเจอและเปิด task ใหม่ได้ตามปกติ
+ */
+let restarting = false;
+async function restartSelf(reason) {
+  if (restarting) return;
+  restarting = true;
+  console.log(`🔄 รีสตาร์ต: ${reason}`);
+  routines.stopScheduler();
+  triggers.stopPolling();
+  await new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections(); setTimeout(resolve, 2000).unref(); }); // SSE ของแดชบอร์ดหลุดแล้วต่อใหม่เอง
+  await Promise.race([integ.closeAll(), new Promise((r) => setTimeout(r, 1500))]);
+  stateDb?.close();
+  const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { cwd: process.cwd(), env: process.env, detached: true, stdio: "inherit", windowsHide: true });
+  child.unref();
+  process.exit(0);
+}
+
 async function handleTriggers(req, res, seg) {
   const m = req.method;
   const id = seg[2] ? decodeURIComponent(seg[2]) : "";
@@ -797,6 +860,7 @@ if (process.env.STATE_DB !== "0") {
   }
 }
 state.online.auth = AUTH.mode;
+state.online.business = { id: biz.ACTIVE.id, name: biz.ACTIVE.name }; // แดชบอร์ดแสดงชื่อธุรกิจที่เปิดอยู่
 
 // เขียนผลงานกลับเข้าโปรเจกต์ (เมื่อโจทย์ผูกกับ Project Pack) — ทำงานทั้งโหมด sim และ live
 attachWriter(bus, { agentNameOf: (id, pack) => displayNameFor(state.agents.get(id), pack) || "" }); // ไฟล์ใน .grock/out ใช้ชื่อเฉพาะโปรเจกต์ (project.json roles/agents .name)
@@ -804,6 +868,16 @@ attachTokenMeter(bus); // ต้นทุนของโจทย์ที่ส
 attachWebhook(bus); // โจทย์เสร็จ/ล้มเหลว → POST สรุปไปยัง JOB_WEBHOOK_URL หรือ webhookUrl ของโจทย์ (หลัง attachWriter เพื่อให้ result.md ถูกเขียนก่อน)
 attachInboxNotify(bus, { listRequests: approvals.listRequests, listPlans: () => [...state.jobs.values()].filter((j) => j.status === "plan_review") }); // คำขออนุญาต/คำถาม/การ์ดแผนใหม่ → "N เรื่องรอคุณ" ไปที่ JOB_WEBHOOK_URL (Telegram ผ่าน Hermes)
 backlog.attachBacklog(bus); // งานค้างที่ส่งให้ทีม: โจทย์เสร็จ → รอตรวจ, ล้มเหลว → กลับมาค้าง; QA รับพร้อมหมายเหตุ → รายการใหม่
+// ธุรกิจที่เพิ่งสร้างจากแม่แบบ: ใช้แม่แบบครั้งเดียวตอนเปิดครั้งแรก (งานประจำ/ทริกเกอร์สร้างแบบปิดไว้) — docs/23-businesses.md
+{
+  const pending = biz.takePendingPattern();
+  if (pending) {
+    let r;
+    try { r = patterns.applyPattern(pending); } catch (err) { r = { knowledge: 0, routines: 0, triggers: 0, rules: 0, team: 0, errors: [err.message] }; }
+    biz.markPatternApplied(r);
+    bus.log(`🏢 ใช้แม่แบบ "${String(pending.name || "ไม่มีชื่อ").slice(0, 80)}" กับธุรกิจนี้: หัวข้อความรู้ ${r.knowledge} · งานประจำ ${r.routines} · ทริกเกอร์ ${r.triggers} · กฎขออนุมัติ ${r.rules} · ทีม ${r.team} คน (งานประจำและทริกเกอร์ปิดไว้ — ตรวจแล้วเปิดที่ /routines)${r.errors.length ? ` · ข้าม ${r.errors.length} รายการ: ${r.errors.slice(0, 3).join("; ")}` : ""}`, { level: r.errors.length ? "warn" : "info" });
+  }
+}
 // งานประจำ: ตรวจทุก 20 วินาที (โซนเวลา ROUTINES_TZ) + รันย้อนรอบที่พลาดตอนเครื่องปิด — ROUTINES=0 ปิด
 const ROUTINES_START = routines.startScheduler({
   submitJob: (goal, opts) => orch.submitJob(goal, opts),
@@ -827,7 +901,7 @@ const storage = createStorage(STORAGE);
 if (storage) {
   state.online.storage = STORAGE.bucket;
   attachStorage(bus, { // หลัง attachWriter: result.md/job.json ถูกเขียนลงดิสก์ก่อนแล้วค่อยอัปโหลดทั้งโฟลเดอร์
-    client: storage, cfg: STORAGE,
+    client: storage, cfg: STORAGE, business: biz.ACTIVE.id === biz.MAIN_ID ? null : biz.ACTIVE.id, // ธุรกิจอื่นอยู่ใต้ <prefix>/<ธุรกิจ>/ บนคลาวด์
     outDirOf: (job) => getJobContext(job.id)?.outDir || null,
     tasksOf: (job) => job.taskIds.map((id) => state.tasks.get(id)).filter(Boolean),
     agentNameOf: (id) => state.agents.get(id)?.name || "",
@@ -957,6 +1031,7 @@ server.listen(PORT, HOST, () => {
   console.log(`\n🧭 AI Workforce Control Center`);
   console.log(`   เปิดหน้าควบคุม: http://${HOST}:${PORT}`);
   console.log(`   โหมด: ${modeLabel}`);
+  console.log(`   🏢 ธุรกิจ: ${biz.ACTIVE.name} (${biz.ACTIVE.id}${biz.ACTIVE.forced ? " — กำหนดด้วย BUSINESS" : ""}) · ข้อมูล ${biz.DATA_DIR} · สลับ/สร้างใหม่ที่ http://${HOST}:${PORT}/businesses`);
   if (codeMode() === "live" && state.mode !== "live") console.log(`   🧑‍💻 CODE_MODE=live: Developer ที่มีสิทธิ์แก้ไฟล์จะเรียก Claude Code จริง (บัญชีที่ล็อกอินไว้ใน claude) แม้ระบบอยู่โหมด SIM`);
   else if (codeMode() === "sim" && state.mode === "live") console.log(`   🧑‍💻 CODE_MODE=sim: Developer ไม่เรียก Claude Code (ได้ patch จำลอง) แม้ระบบอยู่โหมด LIVE`);
   if (AUTH.mode === "token") console.log(`   🔒 ${AUTH.loginPassword ? "ล็อกอินด้วยรหัสผ่าน (DASHBOARD_PASSWORD)" : "ล็อกอินด้วยโทเคน (AUTH=token)"}: หน้า /login${AUTH.token ? " หรือ Authorization: Bearer <DASHBOARD_TOKEN>" : ""} · เซสชัน ${Math.round(AUTH.sessionMs / 86_400_000)} วัน · เดาผิดเกิน ${AUTH.maxFails} ครั้ง/${Math.round(AUTH.windowMs / 60_000)} นาที → 429${AUTH_PASSWORD ? ` · Basic Auth (ผู้ใช้ "${AUTH_USER}") ยังใช้ได้` : ""}${ALLOWED_HOSTS.length ? ` · เปิดรับโดเมน: ${ALLOWED_HOSTS.join(", ")}` : ""}`);

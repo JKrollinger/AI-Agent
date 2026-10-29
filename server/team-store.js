@@ -2,10 +2,8 @@
 // เพื่อให้หน้าที่ที่ผู้ใช้กำหนดบน dashboard ไม่หายเมื่อรีสตาร์ตเซิร์ฟเวอร์
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { DATA_DIR } from "./business.js"; // ทีมแยกตามธุรกิจ (เดิมชี้ <ราก>/data เสมอแม้ตั้ง GROCK_DATA_DIR)
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(here, "..", "data");
 export const TEAM_FILE = path.join(DATA_DIR, "team.json");
 
 // ฟิลด์ที่อนุญาตให้ override จากไฟล์ (id/ตำแหน่ง/jobId ยังมาจาก DEFAULT_TEAM ในโค้ด) — name/nick = ชื่อที่ผู้ใช้ตั้งเองจาก dashboard

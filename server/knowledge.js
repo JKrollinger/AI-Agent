@@ -102,6 +102,16 @@ export function saveKnowledge(body, { by } = {}) {
   const view = commitKnowledge(sections, { by });
   return { ...view, redacted };
 }
+/** โครงหัวข้อจากแม่แบบ (ชื่อ + คำใบ้ ไม่มีเนื้อหา — patterns.js) ใช้เฉพาะเมื่อทุกหัวข้อยังว่าง (ธุรกิจใหม่) → จำนวนหัวข้อ หรือ 0 = ข้าม */
+export function applyOutline(list, { by = "แม่แบบ" } = {}) {
+  if (loadKnowledge().sections.some((s) => s.body)) return 0;
+  const sections = (Array.isArray(list) ? list : []).slice(0, MAX_SECTIONS)
+    .map((s) => ({ id: newId("k"), title: cleanLine(s?.title, 120), body: "", hint: cleanLine(s?.hint, 200), source: null, updatedAt: null }))
+    .filter((s) => s.title);
+  if (!sections.length) return 0;
+  commitKnowledge(sections, { by });
+  return sections.length;
+}
 /** นำเข้าไฟล์ข้อความเป็นหัวข้อใหม่ (หน้าเว็บอ่านไฟล์แล้วส่งเนื้อหามา) */
 export function importKnowledge({ name, content, rev } = {}, { by } = {}) {
   const k = loadKnowledge();

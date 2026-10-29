@@ -199,6 +199,7 @@ function handle(ev) {
     case "snapshot":
       S.mode = d.mode; S.settings = d.settings; S.totals = d.totals; S.projects = d.projects || []; S.online = d.online || { auth: "none" };
       $("#logoutBtn")?.classList.toggle("hidden", S.online.auth !== "token"); // ปุ่มออกจากระบบเฉพาะโหมดล็อกอินด้วยโทเคน (คุกกี้)
+      renderBusiness();
       S.agents = new Map(d.agents.map((a) => [a.id, a]));
       S.tasks = new Map(d.tasks.map((t) => [t.id, t]));
       S.jobs = new Map(d.jobs.map((j) => [j.id, j]));
@@ -326,6 +327,10 @@ function handle(ev) {
       for (const m of d.agents) { const a = S.agents.get(m.id); if (a) { a.metrics = m.metrics; a.computed = m.computed; } }
       mark("kpis", "metrics", "roster");
       break;
+    case "business.updated":
+      S.online = { ...S.online, business: d.business };
+      renderBusiness();
+      break;
     case "settings.updated":
       S.settings = d.settings; mark("mode");
       break;
@@ -388,6 +393,14 @@ function selectedProject() {
   return v || null;
 }
 
+/** ชื่อธุรกิจที่เปิดอยู่บนแถบบน (docs/23-businesses.md) — แตะไปหน้า /businesses */
+function renderBusiness() {
+  const b = S.online?.business;
+  if (!b) return;
+  const name = $("#bizName"), pill = $("#bizBadge");
+  if (name) { name.querySelector("span").textContent = b.name; name.title = `ธุรกิจที่เปิดอยู่: ${b.name} — แตะเพื่อสลับหรือเริ่มธุรกิจใหม่ (ข้อมูลแต่ละธุรกิจแยกกัน)`; }
+  if (pill) { pill.title = `ธุรกิจที่เปิดอยู่: ${b.name}`; pill.setAttribute("aria-label", `ธุรกิจที่เปิดอยู่: ${b.name} — สลับหรือเริ่มธุรกิจใหม่`); }
+}
 function renderMode() {
   const b = $("#modeBadge");
   b.innerHTML = S.mode === "live" ? `${icon("bolt", "sm")} LIVE · Claude` : `${icon("flask", "sm")} SIM · จำลอง`;

@@ -13,10 +13,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROLES, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH, KNOWN_TOOL_NAMES } from "./agents.js";
 import { deliverablesMarkdown } from "./storage.js"; // storage.js ไม่ import อะไรของระบบ จึงไม่เกิดวงจร import
+import { DATA_DIR } from "./business.js"; // โฟลเดอร์ข้อมูลของธุรกิจที่เปิดอยู่ (ธุรกิจหลัก = GROCK_DATA_DIR หรือ <ราก>/data) — docs/23-businesses.md
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTROL_CENTER_ROOT = path.resolve(here, "..");
-export const DATA_DIR = process.env.GROCK_DATA_DIR ? path.resolve(process.env.GROCK_DATA_DIR) : path.join(CONTROL_CENTER_ROOT, "data");
+export { DATA_DIR };
 export const REGISTRY_FILE = path.join(DATA_DIR, "projects.json");
 export const TEMPLATES_DIR = path.join(here, "templates");
 export const PACK_DIR = ".grock";

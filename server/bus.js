@@ -4,10 +4,9 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { EVENTS_LOG_DIR } from "./business.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const LOG_DIR = process.env.GROCK_LOG_DIR ? path.resolve(process.env.GROCK_LOG_DIR) : path.join(here, "..", "logs"); // GROCK_LOG_DIR = แยกโฟลเดอร์ log (เทสต์)
+const LOG_DIR = process.env.GROCK_LOG_DIR ? path.resolve(process.env.GROCK_LOG_DIR) : EVENTS_LOG_DIR; // GROCK_LOG_DIR = แยกโฟลเดอร์ log (เทสต์) · ค่าเริ่มต้นแยกตามธุรกิจ (business.js)
 const LOG_FILE = path.join(LOG_DIR, "events.jsonl");
 export const EVENTS_FILE = LOG_FILE; // audit CSV (export.js) อ่านจากไฟล์นี้
 const HISTORY_LIMIT = 600;

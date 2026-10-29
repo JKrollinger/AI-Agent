@@ -181,7 +181,7 @@ try {
   assert.equal((await get("/api/state", { authorization: `Bearer ${API_TOK}` })).status, 200, "API_TOKENS ยังใช้ได้");
   assert.equal((await get("/api/logs", { authorization: `Bearer ${API_TOK}` })).status, 403, "scope jobs ยังถูกจำกัด");
   const snap = (await get("/api/state", cookie)).body;
-  assert.deepEqual(snap.online, { auth: "token", storage: BUCKET, stateDb: true });
+  assert.deepEqual(snap.online, { auth: "token", storage: BUCKET, stateDb: true, business: { id: "main", name: "ธุรกิจหลัก" } });
   // SSE ด้วยคุกกี้
   const sse = await readSseFirst(cookie);
   assert.ok(sse.includes('"type":"snapshot"'), sse.slice(0, 200));

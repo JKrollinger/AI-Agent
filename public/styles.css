@@ -86,6 +86,13 @@ p { margin: 0; }
 .pill.mode.live { color: var(--warn-text); background: var(--warn-soft); border-color: #f5c9a8; }
 .pill.conn.on { color: var(--ok-text); background: var(--ok-soft); border-color: #bfe6c5; }
 .pill.conn.off { color: var(--bad-text); background: var(--bad-soft); border-color: #f0bcbc; }
+/* ชื่อธุรกิจที่เปิดอยู่ (docs/23): ใต้หัวเรื่อง · จอ ≤ 1100px ที่ซ่อนบรรทัดนั้น = ไอคอนบนแถบสถานะ */
+a.brand-biz { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; color: var(--muted); text-decoration: none; }
+a.brand-biz:hover { color: var(--primary); text-decoration: underline; }
+a.brand-biz span { overflow: hidden; text-overflow: ellipsis; }
+a.pill.biz { display: none; padding: 3px 8px; color: var(--text); background: var(--card); text-decoration: none; }
+a.pill.biz::before { display: none; }
+a.pill.biz:hover { background: var(--card-2); border-color: var(--line-2); }
 .clock { margin-left: auto; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
 .clock b { font-weight: 600; font-size: var(--fs); }
 .clock small { color: var(--muted); font-size: var(--fs-xs); }
@@ -621,7 +628,8 @@ button.kpi:hover { border-color: #c3cad3; }
   .job-meta { margin-left: 0; width: 100%; }
 }
 @media (max-width: 1100px) {
-  .brand-sub { display: none; }
+  .brand-sub, a.brand-biz { display: none; }
+  a.pill.biz { display: inline-flex; }
   .clock small { display: none; }
   .card-title .r-sub { display: none; }
 }
@@ -1249,3 +1257,32 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
 @media (prefers-reduced-motion: reduce) { .mic-btn.recording { animation: none; } }
 .longplan-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 @media (max-width: 640px) { .longplan-tools .mic-btn { min-height: 44px; } }
+
+/* ---------- หน้า /businesses: ชุดธุรกิจ (docs/23) ---------- */
+.biz-current { display: grid; gap: 8px; padding: 14px 16px 16px; }
+.biz-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-lg); }
+.biz-name > .i { color: var(--primary); }
+.biz-name b { font-weight: 600; overflow-wrap: anywhere; }
+.biz-path { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.biz-warn { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn-text); font-size: var(--fs-xs); }
+.biz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.biz-from { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.biz-from legend { margin-bottom: 4px; padding: 0; }
+.biz-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer; }
+.biz-opt:hover { border-color: var(--line-2); }
+.biz-opt:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+.biz-opt input { grid-row: span 2; margin-top: 4px; }
+.biz-opt b { font-weight: 600; }
+.biz-opt small { color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+.biz-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-left: 4px; }
+.biz-file label.btn { cursor: pointer; }
+.biz-file label.btn:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.biz-summary { font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.biz-item .biz-ico { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: var(--card-2); color: var(--muted); }
+.biz-item.on .biz-ico { background: var(--primary-soft); border-color: #c9d9eb; color: var(--primary); }
+.biz-edit { grid-column: 2 / -1; display: grid; gap: 8px; min-width: 0; }
+.biz-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 24px; padding: 14px 16px 16px; }
+.biz-split h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: var(--fs); font-weight: 600; }
+.biz-split h3 > .i { color: var(--muted); }
+.biz-split ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-xs); line-height: 1.6; }
+@media (max-width: 600px) { .biz-actions .btn, .biz-file label.btn { min-height: 44px; } }

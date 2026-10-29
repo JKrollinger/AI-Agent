@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>ชุดธุรกิจ — AI Workforce Control Center</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230054a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z'/%3E%3Cpath d='M6.5 11.5l6 6'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<!-- class backlog/routines = ใช้ topbar/ฟอร์ม/รายการชุดเดียวกับหน้างานค้างและงานประจำ · businesses = กฎเฉพาะหน้านี้ (docs/23-businesses.md) -->
+<body class="backlog routines businesses">
+  <!-- ชุดไอคอนเส้น (Tabler Icons, MIT) — ชุดย่อยของ index.html + switch-horizontal -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z"/><path d="M6.5 11.5l6 6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"/><path d="M9 12h12l-3 -3"/><path d="M18 15l3 -3"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M5 12l14 0"/><path d="M5 12l6 6"/><path d="M5 12l6 -6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5l10 -10"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M9 12l2 2l4 -4"/></symbol>
+    <symbol id="i-circle-x" viewBox="0 0 24 24"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M10 10l4 4m0 -4l-4 4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5l0 14"/><path d="M5 12l14 0"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-clipboard-list" viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 3m0 2a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v0a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M9 12l.01 0"/><path d="M13 12l2 0"/><path d="M9 16l.01 0"/><path d="M13 16l2 0"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6l0 13"/><path d="M12 6l0 13"/><path d="M21 6l0 13"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M3 21l18 0"/><path d="M9 8l1 0"/><path d="M9 12l1 0"/><path d="M9 16l1 0"/><path d="M14 8l1 0"/><path d="M14 12l1 0"/><path d="M14 16l1 0"/><path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16"/></symbol>
+    <symbol id="i-switch-horizontal" viewBox="0 0 24 24"><path d="M16 3l4 4l-4 4"/><path d="M10 7l10 0"/><path d="M8 13l-4 4l4 4"/><path d="M4 17l9 0"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sword"/></svg></span>
+      <div class="brand-text">
+        <h1>ชุดธุรกิจ</h1>
+        <span class="brand-sub">AI Workforce Control Center</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn ghost" href="/" title="กลับไปหน้าแดชบอร์ด"><svg class="i" aria-hidden="true"><use href="#i-arrow-left"/></svg><span>กลับแดชบอร์ด</span></a>
+      <a class="btn ghost" href="/knowledge" title="ความรู้บริษัทของธุรกิจที่เปิดอยู่"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span>ความรู้บริษัท</span></a>
+      <a class="btn ghost" href="/routines" title="งานประจำของธุรกิจที่เปิดอยู่"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span>งานประจำ</span></a>
+      <button type="button" id="logoutBtn" class="btn ghost icon-only hidden" aria-label="ออกจากระบบ" title="ลบคุกกี้เซสชันแล้วกลับไปหน้าเข้าสู่ระบบ"><svg class="i" aria-hidden="true"><use href="#i-logout"/></svg></button>
+    </div>
+  </header>
+
+  <main class="main backlog-main routines-main" id="main">
+    <!-- 1) ธุรกิจที่เปิดอยู่ + ส่งออกแม่แบบ -->
+    <section class="card" id="current" aria-labelledby="curTitle">
+      <header class="sheet-head">
+        <h2 id="curTitle"><svg class="i" aria-hidden="true"><use href="#i-building"/></svg><span>ธุรกิจที่เปิดอยู่</span></h2>
+        <p class="r-sub">ทุกหน้า (แดชบอร์ด งานประจำ ความรู้บริษัท งานค้าง) ทำงานกับธุรกิจนี้ — เปิดได้ทีละธุรกิจ</p>
+      </header>
+      <div class="biz-current" id="curBody"><div class="empty small">กำลังโหลด…</div></div>
+    </section>
+
+    <!-- 2) เริ่มธุรกิจใหม่ -->
+    <section class="card sheet" aria-labelledby="newTitle">
+      <form id="bizForm" class="add-form" autocomplete="off" novalidate aria-labelledby="newTitle">
+        <h3 id="newTitle"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>เริ่มธุรกิจใหม่</span></h3>
+        <div class="rt-grid">
+          <div class="f">
+            <label for="f-name">ชื่อธุรกิจ</label>
+            <input id="f-name" type="text" maxlength="60" placeholder="เช่น ร้านการ์ดสาขาสอง" required />
+          </div>
+          <div class="f">
+            <label for="f-note">บันทึกสั้น <span class="r-sub">(ไม่บังคับ)</span></label>
+            <input id="f-note" type="text" maxlength="200" placeholder="เช่น ลูกค้ารายใหม่ เริ่ม พ.ย. 2026" />
+          </div>
+        </div>
+        <fieldset class="biz-from">
+          <legend class="lbl">เริ่มจาก</legend>
+          <label class="biz-opt"><input type="radio" name="from" value="empty" checked /><b>ว่างเปล่า — เหมือนรีเซ็ตใหม่</b><small>ทีมค่าเริ่มต้น ไม่มีความรู้บริษัท งานประจำ ทริกเกอร์ หรือประวัติงานใด ๆ</small></label>
+          <label class="biz-opt"><input type="radio" name="from" value="current" /><b id="optCurrent">ใช้รูปแบบงานของธุรกิจที่เปิดอยู่</b><small>หัวข้อความรู้บริษัท (ไม่มีเนื้อหา) · งานประจำ · ทริกเกอร์ · กฎขออนุมัติ · ชื่อและหน้าที่ของทีม — ไม่มีข้อมูลลูกค้า ผลงาน หรือประวัติติดไปด้วย</small></label>
+          <label class="biz-opt"><input type="radio" name="from" value="file" /><b>นำเข้าไฟล์แม่แบบ (.json)</b><small>ไฟล์ที่ได้จากปุ่ม “ส่งออกแม่แบบ” ของเครื่องนี้หรือเครื่องอื่น</small></label>
+          <div class="biz-file hidden" id="fileRow">
+            <label class="btn" for="f-file"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span>เลือกไฟล์แม่แบบ</span></label>
+            <input type="file" id="f-file" accept=".json,application/json" class="sr-only" />
+            <span class="biz-summary" id="fileSummary" aria-live="polite">ยังไม่ได้เลือกไฟล์</span>
+          </div>
+        </fieldset>
+        <p class="r-sub">งานประจำและทริกเกอร์จากแม่แบบจะถูกปิดไว้ก่อน — ตรวจแล้วค่อยเปิดที่หน้างานประจำ</p>
+        <div class="rt-foot">
+          <label class="chk"><input type="checkbox" id="f-switch" checked /> สลับไปธุรกิจนี้ทันทีหลังสร้าง</label>
+          <span class="spacer"></span>
+          <button type="submit" class="btn primary" id="createBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>สร้างธุรกิจ</span></button>
+        </div>
+      </form>
+
+      <!-- 3) ธุรกิจทั้งหมด -->
+      <header class="sheet-head">
+        <h2 id="listTitle"><svg class="i" aria-hidden="true"><use href="#i-switch-horizontal"/></svg><span>ธุรกิจทั้งหมด</span></h2>
+        <p class="r-sub" id="listNote">สลับแล้วเซิร์ฟเวอร์จะเปิดตัวเองใหม่ราว 5 วินาที</p>
+      </header>
+      <ul class="rt-list" id="bizList" aria-labelledby="listTitle"><li class="empty">กำลังโหลด…</li></ul>
+    </section>
+
+    <!-- 4) อะไรแยก อะไรใช้ร่วม -->
+    <section class="card" aria-labelledby="splitTitle">
+      <header class="sheet-head">
+        <h2 id="splitTitle"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span>อะไรแยกกัน อะไรใช้ร่วม</span></h2>
+      </header>
+      <div class="biz-split">
+        <div>
+          <h3><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>แยกตามธุรกิจ</h3>
+          <ul>
+            <li>โจทย์ ผลงาน ไฟล์แนบ และประวัติการทำงาน (ค้นหาเห็นเฉพาะของธุรกิจนี้)</li>
+            <li>ความรู้บริษัทและความจำรายตัวของพนักงาน</li>
+            <li>งานประจำ ทริกเกอร์ (โฟลเดอร์ inbox ของตัวเอง) และกฎขออนุมัติ</li>
+            <li>งานค้าง โปรเจกต์ ระบบภายนอก (MCP) และชื่อ/หน้าที่ของทีม</li>
+            <li>ไฟล์ผลงานบนคลาวด์อยู่ใต้โฟลเดอร์ของธุรกิจ (ธุรกิจหลักอยู่ที่เดิม)</li>
+            <li>ยอดใช้งบรายวันของโทเคน API</li>
+          </ul>
+        </div>
+        <div>
+          <h3><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>ใช้ร่วมทุกธุรกิจ</h3>
+          <ul>
+            <li>ไฟล์ .env: คีย์ AI รหัสผ่านแดชบอร์ด โทเคน API (Telegram/Hermes ส่งโจทย์เข้าธุรกิจที่เปิดอยู่)</li>
+            <li>คลังคีย์ที่ตั้งจากหน้าเชื่อมต่อ API</li>
+            <li>งานประจำและทริกเกอร์ของธุรกิจที่ไม่ได้เปิดอยู่จะหยุด จนกว่าจะสลับกลับ</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm" class="modal-dialog confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite" aria-relevant="additions"></div>
+
+  <script type="module" src="businesses.js"></script>
+</body>
+</html>
