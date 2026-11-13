@@ -8,7 +8,7 @@
 | ค่าใน `BRAIN` | คืออะไร | ค่าใช้จ่าย | ต้องมี |
 |---|---|---|---|
 | `api` (ค่าเริ่มต้น) | Anthropic API ตรง | ตามโทเคน (คุมด้วย `MAX_USD_PER_JOB`) | `ANTHROPIC_API_KEY` |
-| `claude-cli` | Claude Code `claude -p` ที่ล็อกอินด้วยบัญชี claude.ai | โควตาแพ็กเกจ (Pro/Max) ไม่คิดเงินเพิ่ม | ติดตั้ง Claude Code + ล็อกอิน (`claude auth status` = loggedIn) |
+| `claude-cli` | Claude Code `claude -p` ที่ล็อกอินด้วยบัญชี claude.ai | โควตาแพ็กเกจ (Pro/Max) ไม่คิดเงินเพิ่ม | ติดตั้ง Claude Code + ล็อกอิน (`claude auth status` = loggedIn) · **Opus 5.5 ต้องใช้ Claude Code ≥ 2.1.280** (`claude update`) |
 | `codex-cli` | Codex `codex exec` ที่ล็อกอินด้วย ChatGPT | โควตาแพ็กเกจ ChatGPT | ติดตั้ง Codex + `codex login` |
 
 ตัวอย่าง `.env`:
@@ -33,6 +33,7 @@ BRAIN=claude-cli,codex-cli        # ช่วงนำร่อง: ใช้แ
 | codex "Try again in 2 hours 5 minutes" | พักถึงเวลานั้น |
 | ล็อกอินหลุด ("Not logged in", 401 …) | ข้ามตัวนั้นจนกว่าการตรวจรอบถัดไป (≤ 5 นาที) จะเห็นว่าล็อกอินแล้ว |
 | API (ตัวเดียวในลำดับ) ถูกจำกัดอัตรา | พฤติกรรมเดิม — แจ้ง error ไม่พัก · มีตัวอื่นต่อท้าย = พัก API 1 นาทีแล้วใช้ตัวถัดไป |
+| CLI รุ่นเก่าไม่รู้จักโมเดล ("does not support this model") | ใช้ตัวถัดไป**เฉพาะคำขอนั้น** (ไม่พัก ไม่ปิด — โมเดลอื่นยังใช้ได้) + ข้อความบอกให้ `claude update` |
 | ผิดพลาดแบบอื่น (คำขอผิด โมเดลปฏิเสธ) | ไม่สลับ — แจ้ง error ตามปกติ |
 | ทุกตัวพักอยู่ | งานล้มพร้อมบอกเวลาพักของแต่ละตัว · โหมดยังเป็น LIVE (พักชั่วคราว ≠ ปิด) |
 

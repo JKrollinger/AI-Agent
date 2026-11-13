@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // fake-brain-claude.mjs — claude CLI จำลองสำหรับเทสต์สมองแบบ CLI (server/brain.js) — ไม่เรียกโมเดลจริง
 //   --version · auth status (JSON) · -p --input-format stream-json --output-format stream-json (อ่าน user message 1 บรรทัดทาง stdin)
-//   โหมดจากไฟล์ควบคุม FAKE_BRAIN_CTL (บรรทัดเดียว) หรือ FAKE_CLAUDE_MODE: ok | quota | logout | tool (เรียกเครื่องมือผ่าน --mcp-config ก่อนตอบ) | search
+//   โหมดจากไฟล์ควบคุม FAKE_BRAIN_CTL (บรรทัดเดียว) หรือ FAKE_CLAUDE_MODE: ok | quota | logout | oldmodel (CLI รุ่นเก่าไม่รู้จักโมเดล) | tool (เรียกเครื่องมือผ่าน --mcp-config ก่อนตอบ) | search
 //   --json-schema → structured_output สร้างจาก schema · FAKE_BRAIN_LOG = ไฟล์ที่บันทึก args/env ที่ได้รับ (บรรทัดละ JSON)
 import fs from "node:fs";
 import readline from "node:readline";
@@ -47,6 +47,10 @@ out({ type: "system", subtype: "init", model, tools: (opt("--tools") || "").spli
 if (m === "quota") {
   out({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1900000000, rateLimitType: "five_hour" } });
   out({ type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1900000000", usage: {}, total_cost_usd: 0 });
+  process.exit(1);
+}
+if (m === "oldmodel") {
+  out({ type: "result", subtype: "success", is_error: true, result: `API Error: 400 Claude Code 2.1.157 does not support this model; version 2.1.280 or newer is required.`, usage: {}, total_cost_usd: 0 });
   process.exit(1);
 }
 if (m === "logout") {

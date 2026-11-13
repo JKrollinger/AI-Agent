@@ -361,7 +361,8 @@ async function handleApi(req, res, url, auth) {
       const b = dailyBudget(auth.name);
       if (!b.ok) throw new orch.HttpError(429, `โทเคน "${auth.name}" ใช้งบรายวันครบแล้ว (ใช้ไป $${b.used.toFixed(4)} จากงบ $${b.limit.toFixed(2)} ต่อวัน) — รอวันถัดไป หรือเพิ่ม TOKEN_DAILY_USD ใน .env แล้วรีสตาร์ต`);
     }
-    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, reviewPlan: body.reviewPlan === true, voice: body.voice === true, source: sourceOf(auth), sourceKind: auth.kind });
+    // ไม่ได้เลือกโปรเจกต์ = กัปตันคัดแยกเอง (docs/26-routing.md) · autoRoute: false = งานทั่วไปแน่นอน
+    const job = orch.submitJob(body.goal, { projectId, files, plan, requestedBy, webhookUrl, attachments, reviewPlan: body.reviewPlan === true, voice: body.voice === true, autoRoute: body.autoRoute !== false, source: sourceOf(auth), sourceKind: auth.kind });
     return sendJson(res, 202, { job }); // 202 = รับแล้ว กัปตันกำลังวางแผน (ติดตามทาง SSE หรือ GET /api/jobs/:id) · reviewPlan = หยุดที่การ์ดแผนก่อนเริ่ม
   }
   if (m === "POST" && seg[1] === "jobs" && seg[2] && seg[3] === "factcheck" && !seg[4]) { // 🔎 ตรวจข้อเท็จจริงของผลงาน (เบื้องหลัง → job.updated) — ผู้ดูแลเท่านั้น

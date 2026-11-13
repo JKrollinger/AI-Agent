@@ -154,6 +154,7 @@ export async function route(opts, hooks) {
       if (id === "api" && !order().slice(order().indexOf("api") + 1).some(availableNow)) throw e; // API ตัวเดียว = พฤติกรรมเดิม (ไม่พัก ไม่ห่อข้อความ)
       if (e?.quota) { cool(id, e.resetAt && e.resetAt > Date.now() ? e.resetAt : Date.now() + (e.cooldownMs || cooldownMs()), e.message); tried.push(`${LABELS[id]}: ${e.message}`); continue; }
       if (e?.unavailable) { markUnavailable(id, e.message); tried.push(`${LABELS[id]}: ${e.message}`); continue; }
+      if (e?.skip) { tried.push(`${LABELS[id]}: ${e.message}`); continue; } // เช่น CLI รุ่นเก่าไม่รู้จักโมเดล — ตัวนี้ยังใช้ได้กับโมเดลอื่น
       throw e; // ผิดพลาดแบบอื่น (คำขอผิด/โมเดลปฏิเสธ) — สลับตัวไม่ช่วย
     }
   }
@@ -175,9 +176,11 @@ function limit(id, fn) {
 // ---------------------------------------------------------------------------
 const QUOTA_RE = /usage limit|limit reached|hit your (?:usage )?limit|rate[ _-]?limit|quota|too many requests|\b429\b|out of (?:credits|usage)|exceeded your/i;
 const AUTH_RE = /not logged in|please (?:log ?in|run .*login)|login required|authenticat|unauthori[sz]ed|\b401\b|invalid (?:api key|token)|token (?:has )?expired|oauth/i;
+const MODEL_RE = /does not support this model|model .{0,40}not (?:supported|available)|unknown model|invalid model|model_not_found/i;
 /** ข้อความผิดพลาดจาก CLI → error ที่ route รู้ว่าควรพัก/ข้ามตัวนี้ */
 export function classifyCliError(message, { resetAt = null } = {}) {
   const msg = String(message || "").replace(/\s+/g, " ").trim().slice(0, 300) || "ไม่ทราบสาเหตุ";
+  if (MODEL_RE.test(msg)) return err(`ใช้โมเดลนี้ไม่ได้ — อัปเดต CLI (เช่น claude update) หรือตั้ง BRAIN_CLAUDE_MODEL / CODEX_MODEL (${msg})`, { skip: true }); // ข้ามไปตัวถัดไปเฉพาะคำขอนี้
   if (QUOTA_RE.test(msg)) return err(`โควตาหมด (${msg})`, { quota: true, resetAt: resetAt || resetFromText(msg) });
   if (AUTH_RE.test(msg)) return err(`ล็อกอินใช้ไม่ได้ (${msg})`, { unavailable: true });
   return err(msg);

@@ -391,14 +391,30 @@ function renderProjects() {
   sel.dataset.ready = "1";
   const current = first ? store.get("grock.project", "") : sel.value;
   const list = S.projects || [];
-  sel.innerHTML = `<option value="">ไม่ระบุโปรเจกต์</option>` + list.map((p) => `<option value="${esc(p.id)}"${p.ok ? "" : " disabled"}>${esc(p.name || p.id)}${p.ok ? "" : " (ไม่พบโฟลเดอร์)"}</option>`).join("");
-  if (current && list.some((p) => p.id === current && p.ok)) sel.value = current;
+  // ค่าว่าง = ให้กัปตันคัดแยกเข้าโปรเจกต์เอง (docs/26-routing.md) · "-" = งานทั่วไปแน่นอน
+  sel.innerHTML = `<option value="">ให้กัปตันเลือกโปรเจกต์เอง</option><option value="${PROJECT_NONE}">ไม่ผูกโปรเจกต์ (งานทั่วไป)</option>` + list.map((p) => `<option value="${esc(p.id)}"${p.ok ? "" : " disabled"}>${esc(p.name || p.id)}${p.ok ? "" : " (ไม่พบโฟลเดอร์)"}</option>`).join("");
+  if (current && (current === PROJECT_NONE || list.some((p) => p.id === current && p.ok))) sel.value = current;
   sel.classList.toggle("hidden", !list.length);
 }
+const PROJECT_NONE = "-";
 function selectedProject() {
   const v = $("#projectSelect")?.value || "";
   store.set("grock.project", v);
-  return v || null;
+  return v && v !== PROJECT_NONE ? v : null;
+}
+/** ส่วนของโจทย์ที่บอกโปรเจกต์: เลือกเอง → { project } · งานทั่วไป → { autoRoute: false } · ว่าง → {} (กัปตันคัดแยก) */
+function projectBody() {
+  const v = $("#projectSelect")?.value || "";
+  store.set("grock.project", v);
+  return v === PROJECT_NONE ? { autoRoute: false } : v ? { project: v } : {};
+}
+/** ป้ายโปรเจกต์ของโจทย์ + ผลการคัดแยกของกัปตัน */
+function projChip(j) {
+  const r = j.routing;
+  if (r?.status === "pending" || r?.status === "asking") return `<span class="chip warn" title="${esc(r.reason || "กัปตันกำลังดูว่าโจทย์นี้เป็นของโปรเจกต์ไหน")}">${icon("folder", "sm")} ${r.status === "asking" ? "รอคุณเลือกโปรเจกต์" : "กำลังคัดแยกโปรเจกต์"}</span>`;
+  if (!j.project) return r?.status === "done" ? `<span class="chip" title="${esc(`${r.by === "user" ? "คุณเลือก" : "กัปตันจัด"}เป็นงานทั่วไป — ${r.reason}`)}">${icon("folder", "sm")} งานทั่วไป</span>` : "";
+  const auto = r?.status === "done";
+  return `<span class="chip proj" title="${esc(auto ? `${r.by === "user" ? "คุณเลือก" : "กัปตันเลือก"}: ${r.reason}` : "โปรเจกต์ที่เลือกตอนสั่งงาน")}">${icon("folder", "sm")} ${esc(j.project)}${auto && r.by !== "user" ? " · กัปตันเลือก" : ""}</span>`;
 }
 
 /** งานสั่งบ่อย (docs/24-interview.md) ใต้ช่องสั่งงาน — แตะ = ใส่โจทย์ให้แก้ก่อนส่ง · ยังไม่มี = ชวนซักประวัติ */
@@ -1023,7 +1039,7 @@ function openLongPlan() {
       const btn = $("#longplan .btn.primary"); btn.classList.add("loading");
       try {
         const byVoice = voiceState.fromVoice.has("longPlanText");
-        const r = await api("/api/jobs", { goal, project: selectedProject(), reviewPlan: true, ...(byVoice ? { voice: true } : {}) });
+        const r = await api("/api/jobs", { goal, ...projectBody(), reviewPlan: true, ...(byVoice ? { voice: true } : {}) });
         if (byVoice) voiceState.jobs.add(r.job.id);
         voiceState.fromVoice.delete("longPlanText");
         $("#longPlanText").value = ""; $("#longPlanCount").textContent = "0/2000";
@@ -1124,7 +1140,7 @@ function renderTasks() {
       const dur = j.finishedAt ? fmtMs(j.durationMs || j.finishedAt - j.createdAt) : fmtMs(Date.now() - j.createdAt);
       return `<tr class="job-row" data-jobrow="${j.id}"><td colspan="5"><div class="job-head">
           <button type="button" class="job-toggle" data-job="${j.id}" aria-expanded="${collapsed ? "false" : "true"}">${icon("chevron-down")}<span class="job-goal" title="${esc(j.goal)}">${esc(j.goal)}</span></button>
-          <div class="job-meta"><span class="num">${done}/${tasks.length} งาน</span><span class="sep">·</span><span class="num">${dur}</span><span class="sep">·</span>${usd(jobCost(j))}${j.project ? `<span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""}${originChips(j)}<span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status] || j.status)}</span></div>
+          <div class="job-meta"><span class="num">${done}/${tasks.length} งาน</span><span class="sep">·</span><span class="num">${dur}</span><span class="sep">·</span>${usd(jobCost(j))}${projChip(j)}${originChips(j)}<span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status] || j.status)}</span></div>
         </div></td></tr>` + (collapsed ? "" : j.status === "plan_review" ? `<tr class="wait-row"><td colspan="5">${planWaitCard(j)}</td></tr>` : tasks.length ? tasks.map(taskRow).join("") : `<tr><td colspan="5" class="muted" style="padding:10px 12px 10px 48px">${j.status === "failed" ? esc(j.error || "ล้มเหลว") : "กัปตันกำลังวางแผน…"}</td></tr>`);
     }).join("")}</tbody></table>`);
 }
@@ -1221,7 +1237,7 @@ function renderResults() {
   setHtml($("#tab-results"), jobs.length
     ? jobs.map((j) => { const open = S.expandedResults.has(j.id); return `<div class="result">
         <button type="button" class="head" data-result="${j.id}" aria-expanded="${open ? "true" : "false"}" aria-controls="result-${j.id}">${icon("chevron-down", "chev")}<span class="goal">${esc(j.goal)}</span><span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status])}</span></button>
-        <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย${j.project ? ` <span class="chip proj">${icon("folder", "sm")} ${esc(j.project)}</span>` : ""} ${originChips(j)}</div>
+        <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย ${projChip(j)} ${originChips(j)}</div>
         <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-speak="${j.id}" aria-pressed="${voiceState.speakingJob === j.id ? "true" : "false"}" title="อ่านสรุปผลงานออกเสียง (เสียงภาษาไทยในเครื่อง)">${icon(voiceState.speakingJob === j.id ? "stop" : "volume", "sm")} ${voiceState.speakingJob === j.id ? "หยุดอ่าน" : "อ่านออกเสียง"}</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-factcheck="${j.id}"${j.factCheck?.status === "running" ? " disabled" : ""} title="ให้ QA ตรวจข้อความสำคัญกับเว็บที่อ้างและความรู้บริษัท แล้วติดป้าย ถูก / ไม่ถูก / ตรวจไม่ได้">${icon("zoom-check", "sm")} ${j.factCheck?.status === "done" ? "ตรวจข้อเท็จจริงอีกครั้ง" : "ตรวจข้อเท็จจริง"}</button>` : ""}</div>
         ${factCheckSection(j)}
         ${onlineSection(j)}
@@ -2013,16 +2029,17 @@ $("#jobForm").addEventListener("submit", async (e) => {
   if (offered === "rules" || offered === "cancel") { input.focus(); return; }
   btn.classList.add("loading");
   const project = selectedProject();
+  const pb = projectBody();
   try {
     const attachments = attachState.files.length ? await uploadAttachments() : undefined;
     const reviewPlan = $("#reviewPlanChk").checked;
     const byVoice = voiceState.fromVoice.has("goalInput");
-    const r = await api("/api/jobs", { goal, project, ...(attachments ? { attachments } : {}), ...(reviewPlan ? { reviewPlan: true } : {}), ...(byVoice ? { voice: true } : {}) });
+    const r = await api("/api/jobs", { goal, ...pb, ...(attachments ? { attachments } : {}), ...(reviewPlan ? { reviewPlan: true } : {}), ...(byVoice ? { voice: true } : {}) });
     if (byVoice) voiceState.jobs.add(r.job.id); // เสร็จแล้วอ่านผลออกเสียง (เฉพาะหน้านี้)
     voiceState.fromVoice.delete("goalInput");
     input.value = ""; attachState.files = []; renderAttachments();
     selectTab("tasks");
-    toast(reviewPlan ? "ส่งโจทย์แล้ว — กัปตันจะร่างแผนแล้วรอคุณตรวจก่อนเริ่ม" : project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : `ส่งโจทย์ให้กัปตันแล้ว${attachments ? ` พร้อมไฟล์แนบ ${attachments.length} ไฟล์` : ""} — ดูความคืบหน้าในตารางงาน`, "ok");
+    toast(reviewPlan ? "ส่งโจทย์แล้ว — กัปตันจะร่างแผนแล้วรอคุณตรวจก่อนเริ่ม" : project ? `ส่งโจทย์ให้กัปตันแล้ว (โปรเจกต์ ${project}) — ผลงานจะอยู่ที่ ${r.job?.outputDir || ""}` : r.job?.routing ? "ส่งโจทย์ให้กัปตันแล้ว — กัปตันจะดูว่าเป็นงานของโปรเจกต์ไหน (ไม่แน่ใจจะถามคุณที่ “เรื่องที่รอคุณ”)" : `ส่งโจทย์ให้กัปตันแล้ว${attachments ? ` พร้อมไฟล์แนบ ${attachments.length} ไฟล์` : ""} — ดูความคืบหน้าในตารางงาน`, "ok");
     scrollToJob(r.job?.id);
   } catch (err) { toast(err.message, "bad"); }
   finally { btn.classList.remove("loading"); }

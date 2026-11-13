@@ -80,6 +80,7 @@ export function createJob(goal, { project = null, files = [], source = "local", 
     id: uid("job"),
     goal,
     project, // id ของโปรเจกต์ (Project Pack) ที่งานนี้ทำให้ หรือ null
+    routing: null, // กัปตันคัดแยกโปรเจกต์ให้เมื่อไม่ได้เลือก (routing.js) { status: pending|asking|done, project, confidence, reason, by: model|rules|user|timeout, at } หรือ null
     files, // ไฟล์ในโปรเจกต์ที่ผู้สั่งงานแนบมาให้ทีมอ่าน (path สัมพัทธ์)
     outputDir: null, // โฟลเดอร์ผลงานในโปรเจกต์ (เมื่อมี project)
     source, // ใครสั่ง: "local" (เครื่องนี้/หน้าเว็บ), ชื่อโทเคน (เช่น "hermes"), "web:<user>" (Basic Auth)

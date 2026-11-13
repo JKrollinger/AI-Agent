@@ -12,6 +12,8 @@ import { liveAvailable } from "./llm.js";
 import { saveTeamOverrides } from "./team-store.js";
 import { loadPack, buildProjectContext, effectiveAgent, setJobContext, getJobContext, readProjectFiles, jobOutputDir } from "./projects.js";
 import { applyPatchToProject, rejectPatchOfProject, markPatch, readPatch } from "./apply.js";
+import * as routing from "./routing.js"; // กัปตันคัดแยกโจทย์เข้าโปรเจกต์เอง (docs/26-routing.md)
+import { request as askHuman } from "./approvals.js";
 
 const MAX_ATTEMPTS = 3;
 const TERMINAL = new Set(["done", "cancelled"]);
@@ -101,7 +103,7 @@ function projectFor(jobId, role = "captain") {
  * @param {boolean} [opts.voice]          สั่งด้วยเสียง (แดชบอร์ด 🎤 / voice note ใน Telegram) — แสดงชิปและแดชบอร์ดที่สั่งอ่านผลออกเสียง (docs/22-voice.md)
  * @param {object|null} [opts.watch]      โหมดเฝ้าดูจากทริกเกอร์ { triggerId, name, via } — เครื่องมือที่มีผลข้างเคียงต้องขออนุญาตทุกครั้ง (docs/21-triggers.md)
  */
-export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false, watch = null, voice = false } = {}) {
+export function submitJob(goal, { projectId = null, files = [], plan = null, source = "local", sourceKind = "local", requestedBy = "", webhookUrl = null, routine = null, attachments = [], reviewPlan = false, watch = null, voice = false, autoRoute = false } = {}) {
   goal = String(goal || "").trim();
   if (!goal) throw new HttpError(400, "กรุณาระบุโจทย์งาน");
   if (goal.length > 2000) throw new HttpError(400, "โจทย์ยาวเกิน 2000 ตัวอักษร");
@@ -116,27 +118,83 @@ export function submitJob(goal, { projectId = null, files = [], plan = null, sou
 
   const job = newJob(goal, { project: pack ? pack.id : null, files: pack ? files : [], plan: plan?.length ? plan : null, source, sourceKind, requestedBy, webhookUrl, routine, attachments, reviewPlan: reviewPlan === true, watch: watch || null, voice: voice === true });
   if (pack) {
-    let out;
     try {
-      out = jobOutputDir(pack, job.id);
+      bindProject(job, pack, files);
     } catch (err) {
       state.jobs.delete(job.id); // อย่าทิ้งโจทย์ค้างสถานะ planning ไว้ใน snapshot
-      throw new HttpError(500, `สร้างโฟลเดอร์ผลงานในโปรเจกต์ไม่ได้: ${err.message}`);
+      throw new HttpError(500, err.message);
     }
-    job.outputDir = `${pack.rootPosix}/${out.rel}`;
-    setJobContext(job.id, { pack, files, outDir: out.abs, outDirRel: out.rel, tasks: new Map(), roleData: new Map(), filesRead: null, job });
-  }
+  } else if (autoRoute && routing.shouldRoute()) job.routing = { status: "pending", at: now() }; // ไม่ได้เลือกโปรเจกต์ → กัปตันคัดแยกก่อนวางแผน (planAndStart)
   emitJob("job.created", job);
   const who = source !== "local" ? ` · จาก ${source}${requestedBy ? ` (${requestedBy})` : ""}` : requestedBy ? ` · ${requestedBy}` : "";
-  bus.log(`📥 รับโจทย์ใหม่: "${goal}"${pack ? ` (โปรเจกต์ ${pack.name})` : ""}${who}${job.plan ? ` · มาพร้อมแผน ${job.plan.length} งาน` : ""}${attachments.length ? ` · แนบ ${attachments.length} ไฟล์ (${attachments.map((a) => a.name).join(", ")})` : ""}${job.reviewPlan ? " · ตรวจแผนก่อนเริ่ม" : ""}`, { jobId: job.id });
-  if (pack) {
-    const ctx = projectFor(job.id, "captain");
-    const included = buildProjectContext(pack, { role: "captain" }).files.filter((f) => !f.skippedReason).length;
-    bus.log(`📚 โหลดบริบทโปรเจกต์ "${pack.name}": ${included} ไฟล์, ${(ctx.system.length + ctx.data.length).toLocaleString()} ตัวอักษร → ผลงานจะเขียนที่ ${job.outputDir}`, { jobId: job.id });
-    for (const w of pack.warnings) bus.log(`⚠️ โปรเจกต์ ${pack.name}: ${w}`, { jobId: job.id, level: "warn" });
-  }
+  bus.log(`📥 รับโจทย์ใหม่: "${goal}"${pack ? ` (โปรเจกต์ ${pack.name})` : job.routing ? " · กัปตันจะดูว่าเป็นงานของโปรเจกต์ไหน" : ""}${who}${job.plan ? ` · มาพร้อมแผน ${job.plan.length} งาน` : ""}${attachments.length ? ` · แนบ ${attachments.length} ไฟล์ (${attachments.map((a) => a.name).join(", ")})` : ""}${job.reviewPlan ? " · ตรวจแผนก่อนเริ่ม" : ""}`, { jobId: job.id });
+  if (pack) logProjectContext(job, pack);
   void planAndStart(job);
   return job;
+}
+
+/** ผูกโจทย์กับโปรเจกต์: โฟลเดอร์ผลงาน + บริบท (ตอนรับโจทย์ หรือหลังกัปตันคัดแยก) — โยน Error ถ้าสร้างโฟลเดอร์ผลงานไม่ได้ */
+function bindProject(job, pack, files = []) {
+  let out;
+  try {
+    out = jobOutputDir(pack, job.id);
+  } catch (err) {
+    throw new Error(`สร้างโฟลเดอร์ผลงานในโปรเจกต์ไม่ได้: ${err.message}`);
+  }
+  job.project = pack.id;
+  job.files = files;
+  job.outputDir = `${pack.rootPosix}/${out.rel}`;
+  setJobContext(job.id, { pack, files, outDir: out.abs, outDirRel: out.rel, tasks: new Map(), roleData: new Map(), filesRead: null, job });
+}
+function logProjectContext(job, pack) {
+  const ctx = projectFor(job.id, "captain");
+  const included = buildProjectContext(pack, { role: "captain" }).files.filter((f) => !f.skippedReason).length;
+  bus.log(`📚 โหลดบริบทโปรเจกต์ "${pack.name}": ${included} ไฟล์, ${(ctx.system.length + ctx.data.length).toLocaleString()} ตัวอักษร → ผลงานจะเขียนที่ ${job.outputDir}`, { jobId: job.id });
+  for (const w of pack.warnings) bus.log(`⚠️ โปรเจกต์ ${pack.name}: ${w}`, { jobId: job.id, level: "warn" });
+}
+
+/**
+ * กัปตันคัดแยกโจทย์เข้าโปรเจกต์ (docs/26-routing.md) — มั่นใจ = ผูกเลย · ไม่แน่ใจ = ถามผู้ใช้ทาง "เรื่องที่รอคุณ" · ไม่เกี่ยวโปรเจกต์ใด = งานทั่วไป
+ * ผล: job.routing = { status: "done", project, confidence, reason, by: model|rules|user|timeout, at }
+ */
+async function routeJob(job, { signal, onPhase } = {}) {
+  const cap = captain();
+  onPhase?.("กำลังดูว่าโจทย์นี้เป็นของโปรเจกต์ไหน");
+  let d;
+  try {
+    d = await routing.decide({ goal: job.goal, live: isLive(), model: cap?.model, signal });
+  } catch (err) {
+    if (signal?.aborted || err?.name === "AbortError") throw err;
+    d = { ...routing.matchRoute(job.goal), by: "rules" };
+    bus.log(`⚠️ กัปตันคัดแยกโปรเจกต์ด้วยโมเดลไม่สำเร็จ (${err.message}) — ใช้การจับชื่อ/คำสำคัญแทน`, { jobId: job.id, level: "warn" });
+  }
+  if (d.usage && cap) job.routeCostUsd = recordUsage(cap, null, d.usage, d.model || cap.model);
+  let project = d.project, by = d.by;
+  if (d.confidence === "low") {
+    const { labels } = routing.askChoices(d);
+    job.routing = { status: "asking", reason: d.reason, choices: labels, at: now() };
+    emitJob("job.updated", job);
+    onPhase?.("รอคุณเลือกโปรเจกต์");
+    bus.log(`🧭 กัปตันไม่แน่ใจว่า "${shorten(job.goal, 50)}" เป็นงานของโปรเจกต์ไหน (${d.reason}) — ถามคุณที่ "เรื่องที่รอคุณ"`, { jobId: job.id, level: "warn" });
+    const r = await askHuman({ kind: "question", jobId: job.id, agentId: cap?.id, agentName: cap?.name, taskTitle: "เลือกโปรเจกต์ของโจทย์", jobGoal: job.goal, question: `โจทย์นี้เป็นงานของโปรเจกต์ไหน? — ${d.reason}`, choices: labels }, { signal });
+    if (r.timedOut) { project = d.project || ""; by = "timeout"; }
+    else {
+      const picked = routing.answerToProject(r.answer);
+      project = picked ?? (d.project || "");
+      by = picked === null ? "timeout" : "user";
+      if (picked === null) bus.log(`⚠️ ไม่รู้จักโปรเจกต์จากคำตอบ "${String(r.answer).slice(0, 60)}" — ${project ? `ใช้ ${project} ตามที่กัปตันเดา` : "ทำเป็นงานทั่วไป"}`, { jobId: job.id, level: "warn" });
+    }
+  }
+  let pack = null;
+  if (project) {
+    try { pack = loadPack(project); bindProject(job, pack, []); }
+    catch (err) { pack = null; bus.log(`⚠️ ผูกโปรเจกต์ ${project} ไม่ได้ (${err.message}) — ทำเป็นงานทั่วไป`, { jobId: job.id, level: "warn" }); }
+  }
+  job.routing = { status: "done", project: pack ? pack.id : null, confidence: d.confidence, reason: d.reason, by, at: now() };
+  emitJob("job.updated", job);
+  const how = by === "user" ? "ตามที่คุณเลือก" : by === "timeout" ? "(ไม่มีคำตอบภายในเวลา)" : d.confidence === "medium" ? "(น่าจะใช่)" : "";
+  bus.log(pack ? `🧭 กัปตันจัดโจทย์ "${shorten(job.goal, 50)}" เข้าโปรเจกต์ ${pack.name} ${how} — ${d.reason}` : `🧭 กัปตันจัดโจทย์ "${shorten(job.goal, 50)}" เป็นงานทั่วไป (ไม่ผูกโปรเจกต์) ${how} — ${d.reason}`, { jobId: job.id });
+  if (pack) logProjectContext(job, pack);
 }
 
 async function planAndStart(job) {
@@ -148,6 +206,7 @@ async function planAndStart(job) {
   const ac = new AbortController();
   running.set(`job:${job.id}`, ac);
   try {
+    if (job.routing?.status === "pending") await routeJob(job, { signal: ac.signal, onPhase: (phase) => { cap.phase = phase; emitAgent(cap); } });
     const plan = await planJob(job, {
       project: projectFor(job.id, "captain"),
       signal: ac.signal,

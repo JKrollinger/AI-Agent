@@ -57,6 +57,8 @@ try {
   assert.equal(brain.resetFromText("ไม่มีเวลา"), null);
   assert.ok(brain.classifyCliError("5-hour limit reached ∙ resets 3pm").quota);
   assert.ok(brain.classifyCliError("Not logged in · Please run /login").unavailable);
+  const old = brain.classifyCliError("API Error: 400 Claude Code 2.1.157 does not support this model; version 2.1.280 or newer is required.");
+  assert.ok(old.skip && !old.quota && !old.unavailable, "CLI รุ่นเก่าไม่รู้จักโมเดล = ข้ามไปตัวถัดไปเฉพาะคำขอนี้"); assert.match(old.message, /claude update/);
   const other = brain.classifyCliError("invalid schema");
   assert.ok(!other.quota && !other.unavailable);
   assert.equal(brain.jsonIn('```json\n{"a":1}\n```'), '{"a":1}');
@@ -160,9 +162,20 @@ try {
   assert.equal(r.toolRounds, 1);
   console.log("✅ codex: ภาพแนบเป็นไฟล์ · โครง JSON (--output-schema) · ค้นเว็บ · ความลึก · PDF บอกว่าอ่านไม่ได้ · เครื่องมือฝั่งเราผ่าน MCP");
 
+  // ---------- CLI รุ่นเก่าไม่รู้จักโมเดล → ข้ามเฉพาะคำขอนี้ ----------
+  brain._resetForTests();
+  await brain.refresh({ force: true });
+  ctl("oldmodel", "ok");
+  r = await llm.streamText({ model: "claude-opus-5-5", system: "s", prompt: "งานที่ต้องใช้ opus" });
+  assert.equal(r.provider, "codex-cli");
+  v = brain.view();
+  assert.equal(v.providers[0].available, true); assert.equal(v.providers[0].coolingUntil, null, "ไม่พัก ไม่ปิด claude (โมเดลอื่นยังใช้ได้)");
+  console.log("✅ CLI รุ่นเก่าไม่รู้จักโมเดล → ใช้ตัวถัดไปเฉพาะคำขอนั้น (ไม่พัก/ไม่ปิด) + บอกให้ claude update");
+
   // ---------- ทุกตัวหมด / ล็อกอินหลุด / ยกเลิก ----------
-  ctl("ok", "quota");
-  await assert.rejects(llm.streamText({ model: "x", system: "s", prompt: "p" }), (e) => /สมองทุกตัวใช้ไม่ได้ตอนนี้/.test(e.message) && /Claude \(แพ็กเกจ\) พักถึง/.test(e.message) && /Codex \(ChatGPT\): โควตาหมด/.test(e.message));
+  ctl("quota", "quota");
+  await assert.rejects(llm.streamText({ model: "x", system: "s", prompt: "p" }), (e) => /สมองทุกตัวใช้ไม่ได้ตอนนี้/.test(e.message) && /Claude \(แพ็กเกจ\): โควตาแพ็กเกจหมด/.test(e.message) && /Codex \(ChatGPT\): โควตาหมด/.test(e.message));
+  await assert.rejects(llm.streamText({ model: "x", system: "s", prompt: "p" }), (e) => /Claude \(แพ็กเกจ\) พักถึง/.test(e.message) && /Codex \(ChatGPT\) พักถึง/.test(e.message), "ระหว่างพัก ไม่เรียก CLI ซ้ำ บอกเวลาพัก");
   v = brain.view();
   assert.ok(v.providers[1].coolingUntil > Date.now() + 100 * 60_000, "codex พักตาม 'try again in 2 hours 5 minutes'");
   assert.equal(v.active, null);
