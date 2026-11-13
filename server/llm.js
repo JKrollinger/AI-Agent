@@ -5,15 +5,21 @@
 // และจัดการ stop_reason "pause_turn" (ฝั่ง server หยุดพักหลังใช้เครื่องมือหลายรอบ) ด้วยการต่อ turn ให้จนจบ
 // รองรับ client tools ของเราเอง (เช่น generate_image) ด้วย tool-use loop: stop_reason "tool_use" → รัน handler → ส่ง tool_result กลับ → วนจน end_turn
 // (อยู่ร่วมกับ server tools และ pause_turn ในลูปเดียวกัน — บล็อก tool_use ของเราถูกจำกัดด้วย MAX_TOOL_ROUNDS)
+// streamText ผ่านตัวเลือกสมอง (brain.js): BRAIN=api (ค่าเริ่มต้น) | claude-cli | codex-cli — สลับตัวถัดไปเมื่อโควตาหมด (docs/25-brain.md)
 import Anthropic from "@anthropic-ai/sdk";
+import * as brain from "./brain.js";
 
 let client = null;
 const MAX_CONTINUATIONS = 5; // จำนวนครั้งสูงสุดที่จะต่อ turn หลัง pause_turn (กันวนไม่รู้จบ)
 const MAX_TOOL_ROUNDS = Math.max(1, Number(process.env.TOOL_MAX_ROUNDS) || 8); // จำนวนรอบสูงสุดที่โมเดลเรียก client tools แล้วเราส่งผลกลับ (กันวนไม่รู้จบ/เสียเงิน)
 
-/** มี credentials สำหรับโหมด live หรือไม่ (API key หรือ auth token ใน environment) */
-export function liveAvailable() {
+/** มี Anthropic API credentials หรือไม่ (API key หรือ auth token ใน environment) — ใช้กับ countTokens และ smoke-live */
+export function apiAvailable() {
   return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+}
+/** เปิดโหมด live ได้หรือไม่ = มีสมองที่ใช้ได้อย่างน้อยหนึ่งตัวในลำดับ BRAIN (API key / claude CLI / codex CLI ที่ล็อกอินแล้ว) */
+export function liveAvailable() {
+  return brain.available();
 }
 
 function getClient() {
@@ -37,9 +43,9 @@ function translateError(err) {
   if (err instanceof Anthropic.APIUserAbortError) {
     return Object.assign(new Error("งานถูกยกเลิก"), { name: "AbortError" });
   }
-  if (err instanceof Anthropic.AuthenticationError) return new Error("API key ไม่ถูกต้องหรือหมดอายุ (ตรวจ ANTHROPIC_API_KEY)");
+  if (err instanceof Anthropic.AuthenticationError) return Object.assign(new Error("API key ไม่ถูกต้องหรือหมดอายุ (ตรวจ ANTHROPIC_API_KEY)"), { unavailable: true });
   if (err instanceof Anthropic.PermissionDeniedError) return new Error("บัญชีนี้ไม่มีสิทธิ์ใช้โมเดลที่เลือก");
-  if (err instanceof Anthropic.RateLimitError) return new Error("ถูกจำกัดอัตราการเรียกใช้ (rate limit) — จะลองใหม่");
+  if (err instanceof Anthropic.RateLimitError) return Object.assign(new Error("ถูกจำกัดอัตราการเรียกใช้ (rate limit) — จะลองใหม่"), { quota: true, cooldownMs: 60_000 }); // มีสมองตัวอื่น = brain.js พัก API 1 นาทีแล้วใช้ตัวถัดไป
   if (err instanceof Anthropic.BadRequestError) return new Error(`คำขอไม่ถูกต้อง: ${err.message}`);
   if (err instanceof Anthropic.APIConnectionError) return new Error("เชื่อมต่อ API ไม่ได้ (เครือข่าย/timeout)");
   if (err instanceof Anthropic.APIError) return new Error(`API error ${err.status}: ${err.message}`);
@@ -183,7 +189,7 @@ export async function countTokens({ model, system, messages, tools }) {
 }
 
 /**
- * เรียกโมเดลแบบ streaming (รองรับ server tools และต่อ turn อัตโนมัติเมื่อ pause_turn)
+ * เรียกโมเดลแบบ streaming ผ่านสมองตัวแรกที่ใช้ได้ (brain.js) — โหมด API รองรับ server tools และต่อ turn อัตโนมัติเมื่อ pause_turn
  * system รับได้ทั้ง string และ array ของ text block (จาก systemBlocks) ; prompt รับได้ทั้ง string และ array ของ content block
  * @param {object} opts
  * @param {string} opts.model
@@ -203,9 +209,15 @@ export async function countTokens({ model, system, messages, tools }) {
  *   input    = รับ input ครบแล้ว (summary = คำค้น / โดเมน / คำสั่ง / prompt ภาพ)
  *   result   = ได้ผลลัพธ์กลับมา (summary = สรุปผล, ok = สำเร็จหรือไม่, data = ข้อมูลเพิ่มจาก client tool เช่น ไฟล์ที่สร้าง)
  *   continue = ต่อ turn ใหม่หลัง pause_turn หรือหลังส่ง tool_result ของ client tool
- * @returns {Promise<{text:string, thinking:string, usage:object, model:string, stopReason:string, toolCalls:number, toolRounds:number}>}
+ * @returns {Promise<{text:string, thinking:string, usage:object, model:string, stopReason:string, toolCalls:number, toolRounds:number, provider:string}>}
+ *   สมองแบบ CLI: usage.total_cost_usd = 0 (ใช้โควตาแพ็กเกจ) · client tools ส่งผ่าน MCP ชั่วคราว (brain-bridge.js) · code_execution ไม่มี
  */
-export async function streamText({
+export function streamText(opts) {
+  return brain.route(opts, { api: apiStreamText, summarize: summarizeInput });
+}
+
+/** เรียก Anthropic API ตรง (สมองตัว "api") — รูปแบบเดียวกับ streamText */
+export async function apiStreamText({
   model,
   system,
   prompt,

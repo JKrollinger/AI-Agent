@@ -9,7 +9,8 @@ import { spawn } from "node:child_process";
 import { bus } from "./bus.js";
 import { state, snapshot, agentView } from "./state.js";
 import * as orch from "./orchestrator.js";
-import { liveAvailable, countTokens, resetClient } from "./llm.js";
+import { liveAvailable, apiAvailable, countTokens, resetClient } from "./llm.js";
+import * as brain from "./brain.js"; // สมองของโหมด LIVE: api | claude-cli | codex-cli + สลับเมื่อโควตาหมด — docs/25-brain.md
 import { applySecretsToEnv, setSecret, deleteSecret, PROVIDER_ENV_KEYS } from "./secrets.js";
 import * as integ from "./integrations.js"; // ระบบภายนอกผ่าน MCP + หน้า /settings (docs/12-integrations.md)
 import * as backlog from "./backlog.js"; // งานค้าง + หน้า /backlog (docs/13-backlog.md)
@@ -190,7 +191,19 @@ function requestAllowed(req) {
 // คีย์ของผู้ให้บริการในตัวที่ตั้งจากหน้า /settings (data/secrets.json) → process.env เฉพาะที่ .env ไม่ได้ตั้ง — ต้องก่อนเลือกโหมดและก่อน imageConfig()/storageConfig()
 const SECRETS_APPLIED = applySecretsToEnv();
 integ.refreshAgentTools([...state.agents.values()]); // ต่อท้าย mcp:<id> ในรายชื่อเครื่องมือของพนักงาน (แสดงบน dashboard)
-// เลือกโหมดเริ่มต้น: MODE=live|sim|auto (auto = live ถ้ามี key, ไม่งั้น sim)
+// สมอง (BRAIN): ตรวจ CLI/การล็อกอินก่อนเลือกโหมด แล้วตรวจซ้ำทุก 5 นาที · โควตาหมด/ล็อกอินหลุด/กลับมาใช้ได้ → แจ้งหน้าเว็บ + บันทึกกิจกรรม
+await brain.refresh();
+brain.startAutoRefresh();
+state.online.brain = brain.view();
+brain.onChange((ev) => {
+  state.online.brain = brain.view();
+  bus.publish("brain.updated", { brain: state.online.brain });
+  const label = brain.LABELS[ev.id] || ev.id;
+  if (ev.type === "cooling") bus.log(`🧠 ${label} โควตาหมด — พักถึง ${new Date(ev.until).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" })} แล้วใช้สมองตัวถัดไป${state.online.brain.active ? ` (${brain.LABELS[state.online.brain.active]})` : " — ไม่มีตัวถัดไป"}`, { level: "warn" });
+  else if (ev.type === "unavailable") bus.log(`🧠 ${label} ใช้ไม่ได้: ${ev.reason}`, { level: "warn" });
+  else if (ev.type === "recovered") bus.log(`🧠 ${label} กลับมาใช้ได้แล้ว`);
+});
+// เลือกโหมดเริ่มต้น: MODE=live|sim|auto (auto = live ถ้ามีสมองที่ใช้ได้, ไม่งั้น sim)
 const MODE = (process.env.MODE || "auto").toLowerCase();
 state.mode = MODE === "live" ? "live" : MODE === "sim" ? "sim" : liveAvailable() ? "live" : "sim";
 
@@ -317,7 +330,7 @@ async function handleApi(req, res, url, auth) {
     return sendJson(res, 200, { events: bus.recent(limit).filter((e) => e.type === "log") });
   }
   if (m === "GET" && pathname === "/api/health") {
-    return sendJson(res, 200, { ok: true, business: state.online.business, mode: state.mode, liveAvailable: liveAvailable(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, integrations: { enabled: integ.INTEGRATIONS_ENABLED, servers: integ.listIntegrations().length, connected: integ.poolSize() }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
+    return sendJson(res, 200, { ok: true, business: state.online.business, mode: state.mode, liveAvailable: liveAvailable(), brain: brain.view(), codeMode: codeMode(), codeLive: codeLive(), image: { provider: IMAGE.provider, live: IMAGE.live, enabled: IMAGE.enabled, roles: IMAGE.roles, maxPerTask: IMAGE.maxPerTask }, integrations: { enabled: integ.INTEGRATIONS_ENABLED, servers: integ.listIntegrations().length, connected: integ.poolSize() }, clients: sseClients.size, uptimeMs: Date.now() - state.startedAt });
   }
 
   const remote = isRemote(req);
@@ -472,7 +485,7 @@ async function handleApi(req, res, url, auth) {
       files: ctx.files, docsIndex: pack.docsIndex.length, tree: pack.tree.length, warnings: pack.warnings, config: pack.config,
       system: ctx.system, data: ctx.data, inputTokens: null,
     };
-    if (url.searchParams.get("tokens") === "1" && liveAvailable()) {
+    if (url.searchParams.get("tokens") === "1" && apiAvailable()) {
       try {
         out.inputTokens = await countTokens({ model: WORKER_MODEL, system: [{ type: "text", text: ctx.system }], messages: [{ role: "user", content: ctx.data }] });
       } catch (err) {
@@ -1063,10 +1076,12 @@ setInterval(() => {
 }, 2000);
 
 server.listen(PORT, HOST, () => {
-  const modeLabel = state.mode === "live" ? "LIVE (เรียก Claude จริง)" : "SIM (จำลอง — ตั้ง ANTHROPIC_API_KEY ใน .env เพื่อใช้โมเดลจริง)";
+  const bv = brain.view();
+  const modeLabel = state.mode === "live" ? `LIVE (สมอง: ${bv.active ? brain.LABELS[bv.active] : "ยังไม่มีตัวที่ใช้ได้"})` : "SIM (จำลอง — ใส่ ANTHROPIC_API_KEY หรือตั้ง BRAIN=claude-cli,codex-cli ใน .env เพื่อใช้โมเดลจริง)";
   console.log(`\n🧭 AI Workforce Control Center`);
   console.log(`   เปิดหน้าควบคุม: http://${HOST}:${PORT}`);
   console.log(`   โหมด: ${modeLabel}`);
+  console.log(`   🧠 สมอง (BRAIN=${bv.order.join(",")}): ${bv.providers.map((p) => `${p.label} ${p.available ? `✓${p.detail ? ` (${p.detail})` : ""}` : `✗ ${p.reason}`}`).join(" · ")} — docs/25-brain.md`);
   console.log(`   🏢 ธุรกิจ: ${biz.ACTIVE.name} (${biz.ACTIVE.id}${biz.ACTIVE.forced ? " — กำหนดด้วย BUSINESS" : ""}) · ข้อมูล ${biz.DATA_DIR} · สลับ/สร้างใหม่ที่ http://${HOST}:${PORT}/businesses`);
   if (codeMode() === "live" && state.mode !== "live") console.log(`   🧑‍💻 CODE_MODE=live: Developer ที่มีสิทธิ์แก้ไฟล์จะเรียก Claude Code จริง (บัญชีที่ล็อกอินไว้ใน claude) แม้ระบบอยู่โหมด SIM`);
   else if (codeMode() === "sim" && state.mode === "live") console.log(`   🧑‍💻 CODE_MODE=sim: Developer ไม่เรียก Claude Code (ได้ patch จำลอง) แม้ระบบอยู่โหมด LIVE`);

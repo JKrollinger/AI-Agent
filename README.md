@@ -49,6 +49,8 @@ copy .env.example .env
 ใส่ `ANTHROPIC_API_KEY=...` ในไฟล์ `.env` แล้ว `npm start` ใหม่ ระบบจะขึ้นป้าย **LIVE** เอง
 (ค่าเริ่มต้น: กัปตันและ QA ใช้ `claude-opus-5-5`, ทีมงานใช้ `claude-sonnet-5-5` ปรับได้ใน `.env`)
 
+ยังไม่มี API key? ตั้ง `BRAIN=claude-cli,codex-cli` ให้ทีมคิดงานผ่าน Claude Code / Codex CLI ที่ล็อกอินด้วยแพ็กเกจสมาชิกของคุณ (ไม่คิดเงินตามโทเคน) — โควตาตัวแรกหมดจะสลับตัวถัดไปเอง · วันที่มีคีย์เปลี่ยนเป็น `BRAIN=api` บรรทัดเดียว — ดู [docs/25-brain.md](docs/25-brain.md) (ใช้ส่วนตัวบนเครื่องเจ้าของบัญชีเท่านั้น)
+
 ในโหมด LIVE พนักงานแต่ละตำแหน่งมี **server tools ของ Claude** (รันบนฝั่ง Anthropic ไม่ต้องตั้งค่าอะไรเพิ่ม):
 
 | ตำแหน่ง | เครื่องมือ |
@@ -227,6 +229,7 @@ logs/     events.jsonl (สร้างอัตโนมัติ)
 - [docs/10-online.md](docs/10-online.md) — ใช้งานออนไลน์: ผลงานขึ้นคลาวด์ (R2/S3 ผ่าน SigV4 ไม่เพิ่ม dependency), ล็อกอิน `AUTH=token` + หน้า `/login` + rate limit, สถานะถาวร SQLite (`data/state.db`), branch `grock/<jobId>` ขึ้น GitHub พร้อมด่านอนุมัติ, ตาราง "ชนิดข้อมูล → ที่เก็บ", Dockerfile/docker-compose, ข้อควรระวังเรื่องคีย์
 - [docs/10-deploy-tunnel.md](docs/10-deploy-tunnel.md) — เปิดใช้งานจากอินเทอร์เน็ตด้วย Cloudflare Tunnel: รหัสผ่าน, `ALLOWED_HOSTS`, quick/named tunnel, Windows service, Cloudflare Access
 - [docs/13-backlog.md](docs/13-backlog.md) — งานค้าง (`/backlog`): สรุปสิ่งที่ยังไม่เสร็จต่อโปรเจกต์ ติ๊กได้ ส่งให้ทีม AI ทำต่อ, ที่มาจาก QA/ผลลัพธ์โจทย์, `data/backlog.json`, REST API, event
+- [docs/25-brain.md](docs/25-brain.md) — สมองของโหมด LIVE: `BRAIN=api | claude-cli | codex-cli` (API key หรือ CLI ที่ล็อกอินด้วยแพ็กเกจสมาชิก) สลับตัวถัดไปเองเมื่อโควตาหมด · เครื่องมือฝั่งเรา (สร้างภาพ ask_human remember MCP) ส่งให้ CLI ผ่าน MCP ชั่วคราวบน 127.0.0.1 · ต้นทุนบันทึก $0 · กติกาการใช้แพ็กเกจ
 - [docs/24-interview.md](docs/24-interview.md) — ซักประวัติ: กัปตันสัมภาษณ์เจ้าของธุรกิจ 9 ข้อ (พิมพ์/พูด) แล้วตั้งความรู้บริษัท งานประจำ (ปิดไว้) งานสั่งบ่อย (ปุ่มใต้ช่องสั่งงาน) และกฎขออนุมัติ — ตรวจทุกข้อก่อนใช้
 - [docs/23-businesses.md](docs/23-businesses.md) — ชุดธุรกิจ: แยกข้อมูลแต่ละธุรกิจ (โจทย์ ความรู้ งานประจำ ทริกเกอร์ ทีม) สลับจากหน้า /businesses เริ่มธุรกิจใหม่แบบว่าง (รีเซ็ต) หรือจากแม่แบบรูปแบบงาน
 - [docs/22-voice.md](docs/22-voice.md) — พูดสั่งงาน (🎤 แดชบอร์ด + voice note ใน Telegram, faster-whisper ในเครื่อง / Web Speech หลังยินยอม) และอ่านคำตอบออกเสียง (เสียงไทยในเครื่อง อ่านเองเฉพาะโจทย์ที่สั่งด้วยเสียง)

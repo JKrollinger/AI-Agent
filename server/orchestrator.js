@@ -1002,7 +1002,7 @@ export function rejectPatch(taskId, { reason = "" } = {}) {
 export function setMode(mode) {
   if (!["sim", "live"].includes(mode)) throw new HttpError(400, "mode ต้องเป็น sim หรือ live");
   if (mode === "live" && !liveAvailable()) {
-    throw new HttpError(409, "ยังไม่มี ANTHROPIC_API_KEY — ตั้งค่าในไฟล์ .env แล้วรันใหม่");
+    throw new HttpError(409, "ยังไม่มีสมองที่ใช้ได้ — ใส่ ANTHROPIC_API_KEY หรือตั้ง BRAIN=claude-cli,codex-cli (CLI ที่ล็อกอินแล้ว) ใน .env แล้วรันใหม่ (docs/25-brain.md)");
   }
   state.mode = mode;
   bus.publish("mode.updated", { mode });

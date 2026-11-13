@@ -14,12 +14,12 @@ export function recordUsage(agent, task, usage = {}, model = agent.model) {
   const inTok = (usage.input_tokens || 0) + cacheRead + (usage.cache_creation_input_tokens || 0);
   const outTok = usage.output_tokens || 0;
   const used = model || agent.model;
-  if (!priceFor(used) && !warnedModels.has(used)) { // โมเดลที่ API ตอบกลับไม่อยู่ในตารางราคา → คิดตามโมเดลที่ตั้งใจเรียก และเตือนครั้งเดียว
+  // ต้นทุนที่เครื่องมือรายงานมาเอง (เช่น total_cost_usd จาก Claude Code headless · 0 จากสมองแบบ CLI ที่ใช้โควตาแพ็กเกจ) ถือเป็นค่าจริง ไม่ต้องประมาณจากตารางราคา
+  const reported = usage.total_cost_usd === undefined || usage.total_cost_usd === null ? NaN : Number(usage.total_cost_usd);
+  if (!Number.isFinite(reported) && !priceFor(used) && !warnedModels.has(used)) { // โมเดลที่ API ตอบกลับไม่อยู่ในตารางราคา → คิดตามโมเดลที่ตั้งใจเรียก และเตือนครั้งเดียว
     warnedModels.add(used);
     console.warn(`[metrics] ไม่รู้ราคาของโมเดล "${used}" → คิดตามราคาของ "${agent.model}" (เพิ่มใน PRICING ของ server/agents.js)`);
   }
-  // ต้นทุนที่เครื่องมือรายงานมาเอง (เช่น total_cost_usd จาก Claude Code headless) ถือเป็นค่าจริง ไม่ต้องประมาณจากตารางราคา
-  const reported = Number(usage.total_cost_usd);
   const cost = Number.isFinite(reported) && reported >= 0 ? reported : estimateCost(used, usage, agent.model); // รวมค่า web search ต่อครั้งแล้ว (ถ้ามี usage.server_tool_use)
   agent.metrics.inputTokens += inTok;
   agent.metrics.outputTokens += outTok;

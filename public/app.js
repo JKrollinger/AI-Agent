@@ -331,6 +331,10 @@ function handle(ev) {
     case "interview.updated":
       void loadQuick();
       break;
+    case "brain.updated": // สมองพักโควตา/กลับมา/ล็อกอินหลุด → ป้าย LIVE บอกตัวที่ใช้อยู่
+      S.online = { ...S.online, brain: d.brain };
+      renderMode();
+      break;
     case "business.updated":
       S.online = { ...S.online, business: d.business };
       renderBusiness();
@@ -415,10 +419,20 @@ function renderBusiness() {
   if (name) { name.querySelector("span").textContent = b.name; name.title = `ธุรกิจที่เปิดอยู่: ${b.name} — แตะเพื่อสลับหรือเริ่มธุรกิจใหม่ (ข้อมูลแต่ละธุรกิจแยกกัน)`; }
   if (pill) { pill.title = `ธุรกิจที่เปิดอยู่: ${b.name}`; pill.setAttribute("aria-label", `ธุรกิจที่เปิดอยู่: ${b.name} — สลับหรือเริ่มธุรกิจใหม่`); }
 }
+/** สมองของโหมด LIVE (docs/25-brain.md): ตัวที่ใช้อยู่ + ตัวที่พักโควตา → ข้อความป้าย/คำอธิบาย */
+const BRAIN_SHORT = { api: "Claude", "claude-cli": "Claude แพ็กเกจ", "codex-cli": "Codex" };
+function brainInfo() {
+  const b = S.online?.brain;
+  if (!b) return { short: "Claude", cli: false, title: "" };
+  const lines = (b.providers || []).map((p) => `${p.label}: ${p.coolingUntil ? `พักโควตาถึง ${new Date(p.coolingUntil).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}` : p.available ? `พร้อม${p.detail ? ` (${p.detail})` : ""}` : `ใช้ไม่ได้ — ${p.reason}`}`);
+  return { short: b.active ? BRAIN_SHORT[b.active] || b.active : "ไม่มีสมองที่ใช้ได้", cli: Boolean(b.active && b.active !== "api"), title: [`สมอง (ลำดับ ${b.order.join(" → ")})`, ...lines].join("\n") };
+}
 function renderMode() {
   const b = $("#modeBadge");
-  b.innerHTML = S.mode === "live" ? `${icon("bolt", "sm")} LIVE · Claude` : `${icon("flask", "sm")} SIM · จำลอง`;
+  const bi = brainInfo();
+  b.innerHTML = S.mode === "live" ? `${icon("bolt", "sm")} LIVE · ${esc(bi.short)}` : `${icon("flask", "sm")} SIM · จำลอง`;
   b.className = `pill mode ${S.mode}`;
+  b.title = S.mode === "live" ? bi.title : "";
   $("#speedCtl").classList.toggle("hidden", S.mode === "live");
   const sr = $("#speedRange");
   const v = String(S.settings.speed);
@@ -1798,7 +1812,7 @@ function renderSettings() {
         <div class="mode-row">
           <div class="mode-opt${S.mode === "sim" ? " on" : ""}"><b>${icon("flask")} SIM · จำลอง</b><small>ทีมจำลองการทำงานเป็นเฟส ไม่เรียก API ไม่มีค่าใช้จ่าย ใช้ทดสอบ flow ได้ทันที</small></div>
           <button type="button" role="switch" id="modeSwitch" class="switch" aria-checked="${S.mode === "live" ? "true" : "false"}" aria-label="เปิดโหมด LIVE เรียก Claude จริง"></button>
-          <div class="mode-opt${S.mode === "live" ? " on" : ""}"><b>${icon("bolt")} LIVE · Claude</b><small>เรียก Anthropic API จริง มีค่าใช้จ่ายตามโทเคนและเครื่องมือ — ต้องมี ANTHROPIC_API_KEY ใน .env</small></div>
+          <div class="mode-opt${S.mode === "live" ? " on" : ""}"><b>${icon("bolt")} LIVE · ${esc(brainInfo().short)}</b><small>${brainInfo().cli ? "ใช้ CLI ที่ล็อกอินด้วยแพ็กเกจสมาชิก (โควตาแพ็กเกจ ไม่คิดเงินตามโทเคน) — สลับตัวถัดไปเองเมื่อโควตาหมด" : "เรียก Anthropic API จริง มีค่าใช้จ่ายตามโทเคนและเครื่องมือ — ต้องมี ANTHROPIC_API_KEY ใน .env หรือตั้ง BRAIN ให้ใช้ CLI"}</small></div>
         </div>
       </section>
       <section class="set-section" aria-labelledby="perTitle"><h3 id="perTitle">ตั้งค่าต่อคน</h3>
@@ -1860,7 +1874,17 @@ async function saveAllSettings() {
 /** สลับโหมด: → LIVE ต้องยืนยันพร้อมโมเดลที่ใช้และประมาณการค่าใช้จ่าย (ตัวเลขจาก docs/08 §5) · → SIM สลับทันที */
 async function requestMode(mode) {
   if (mode === S.mode) return;
-  if (mode === "live") {
+  if (mode === "live" && brainInfo().cli) { // สมองแบบ CLI: ไม่มีค่าใช้จ่ายตามโทเคน แต่ใช้โควตาแพ็กเกจร่วมกับงานอื่นของผู้ใช้
+    const r = await confirmDialog({
+      title: `เปิดโหมด LIVE — สมอง ${brainInfo().short}`,
+      body: `<p>ทุกโจทย์ใหม่จะให้ CLI ที่ล็อกอินด้วยแพ็กเกจสมาชิกคิดงานจริง (ไม่คิดเงินตามโทเคน)</p>
+        <ul><li>ลำดับสมอง: ${esc(S.online.brain.order.map((id) => BRAIN_SHORT[id] || id).join(" → "))} — โควตาตัวแรกหมดจะใช้ตัวถัดไปเอง</li>
+        <li>ใช้โควตาแพ็กเกจร่วมกับการใช้งานอื่นของคุณ (เช่น Claude Code) — ทีม 7 ตำแหน่งใช้โควตาเร็ว</li>
+        <li>สมองแบบ CLI ไม่มี code_execution · ไฟล์ PDF ใช้กับ Codex ไม่ได้</li></ul>`,
+      buttons: [{ id: "cancel", label: "ยังไม่เปิด", kind: "" }, { id: "ok", label: "เปิด LIVE", kind: "warn" }], focus: "cancel",
+    });
+    if (r !== "ok") { syncModeSwitch(); return; }
+  } else if (mode === "live") {
     const models = [...new Set(sortedAgents().map((a) => a.model))];
     const r = await confirmDialog({
       title: "เปิดโหมด LIVE — เรียก Claude จริง มีค่าใช้จ่าย",
@@ -1873,7 +1897,7 @@ async function requestMode(mode) {
     });
     if (r !== "ok") { syncModeSwitch(); return; }
   }
-  try { await api("/api/mode", { mode }); toast(mode === "live" ? "เปิดโหมด LIVE แล้ว — โจทย์ถัดไปจะเรียก Claude จริง" : "กลับมาโหมดจำลอง (SIM) แล้ว", mode === "live" ? "warn" : "ok"); }
+  try { await api("/api/mode", { mode }); toast(mode === "live" ? `เปิดโหมด LIVE แล้ว — โจทย์ถัดไปใช้สมอง ${brainInfo().short}` : "กลับมาโหมดจำลอง (SIM) แล้ว", mode === "live" ? "warn" : "ok"); }
   catch (e) { toast(e.message, "bad"); }
   syncModeSwitch();
 }

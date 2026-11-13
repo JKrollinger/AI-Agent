@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { findClaudeCli, spawnArgs } from "./clis.js"; // หา claude CLI (ใช้ร่วมกับสมองแบบ CLI — brain.js)
 import { ROLES } from "./agents.js";
 import { skillFor } from "./skills.js";
 import { PACK_DIR, resolveInRoot, isDeniedPath, redactSecrets, canWritePath, writeGrantFor, projectSkillFor, jobOutputDir, globToRegExp, WRITE_ALWAYS_DENY_DIRS } from "./projects.js";
@@ -29,7 +30,6 @@ const MAX_PATCH_BYTES = 4 * 1024 * 1024;
 const MAX_LCS_CELLS = 6_000_000; // ตาราง LCS ใหญ่กว่านี้ → แทนทั้งก้อน (ยังเป็น patch ที่ถูกต้อง แค่ไม่ละเอียด)
 const PREVIEW_CHARS = 6000;
 const OUTPUT_DIFF_CHARS = 12000;
-const CLI_CACHE_MS = 60_000;
 
 const pad2 = (n) => String(n ?? 0).padStart(2, "0");
 const slug = (s) => String(s || "").normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "task";
@@ -159,53 +159,9 @@ export function patchPaths(diff) {
 }
 
 // ===========================================================================
-// 2) หา Claude Code CLI
+// 2) หา Claude Code CLI — clis.js (CLAUDE_BIN → PATH → ตำแหน่งติดตั้งมาตรฐาน)
 // ===========================================================================
-let cliCache = null;
-function launcherFor(file) {
-  const lower = file.toLowerCase();
-  if (lower.endsWith(".cmd") || lower.endsWith(".bat")) {
-    // npm shim → เรียก claude.exe / cli.js ที่ shim ชี้ไปตรง ๆ (ไม่ผ่าน cmd.exe จะได้ไม่ต้อง quote อาร์กิวเมนต์)
-    const pkg = path.join(path.dirname(file), "node_modules", "@anthropic-ai", "claude-code");
-    for (const f of [path.join(pkg, "bin", "claude.exe"), path.join(pkg, "cli.js")]) if (fs.existsSync(f)) return launcherFor(f);
-    return { cmd: file, args: [], shell: true };
-  }
-  if (/\.(mjs|cjs|js)$/.test(lower)) return { cmd: process.execPath, args: [file], shell: false };
-  return { cmd: file, args: [], shell: false };
-}
-const quoteWin = (a) => (/[\s()&|<>^"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
-function spawnArgs(launch, args) {
-  return launch.shell ? [...launch.args, ...args].map(quoteWin) : [...launch.args, ...args];
-}
-
-/** หา claude CLI: CLAUDE_BIN → PATH → ตำแหน่งติดตั้งมาตรฐาน; ยืนยันด้วย --version (cache 60 วินาที) */
-export function findClaudeCli({ force = false } = {}) {
-  if (cliCache && !force && Date.now() - cliCache.checkedAt < CLI_CACHE_MS) return cliCache;
-  const names = process.platform === "win32" ? ["claude.exe", "claude.cmd", "claude"] : ["claude"];
-  const candidates = [];
-  if (process.env.CLAUDE_BIN) candidates.push(path.resolve(process.env.CLAUDE_BIN));
-  for (const dir of (process.env.PATH || "").split(path.delimiter).filter(Boolean)) for (const n of names) candidates.push(path.join(dir, n));
-  const home = process.env.USERPROFILE || process.env.HOME || "";
-  if (process.platform === "win32") {
-    if (process.env.APPDATA) candidates.push(path.join(process.env.APPDATA, "npm", "claude.cmd"));
-    if (home) candidates.push(path.join(home, ".local", "bin", "claude.exe"));
-  } else if (home) candidates.push(path.join(home, ".local", "bin", "claude"), "/usr/local/bin/claude", "/opt/homebrew/bin/claude");
-  const tried = [];
-  for (const c of [...new Set(candidates)]) {
-    if (!fs.existsSync(c)) continue;
-    tried.push(c);
-    const launch = launcherFor(c);
-    try {
-      const v = spawnSync(launch.cmd, spawnArgs(launch, ["--version"]), { encoding: "utf8", timeout: 20000, windowsHide: true, shell: launch.shell });
-      if (v.status === 0 && /\d+\.\d+/.test(v.stdout || "")) {
-        cliCache = { bin: c, launch, version: (v.stdout || "").trim().split("\n")[0], checkedAt: Date.now(), error: null };
-        return cliCache;
-      }
-    } catch {}
-  }
-  cliCache = { bin: null, launch: null, version: null, checkedAt: Date.now(), error: `ไม่พบ claude CLI (ติดตั้ง Claude Code หรือตั้ง CLAUDE_BIN ใน .env)${tried.length ? ` — ลองแล้ว: ${tried.join(", ")}` : ""}` };
-  return cliCache;
-}
+export { findClaudeCli };
 
 /** อาร์กิวเมนต์ของ `claude` ตามสิทธิ์ (pure — มี unit test) */
 export function claudeArgs({ grant, agent = {} }) {
