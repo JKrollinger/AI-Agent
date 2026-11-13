@@ -1114,6 +1114,9 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
 .mem-agents { position: sticky; top: calc(var(--top-h) + 16px); }
 .mem-body { display: grid; gap: 8px; min-width: 0; }
 .mem-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; border: 1px solid var(--line); border-radius: var(--radius); }
+.mem-form.scoped { grid-template-columns: minmax(0, 1fr) minmax(140px, 200px) auto; }
+.mem-form select, .mem-edit select { min-height: 36px; padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--card); color: var(--text); font: inherit; max-width: 200px; }
+.chip.scope { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .mem-form input { width: 100%; min-height: 36px; padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--card); color: var(--text); font: inherit; }
 .mem-list { padding: 0; }
 .mem-item { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -1125,7 +1128,9 @@ body.routines .f input[type="time"], body.routines .f input[type="number"] {
   .mem-layout { grid-template-columns: 1fr; }
   .mem-agents { position: static; display: flex; overflow-x: auto; gap: 4px; }
   .mem-agents .proj-btn { width: auto; flex: none; min-height: 44px; }
-  .mem-form { grid-template-columns: 1fr; }
+  .mem-form, .mem-form.scoped { grid-template-columns: 1fr; }
+  .mem-form select { max-width: none; min-height: 44px; }
+  .mem-edit { flex-wrap: wrap; }
 }
 
 /* ---------- ไฟล์แนบตอนสั่งงาน (docs/18) ---------- */

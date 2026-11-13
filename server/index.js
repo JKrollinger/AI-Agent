@@ -562,12 +562,14 @@ async function handleKnowledge(req, res, url, auth, seg) {
   if (m === "GET" && !agentId) {
     const mem = kb.allMemory();
     const agents = [...state.agents.values()].map((a) => ({ id: a.id, name: a.name, nick: a.nick, emoji: a.emoji, role: a.role, roleLabel: a.roleLabel, ...(mem[a.id] || { rev: 0, items: [] }) }));
-    return sendJson(res, 200, { agents, enabled: kb.MEMORY_ENABLED, maxItems: kb.MEMORY_MAX_ITEMS, itemMax: kb.MEMORY_ITEM_MAX });
+    return sendJson(res, 200, { agents, enabled: kb.MEMORY_ENABLED, maxItems: kb.MEMORY_MAX_ITEMS, itemMax: kb.MEMORY_ITEM_MAX, projects: listProjects().map((p) => ({ id: p.id, name: p.name })) });
   }
   if (!state.agents.has(agentId)) throw new orch.HttpError(404, `ไม่พบพนักงาน "${agentId}"`);
   const itemId = seg[3] ? decodeURIComponent(seg[3]) : "";
-  if (m === "POST" && !itemId) { const body = await readBody(req); return sendJson(res, 201, rethrowStatus(() => kb.addMemory(agentId, body.text, { source: { by: "user" }, rev: body.rev }))); }
-  if (m === "PUT" && itemId) { const body = await readBody(req); return sendJson(res, 200, rethrowStatus(() => kb.updateMemory(agentId, itemId, body))); }
+  // projectId = ความจำใช้เฉพาะงานของโปรเจกต์นั้น (ต้องเป็นโปรเจกต์ที่ลงทะเบียนไว้) · ว่าง = ทุกงาน
+  const scopeOk = (pid) => { if (pid && !listProjects().some((p) => p.id === pid)) throw new orch.HttpError(400, `ไม่พบโปรเจกต์ "${String(pid).slice(0, 40)}"`); };
+  if (m === "POST" && !itemId) { const body = await readBody(req); scopeOk(body.projectId); return sendJson(res, 201, rethrowStatus(() => kb.addMemory(agentId, body.text, { source: { by: "user" }, rev: body.rev, projectId: body.projectId }))); }
+  if (m === "PUT" && itemId) { const body = await readBody(req); scopeOk(body.projectId); return sendJson(res, 200, rethrowStatus(() => kb.updateMemory(agentId, itemId, body))); }
   if (m === "DELETE" && itemId) return sendJson(res, 200, rethrowStatus(() => kb.forgetMemory(agentId, itemId, { rev: url.searchParams.get("rev") ?? undefined })));
   return sendJson(res, 404, { error: "ไม่พบ endpoint" });
 }

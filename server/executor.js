@@ -810,7 +810,7 @@ export function buildSystem(agent, task, context = {}, { mcpHint = "" } = {}) { 
   const ps = project ? projectSkillFor(project.pack, role) : null;
   if (ps) skill = ps.replace || agent.skillMode === "replace" ? ps.text : `${skill}\n\n[ทักษะเพิ่มเฉพาะโปรเจกต์]\n${ps.text}`;
   const skillBlock = skill ? `\n\n[คู่มือทักษะประจำตำแหน่ง]\n${skill}` : "";
-  const memory = memoryBlock(agent.id); // ความจำรายตัวที่คนนี้/ผู้ใช้จดไว้ (knowledge.js)
+  const memory = memoryBlock(agent.id, { projectId: project?.pack?.id || null }); // ความจำรายตัวที่คนนี้/ผู้ใช้จดไว้ — เฉพาะที่ใช้ทุกงาน + ของโปรเจกต์นี้ (knowledge.js)
   const base = `${roleDef.system}${dutyLine}${skillBlock}${toolHint ? `\n\n${toolHint}` : ""}${imageHint ? `\n\n${imageHint}` : ""}${mcpHint ? `\n\n${mcpHint}` : ""}${agentInstructionsBlock(agent, project, role)}${memory ? `\n\n${memory}` : ""}`;
   const parts = projectSystemParts(project, base);
   return { blocks: llm.systemBlocks(parts, { ttl: cacheTtl(project) }), tools, imageTool, chars: parts.reduce((n, p) => n + (typeof p === "string" ? p.length : p.text.length), 0) };

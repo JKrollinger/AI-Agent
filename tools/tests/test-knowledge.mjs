@@ -100,6 +100,36 @@ try {
   sys = buildSystem(agent, { role: "researcher" }, {});
   assert.doesNotMatch(sysText(sys.blocks), /แหล่งข้อมูลยอดขาย/);
   console.log("✅ system prompt: ความรู้บริษัทเป็นบล็อกแรก (cache) ทุกคน, ความจำเฉพาะคนนั้น, ลืมแล้วหายจาก prompt");
+
+  // ---------- ความจำแยกตามโปรเจกต์ (งานหลายโปรเจกต์ไม่ปนกัน) ----------
+  const g = K.addMemory("fin-1", "รายงานใช้หน่วยบาทเสมอ");
+  assert.equal(g.item.projectId, null, "ไม่ระบุ = ใช้ทุกงาน");
+  const pa = K.addMemory("fin-1", "ลูกค้าโปรเจกต์ A ชอบโทนทางการ", { projectId: "proj-a" });
+  assert.equal(pa.item.projectId, "proj-a");
+  K.addMemory("fin-1", "ลูกค้าโปรเจกต์ B ชอบโทนเป็นกันเอง", { projectId: "proj-b" });
+  assert.equal(K.addMemory("fin-1", "รายงานใช้หน่วยบาทเสมอ", { projectId: "proj-a" }).duplicate, true, "ซ้ำกับรายการที่ใช้ทุกงาน = ไม่เพิ่ม");
+  assert.equal(K.addMemory("fin-1", "ลูกค้าโปรเจกต์ A ชอบโทนทางการ", { projectId: "proj-b" }).duplicate, false, "ข้อความเดียวกันคนละโปรเจกต์ = แยกกัน");
+  assert.throws(() => K.addMemory("fin-1", "x", { projectId: "../bad" }), /projectId/);
+  let blk = K.memoryBlock("fin-1", { projectId: "proj-a" });
+  assert.match(blk, /หน่วยบาท/); assert.match(blk, /\(เฉพาะโปรเจกต์นี้\) ลูกค้าโปรเจกต์ A/); assert.doesNotMatch(blk, /เป็นกันเอง/);
+  blk = K.memoryBlock("fin-1");
+  assert.match(blk, /หน่วยบาท/); assert.doesNotMatch(blk, /ลูกค้าโปรเจกต์/, "งานทั่วไปไม่เห็นความจำของโปรเจกต์ใด");
+  const moved = K.updateMemory("fin-1", pa.item.id, { projectId: null });
+  assert.equal(moved.item.projectId, null); assert.equal(moved.item.text, "ลูกค้าโปรเจกต์ A ชอบโทนทางการ", "ไม่ส่ง text = คงข้อความเดิม");
+  assert.match(K.memoryBlock("fin-1", { projectId: "proj-b" }), /โปรเจกต์ A ชอบโทนทางการ/, "ย้ายเป็นทุกงานแล้วโปรเจกต์อื่นเห็น");
+  K._resetForTests();
+  assert.equal(K.memoryOf("fin-1").items.find((x) => x.text.includes("เป็นกันเอง")).projectId, "proj-b", "อ่านจากไฟล์แล้วขอบเขตยังอยู่");
+  const pt = K.createRememberTool({ agent: { id: "eng-1", name: "วิศวกร" }, task: { id: "t1", jobId: "j1" }, job: { project: "proj-a" } });
+  assert.ok(pt.input_schema.properties.scope); assert.match(pt.description, /โปรเจกต์ "proj-a"/);
+  out = await pt.run({ text: "API ของโปรเจกต์ A ใช้ token แบบ bearer" });
+  assert.match(out.content, /เฉพาะโปรเจกต์ proj-a/);
+  await pt.run({ text: "เจ้าของบริษัทชอบสรุปเป็นข้อ ๆ", scope: "all" });
+  const eng = K.memoryOf("eng-1").items;
+  assert.equal(eng[0].projectId, "proj-a"); assert.equal(eng[1].projectId, null, "scope all = ใช้ทุกงาน");
+  assert.equal(K.createRememberTool({ agent: { id: "eng-1" }, job: { project: null } }).input_schema.properties.scope, undefined, "งานทั่วไปไม่มีตัวเลือก scope");
+  sys = buildSystem(state.agents.get("eng-1"), { role: "engineer" }, {});
+  assert.match(sysText(sys.blocks), /สรุปเป็นข้อ ๆ/); assert.doesNotMatch(sysText(sys.blocks), /bearer/, "งานนอกโปรเจกต์ไม่เห็นความจำของโปรเจกต์ A");
+  console.log("✅ ความจำแยกตามโปรเจกต์: ผูกโปรเจกต์/ทุกงาน · prompt เห็นเฉพาะทุกงาน + โปรเจกต์ที่ทำ · ย้ายขอบเขตได้ · remember ในโจทย์ของโปรเจกต์ผูกอัตโนมัติ (scope all ได้)");
 } finally {
   fs.rmSync(TMP, { recursive: true, force: true });
 }

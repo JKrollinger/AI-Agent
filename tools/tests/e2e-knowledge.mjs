@@ -82,6 +82,9 @@ try {
   r = await send("POST", "/api/memory/res-1", { text: "ใช้หน่วยบาทเสมอ" });
   assert.equal(r.status, 201); assert.equal(r.body.item.source.by, "user");
   assert.equal((await send("POST", "/api/memory/nobody", { text: "x" })).status, 404);
+  r = await send("POST", "/api/memory/res-1", { text: "เฉพาะโปรเจกต์ที่ไม่มี", projectId: "no-such-project" });
+  assert.equal(r.status, 400); assert.match(r.body.error, /ไม่พบโปรเจกต์/);
+  assert.ok(Array.isArray((await json("/api/memory")).body.projects), "GET /api/memory บอกรายชื่อโปรเจกต์ให้เลือกขอบเขต");
   console.log("✅ งานถัดไปเห็นความจำ (เฉพาะคนนั้น), ลืม (rev ผิด 409) → งานถัดไปไม่เห็น, ผู้ใช้เพิ่มความจำเองได้");
 
   // ---------- 4) กฎ remember = ask → ปฏิเสธ = ไม่จด ----------

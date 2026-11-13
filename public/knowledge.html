@@ -95,6 +95,11 @@
               <label for="memText">เพิ่มสิ่งที่ <span id="memWho">พนักงาน</span> ควรจำ</label>
               <input id="memText" type="text" maxlength="400" placeholder="เช่น ลูกค้าหลักของเราคือร้านกาแฟในกรุงเทพฯ ชอบโพสต์สั้น ๆ มีอีโมจิ" />
             </div>
+            <!-- ขอบเขต: ทุกงาน หรือเฉพาะโปรเจกต์เดียว (ซ่อนเมื่อยังไม่มีโปรเจกต์) — งานของโปรเจกต์อื่นไม่เห็น -->
+            <div class="f hidden" id="memScopeWrap">
+              <label for="memScope">ใช้กับ</label>
+              <select id="memScope"></select>
+            </div>
             <button type="submit" class="btn primary" id="memAddBtn"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>เพิ่ม</span></button>
           </form>
           <ul class="rt-list mem-list" id="memList"><li class="empty">กำลังโหลด…</li></ul>

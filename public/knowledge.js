@@ -106,7 +106,15 @@ async function loadMem() {
     renderMem();
   } catch (e) { $("#memList").innerHTML = `<li class="empty">${icon("circle-x")}<span>${esc(e.message)}</span></li>`; }
 }
+/** ขอบเขตความจำ: ทุกงาน หรือเฉพาะโปรเจกต์เดียว (งานของโปรเจกต์อื่นไม่เห็น) */
+const projName = (id) => S.mem.projects?.find((p) => p.id === id)?.name || id;
+const scopeOptions = (sel = "") => `<option value="">ทุกงาน</option>${(S.mem.projects || []).map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>เฉพาะ ${esc(p.name)}</option>`).join("")}${sel && !(S.mem.projects || []).some((p) => p.id === sel) ? `<option value="${esc(sel)}" selected>เฉพาะ ${esc(sel)} (ไม่พบโปรเจกต์)</option>` : ""}`;
 function renderMem() {
+  const scoped = Boolean(S.mem.projects?.length);
+  $("#memScopeWrap").classList.toggle("hidden", !scoped);
+  $("#memForm").classList.toggle("scoped", scoped);
+  const cur = $("#memScope").value;
+  if (scoped) $("#memScope").innerHTML = scopeOptions(cur);
   $("#memNote").textContent = S.mem.enabled
     ? `สิ่งที่พนักงานแต่ละคนจดไว้ใช้ในงานถัดไป (คนละไม่เกิน ${S.mem.maxItems} รายการ — เต็มแล้วลบรายการเก่าสุด) · ดู แก้ หรือสั่งให้ลืมได้ทุกเมื่อ`
     : "ความจำรายตัวปิดอยู่ (MEMORY=0) — ยังดู/แก้ได้ แต่ทีมจะไม่เห็นและจดเพิ่มไม่ได้";
@@ -117,10 +125,10 @@ function renderMem() {
   if (!a) { box.innerHTML = `<li class="empty">ไม่มีพนักงาน</li>`; return; }
   if (!a.items.length) { box.innerHTML = `<li class="empty">${icon("brain")}<span>${esc(a.name)} ยังไม่ได้จดอะไร — ระหว่างทำงาน (LIVE) ใช้เครื่องมือ “จดความจำ” เองได้ หรือเพิ่มด้านบน</span></li>`; return; }
   box.innerHTML = [...a.items].reverse().map((x) => S.editing === x.id
-    ? `<li class="rt-item editing mem-item" data-mem-item="${esc(x.id)}"><form class="mem-edit" data-mem-edit="${esc(x.id)}"><label class="sr-only" for="me-${esc(x.id)}">แก้ความจำ</label><input id="me-${esc(x.id)}" type="text" maxlength="${S.mem.itemMax}" value="${esc(x.text)}" /><button type="submit" class="btn small primary">บันทึก</button><button type="button" class="btn small ghost" data-mem-cancel>ยกเลิก</button></form></li>`
+    ? `<li class="rt-item editing mem-item" data-mem-item="${esc(x.id)}"><form class="mem-edit" data-mem-edit="${esc(x.id)}"><label class="sr-only" for="me-${esc(x.id)}">แก้ความจำ</label><input id="me-${esc(x.id)}" type="text" maxlength="${S.mem.itemMax}" value="${esc(x.text)}" />${scoped || x.projectId ? `<label class="sr-only" for="ms-${esc(x.id)}">ใช้กับ</label><select id="ms-${esc(x.id)}" data-mem-scope>${scopeOptions(x.projectId || "")}</select>` : ""}<button type="submit" class="btn small primary">บันทึก</button><button type="button" class="btn small ghost" data-mem-cancel>ยกเลิก</button></form></li>`
     : `<li class="rt-item mem-item" data-mem-item="${esc(x.id)}">
       <span class="mem-dot" aria-hidden="true">${icon(x.source?.by === "agent" ? "brain" : "user", "sm")}</span>
-      <div class="rt-main"><div class="mem-text">${esc(x.text)}</div>
+      <div class="rt-main"><div class="mem-text">${esc(x.text)}${x.projectId ? ` <span class="chip scope" title="ใช้เฉพาะงานของโปรเจกต์นี้ — งานโปรเจกต์อื่นไม่เห็น">เฉพาะ ${esc(projName(x.projectId))}</span>` : ""}</div>
         <div class="rt-meta">${x.source?.by === "agent" ? `${esc(a.name)} จดเอง${x.source.jobId ? ` · <a class="rt-link" href="/#job=${encodeURIComponent(x.source.jobId)}">${icon("external", "sm")} จากโจทย์</a>` : ""}` : "คุณเพิ่ม"} · ${esc(fmtDT(x.createdAt))}${x.updatedAt ? ` · แก้ ${esc(fmtDT(x.updatedAt))}` : ""}</div></div>
       <div class="rt-actions"><button type="button" class="btn small ghost icon-only" data-mem-edit-btn="${esc(x.id)}" aria-label="แก้" title="แก้">${icon("pencil", "sm")}</button><button type="button" class="btn small ghost icon-only danger" data-mem-forget="${esc(x.id)}" aria-label="ลืม" title="ลืม (ลบถาวร)">${icon("trash", "sm")}</button></div>
     </li>`).join("");
@@ -129,15 +137,16 @@ async function memAdd() {
   const a = agentOf(S.sel); const input = $("#memText"); const text = input.value.trim();
   if (!a || !text) return;
   try {
-    const d = await api(`/api/memory/${encodeURIComponent(a.id)}`, { method: "POST", body: { text, rev: a.rev } });
+    const projectId = $("#memScope").value || null;
+    const d = await api(`/api/memory/${encodeURIComponent(a.id)}`, { method: "POST", body: { text, rev: a.rev, projectId } });
     input.value = "";
-    toast(d.duplicate ? `${a.name} จำเรื่องนี้อยู่แล้ว` : `เพิ่มความจำให้ ${a.name} แล้ว${d.dropped ? " (ลบรายการเก่าสุดเพราะเต็ม)" : ""}`, d.duplicate ? "" : "ok", 3500);
+    toast(d.duplicate ? `${a.name} จำเรื่องนี้อยู่แล้ว` : `เพิ่มความจำให้ ${a.name} แล้ว${projectId ? ` (เฉพาะ ${projName(projectId)})` : ""}${d.dropped ? " (ลบรายการเก่าสุดเพราะเต็ม)" : ""}`, d.duplicate ? "" : "ok", 3500);
   } catch (e) { toast(e.message, "bad"); }
   await loadMem();
 }
-async function memSave(id, text) {
+async function memSave(id, text, projectId) {
   const a = agentOf(S.sel); if (!a) return;
-  try { await api(`/api/memory/${encodeURIComponent(a.id)}/${encodeURIComponent(id)}`, { method: "PUT", body: { text, rev: a.rev } }); S.editing = null; toast("แก้แล้ว", "ok", 2500); }
+  try { await api(`/api/memory/${encodeURIComponent(a.id)}/${encodeURIComponent(id)}`, { method: "PUT", body: { text, rev: a.rev, ...(projectId !== undefined ? { projectId: projectId || null } : {}) } }); S.editing = null; toast("แก้แล้ว", "ok", 2500); }
   catch (e) { toast(e.message, "bad"); }
   await loadMem();
 }
@@ -245,7 +254,7 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("submit", (e) => {
   const f = e.target;
   if (f.id === "memForm") { e.preventDefault(); memAdd(); }
-  else if (f.matches?.("[data-mem-edit]")) { e.preventDefault(); memSave(f.dataset.memEdit, f.querySelector("input").value); }
+  else if (f.matches?.("[data-mem-edit]")) { e.preventDefault(); memSave(f.dataset.memEdit, f.querySelector("input").value, f.querySelector("[data-mem-scope]")?.value); }
 });
 $("#kbFile").addEventListener("change", (e) => { const files = [...e.target.files]; e.target.value = ""; importFiles(files); });
 document.addEventListener("keydown", (e) => {
