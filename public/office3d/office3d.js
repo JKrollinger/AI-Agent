@@ -403,6 +403,12 @@ add(B(0.6,0.03,0.4),M.black,0,0.015,0,tvGroup); add(B(0.08,1.3,0.06),M.alu,0,0.6
 add(B(1.9,1.1,0.05),M.black,0,1.55,0,tvGroup);
 const tvScreen=add(new THREE.PlaneGeometry(1.84,1.04),M.screenOff,0,1.55,0.026,tvGroup,{cast:false});
 const tvOn=new THREE.MeshBasicMaterial({map:slideTex});
+// live board: bridge.js draws the real job / meeting on this canvas (Office3D.tvCanvas + tvDirty) — demo mode keeps the static slide above
+const tvCanvasEl=document.createElement('canvas'); tvCanvasEl.width=1280; tvCanvasEl.height=720;
+const tvLiveTex=new THREE.CanvasTexture(tvCanvasEl); tvLiveTex.encoding=THREE.sRGBEncoding; tvLiveTex.anisotropy=maxAniso; tvLiveTex.minFilter=THREE.LinearMipmapLinearFilter; tvLiveTex.generateMipmaps=true;
+const tvLive=new THREE.MeshBasicMaterial({map:tvLiveTex}); let tvLiveOn=false;
+// where the captain stands to present (beside the display, facing the table) — place 'present'
+const presentSpot={x:9.9, z:-3.6, h:Math.atan2(7-9.9, -5.1+3.6)};
 const meetLight=new THREE.PointLight(lin(0xffd9a8),0.6,7,2); meetLight.position.set(7,2.6,-5.1); scene.add(meetLight);
 // flipchart easel in the corner with a sketched chart, water jug + glasses on the table
 { const fc=new THREE.Group(); fc.position.set(3.9,0,-8.2); fc.rotation.y=Math.PI/4; scene.add(fc);
@@ -672,7 +678,10 @@ function updateDetails(dt,t,hour,printing){
 }
 
 // ---------- Reception & elevator lobby ----------
-const elevator={open:0,target:0};
+const elevator={open:0,target:0,users:new Set()};
+function liftHold(key,on){ if(on) elevator.users.add(key); else elevator.users.delete(key); elevator.target=elevator.users.size?1:0; } // the doors stay open while anybody (visitor or staff) is using them
+// parcel on the reception counter: appears when a courier is on the way, leaves in the courier's hands
+const parcel=add(B(0.3,0.2,0.22),mat(0xc9a36b,{roughness:0.9}),11.5,1.2,-0.5,scene); parcel.visible=false;
 { // elevator wall on the east edge
   add(B(0.22,3.1,3.6),mat(0xe4e0d8,{roughness:0.8}),13.08,1.55,0.2);
   add(B(0.24,0.12,3.6),M.frame,13.08,3.1,0.2);
@@ -807,7 +816,7 @@ function ambientAt(h){ h=((h%24)+24)%24; let i=0; while(i<DAY.length-2 && DAY[i+
   const N=k=>a[k]+(b[k]-a[k])*t, C=(k,out)=>out.setHex(a[k]).lerp(cB.setHex(b[k]),t);
   AMB.night=N(1); AMB.tintK=N(2); C(3,AMB.tint); C(4,AMB.key); AMB.keyInt=N(5); AMB.over=N(6); C(7,AMB.hemiSky); C(8,AMB.hemiGnd); AMB.hemiInt=N(9); AMB.lamps=N(10); AMB.city=N(11); AMB.expo=N(12);
   return AMB; }
-let lastAmbHour=-1;
+let lastAmbHour=-1, occ=1; // occ: 1 = somebody is in the office · 0 = the whole team went home by the lift (eased in drawFrame)
 function updateAmbient(hour){
   if(!ambientDirty && Math.abs(hour-lastAmbHour)<1/720) return; // every ~5 s of real time: the change per step is invisible, and the light/material uniforms are not rewritten every frame
   ambientDirty=false; lastAmbHour=hour;
@@ -815,15 +824,18 @@ function updateAmbient(hour){
   // key light: the sun's path (east → west, 06:00–18:00, never below the horizon) blended toward overhead at night
   const k=(hour-9)/9, el=Math.max(0.12, Math.sin(Math.PI*(hour-6)/12)*1.05), az=0.35+k*1.75;
   sunPos.set(-Math.cos(az)*Math.cos(el), Math.sin(el), -Math.sin(az)*Math.cos(el)).lerp(overPos,A.over).normalize().multiplyScalar(40);
-  sun.position.copy(sunPos); sun.color.copy(A.key); sun.intensity=A.keyInt;
-  hemi.color.copy(A.hemiSky).convertSRGBToLinear(); hemi.groundColor.copy(A.hemiGnd).convertSRGBToLinear(); hemi.intensity=A.hemiInt;
+  // night and nobody left in the office: the ceiling lights are off — a dim blue night light, the screens and the city glow remain
+  const dark=A.over*(1-occ);
+  sun.position.copy(sunPos); sun.color.copy(A.key).lerp(cB.setHex(0x8fa6d8),dark*0.85); sun.intensity=A.keyInt*(1-0.72*dark);
+  hemi.color.copy(A.hemiSky).lerp(cB.setHex(0x6f84b0),dark*0.8).convertSRGBToLinear(); hemi.groundColor.copy(A.hemiGnd).convertSRGBToLinear(); hemi.intensity=A.hemiInt*(1-0.5*dark);
   // sky + fog: the theme's background by day → warm horizon at dawn/dusk → night blue (lighter in the light theme so the dashboard's card never goes black)
   nightSky.setHex(THEME.dark?0x0d1220:0x334160);
   skyC.copy(THEME.day).lerp(nightSky,A.night).lerp(A.tint,A.tintK*(THEME.dark?0.5:1));
   scene.background.copy(skyC); scene.fog.color.copy(skyC);
   // indoor lights come on toward the evening and stay on all night; the city lights up outside
-  M.lampGlow.emissiveIntensity=0.3+A.lamps*2.2;
-  meetLight.intensity=0.5+A.lamps*0.9; pantryLight.intensity=0.4+A.lamps*0.8; loungeLight.intensity=0.2+A.lamps*0.8; if(mgrLight) mgrLight.intensity=0.5+A.lamps*0.6;
+  const lit=1-0.9*dark;
+  M.lampGlow.emissiveIntensity=0.3+A.lamps*2.2*(1-dark);
+  meetLight.intensity=(0.5+A.lamps*0.9)*lit; pantryLight.intensity=(0.4+A.lamps*0.8)*lit; loungeLight.intensity=(0.2+A.lamps*0.8)*lit; if(mgrLight) mgrLight.intensity=(0.5+A.lamps*0.6)*lit;
   cityMats.forEach(m=>m.emissiveIntensity=0.08+A.city*1.1);
   renderer.toneMappingExposure=A.expo;
 }
@@ -834,6 +846,7 @@ const pantsCols=[0x2d3340,0x4a4d52,0xb9a98d,0x1f2228,0x3c4a5e];
 const skins=[0xf1c9a5,0xd9a47c,0xb5835a,0x8d5b3c,0xe8b896];
 const hairCols=[0x1e1712,0x3b2a1e,0x5b3d26,0x111111,0x6b4a2f];
 const STATE_COL={rest:css('--rest'),visit:css('--visit'),work:css('--work'),meet:css('--meet'),coffee:css('--coffee'),print:css('--print'),walk:css('--walk'),lounge:css('--lounge'),phone:css('--phone')};
+STATE_COL.present=STATE_COL.meet; STATE_COL.leave=STATE_COL.walk; // presenting at the meeting-room TV · waiting for the lift
 // ---------- Human model builders ----------
 const V2=(x,y)=>new THREE.Vector2(x,y);
 const lathe=(pts,seg=22,ps=0,pl=Math.PI*2)=>new THREE.LatheGeometry(pts.map(([r,y])=>V2(r,y)),seg,ps,pl);
@@ -986,6 +999,14 @@ function makeWorker(i,seat){
 seats.slice(0,TEAM.length-1).forEach((s,i)=>makeWorker(i,s));
 makeWorker(TEAM.length-1,{x:13.4,z:1.35,h:-Math.PI/2});
 const visitor=workers.pop(); visitor.npc=true; visitor.ring.visible=false; visitor.g.visible=false;
+// what the visitor can carry / wear, switched per errand (updateVisitor): a parcel (courier, or a guest leaving with the result) and a courier's cap
+const NPC_NAME=visitor.name, NPC_ROLE=visitor.role;
+{ visitor.box=new THREE.Mesh(B(0.3,0.2,0.22),mat(0xc9a36b,{roughness:0.9})); visitor.box.position.set(0,1.06,0.27); visitor.box.castShadow=true; visitor.box.visible=false; visitor.g.add(visitor.box);
+  visitor.box.add(new THREE.Mesh(B(0.305,0.205,0.045),mat(0x8a6a3c,{roughness:0.8})));
+  const capM=mat(0xe07a1f,{roughness:0.7}), cap=new THREE.Group();
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(0.108,18,10,0,Math.PI*2,0,Math.PI/2),capM); dome.position.set(0,0.165,-0.005); dome.scale.set(1.02,0.85,1.1);
+  const brim=new THREE.Mesh(B(0.16,0.012,0.09),capM); brim.position.set(0,0.172,0.125); brim.rotation.x=0.1;
+  cap.add(dome,brim); cap.visible=false; visitor.head.add(cap); visitor.cap=cap; }
 const pickables=[];
 [...workers,visitor].forEach(w=>w.g.traverse(o=>{ if(o.isMesh && o.geometry!==PG.ring){ o.userData.w=w; pickables.push(o); } }));
 workers.forEach(w=>{ const m=w.seat&&w.seat.monitor; if(m){ m.userData.w=w; m.userData.screen=true; pickables.push(m); } }); // tap a desk monitor → 'screen' event
@@ -999,7 +1020,7 @@ renderer.domElement.addEventListener('pointerup',e=>{
   const r=renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1);
   ray.setFromCamera(ndc,camera);
-  const hit=ray.intersectObjects(pickables,false)[0];
+  const hit=ray.intersectObjects(pickables,false).find(h=>h.object.userData.screen || !h.object.userData.w || h.object.userData.w.g.visible); // people who left by the lift are hidden, not removed (their monitor still opens the work screen)
   if(hit && hit.object.userData.screen){ const w=hit.object.userData.w; focusOn(w); emit('screen',{agentId:w.agentId,name:w.name}); return; } // monitor → zoom in + work-screen popup
   const w=hit? hit.object.userData.w : null; if(w) focusOn(w);
   select(w);
@@ -1012,7 +1033,7 @@ renderer.domElement.addEventListener('dblclick',e=>{ // double-tap on empty floo
 addEventListener('keydown',e=>{ if(e.key==='Home') resetView(); });
 const infoEl=document.getElementById('info');
 const tagsEl=document.getElementById('tags'); let tagsOn=true;
-const TAG_ST={rest:'ว่าง',visit:'คุยงาน',work:'กำลังทำงาน',meet:'ประชุม',coffee:'พักกาแฟ',print:'พิมพ์เอกสาร',lounge:'พักผ่อน',phone:'คุยโทรศัพท์',walk:'กำลังเดิน',guest:'ติดต่องาน'};
+const TAG_ST={rest:'ว่าง',visit:'คุยงาน',work:'กำลังทำงาน',meet:'ประชุม',coffee:'พักกาแฟ',print:'พิมพ์เอกสาร',lounge:'พักผ่อน',phone:'คุยโทรศัพท์',walk:'กำลังเดิน',guest:'ติดต่องาน',present:'นำเสนอ',leave:'รอลิฟต์'};
 const tagList=[...workers,visitor].map(w=>{
   const el=document.createElement('div'); el.className='tag';
   el.innerHTML=`<span class="bubble" hidden></span><b></b><span class="role"></span><span class="task" hidden></span><div class="barrow"><div class="bar"><i></i></div><span class="st"></span></div>`;
@@ -1031,7 +1052,7 @@ function updateTags(t){
   tagList.forEach(o=>{
     const w=o.w, show=tagsOn && w.g.visible;
     if(!show){ o.el.style.display='none'; return; }
-    tagV.set(w.pos.x, w.state==='walk'||w.state==='guest'||w.state==='coffee'||w.state==='print'||w.state==='phone'?1.95:1.55, w.pos.z).project(camera);
+    tagV.set(w.pos.x, w.state==='walk'||w.state==='guest'||w.state==='coffee'||w.state==='print'||w.state==='phone'||w.state==='present'||w.state==='leave'?1.95:1.55, w.pos.z).project(camera);
     if(tagV.z>1){ o.el.style.display='none'; return; }
     o.el.style.display='';
     const x=(tagV.x*0.5+0.5)*r.width, y=(-tagV.y*0.5+0.5)*r.height;
@@ -1048,14 +1069,14 @@ function updateTags(t){
       let st, p, col;
       if(working){ const tool=L.tool&&TOOL_TH[L.tool]; st=(tool||L.phase||'กำลังทำงาน')+' '+Math.round((L.progress||0)*100)+'%'+(L.attempts>1?` · รอบ ${L.attempts}`:''); p=L.progress||0; col='#3fd1a8'; }
       else if(L.status==='paused'){ st='หยุดพัก'; p=1; col='#8b94a3'; }
-      else { st= w.state==='walk' ? (DEST_TH[w.after&&w.after.state]||'กำลังเดิน') : (w.state==='visit'?'คุยงาน':'ว่าง'); p=1; col='#3fd1a8'; }
+      else { st= w.state==='walk' ? (DEST_TH[w.after&&w.after.state]||'กำลังเดิน') : ({visit:'คุยงาน',present:'นำเสนอ',meet:'ประชุม',leave:'รอลิฟต์'}[w.state]||'ว่าง'); p=1; col='#3fd1a8'; }
       o.fill.style.width=(p*100).toFixed(0)+'%'; o.fill.style.background=col;
       if(st!==o.last){ o.st.textContent=st; o.last=st; }
       return;
     }
     if(o.lastTask){ o.task.hidden=true; o.lastTask=''; }
     let p;
-    if(w.state==='walk') p=1;
+    if(w.state==='walk'||w.npc) p=1;
     else if(w.state==='meet') p=meeting.t0?Math.min(1,1-meeting.t/meeting.t0):0;
     else if(w.npc) p=1;
     else p=Math.min(1,Math.max(0,1-w.timer/(w.timerTotal||1)));
@@ -1080,6 +1101,7 @@ const CLIP_FOR={
   lounge:['lounge','sitdrink','meet2','sit','meet','work'],
   coffee:['coffee','idle','talk'], phone:['phone','talk','idle'],
   print:['idle','coffee','talk'], guest:['idle','coffee','talk'], visit:['talk','idle','phone','coffee'],
+  present:['idle','talk','coffee','phone'], leave:['idle','coffee','phone'],   // standing at the meeting-room TV · waiting for the lift
 };
 // clips that sit down once and then hold the final pose
 const ONCE=new Set(['sit','sitdrink']);
@@ -1152,7 +1174,7 @@ function poseModel(w,t,dt,sdt){
       next.play(); if(w.clip&&w.actions[w.clip]) w.actions[w.clip].crossFadeTo(next,0.45,false); w.clip=pick;
     }
   }
-  if(w.actions.walk) w.actions.walk.timeScale=w.speed/1.25;
+  if(w.actions.walk) w.actions.walk.timeScale=w.speed*(w.hurry||1)/1.25;
   if(w.clip && w.clip!=='walk' && w.actions[w.clip]) w.actions[w.clip].timeScale = w.clip==='work' ? (v==='read'?0.45 : v==='code'?1.6 : 1) : (v==='think'?0.6:1); // reading = slow, code running = fast typing
   w.mixer.update(sdt);
   // the Mixamo "Typing" clip keeps the hands at lap height; lift both upper arms a little after the mixer so the hands rest on the keyboard
@@ -1247,8 +1269,8 @@ if(tagBtn) tagBtn.onclick=()=>{ tagsOn=!tagsOn; tagBtn.setAttribute('aria-presse
 function select(w){ selected=w; infoEl.hidden=!w; selRing.visible=!!w; if(w) updateInfo();
   emit('select', w ? {agentId:w.agentId, name:w.name} : null); }
 document.getElementById('i-close').onclick=()=>select(null);
-const STATE_TH={rest:'ว่าง นั่งที่โต๊ะ',visit:'คุยงานกับเพื่อนร่วมทีม',guest:'ติดต่อที่เคาน์เตอร์ต้อนรับ',work:'ทำงานที่โต๊ะ',meet:'อยู่ในห้องประชุม',coffee:'พักกาแฟ',print:'พิมพ์เอกสาร',lounge:'นั่งพักที่โซฟา',phone:'คุยโทรศัพท์ริมหน้าต่าง'};
-const DEST_TH={rest:'กลับโต๊ะ',visit:'ไปคุยงาน',guest:'ไปที่เคาน์เตอร์ต้อนรับ',leave:'กลับไปที่ลิฟต์',work:'กลับโต๊ะ',meet:'ไปห้องประชุม',coffee:'ไปมุมกาแฟ',print:'ไปเครื่องพิมพ์',lounge:'ไปมุมพักผ่อน',phone:'ไปรับโทรศัพท์'};
+const STATE_TH={rest:'ว่าง นั่งที่โต๊ะ',visit:'คุยงานกับเพื่อนร่วมทีม',guest:'ติดต่อที่เคาน์เตอร์ต้อนรับ',work:'ทำงานที่โต๊ะ',meet:'อยู่ในห้องประชุม',coffee:'พักกาแฟ',print:'พิมพ์เอกสาร',lounge:'นั่งพักที่โซฟา',phone:'คุยโทรศัพท์ริมหน้าต่าง',present:'ยืนนำเสนอที่จอห้องประชุม',leave:'รอลิฟต์กลับบ้าน',home:'กลับบ้านแล้ว'};
+const DEST_TH={rest:'กลับโต๊ะ',visit:'ไปคุยงาน',guest:'ไปที่เคาน์เตอร์ต้อนรับ',leave:'กลับไปที่ลิฟต์',work:'กลับโต๊ะ',meet:'ไปห้องประชุม',coffee:'ไปมุมกาแฟ',print:'ไปเครื่องพิมพ์',lounge:'ไปมุมพักผ่อน',phone:'ไปรับโทรศัพท์',present:'ไปนำเสนอที่ห้องประชุม',home:'เข้าลิฟต์'};
 function updateInfo(){
   const w=selected; if(!w) return;
   document.getElementById('i-name').textContent=w.name;
@@ -1280,6 +1302,12 @@ function route(w,to,door,prev){
     const b=behind(to); pts.push({x:MGR_DOOR.x,z:fz},{x:MGR_DOOR.x,z:b.z},b,{x:to.x,z:to.z});
     return pts.map(p=>new THREE.Vector3(p.x,0,p.z));
   }
+  if(inMeeting && door===MEET_DOOR){ // already in the meeting room (a seat ↔ the presenter's spot): walk round the end of the table, not out through the door and back
+    const a={x:fx, z:fz-0.6*Math.cos(w.face)}, b=behind(to), lane=(fx+to.x)/2>7 ? 9.9 : 4.1;
+    if(Math.abs(a.z-b.z)>0.2) pts.push(a,{x:lane,z:a.z},{x:lane,z:b.z}); else pts.push(a);
+    pts.push(b,{x:to.x,z:to.z});
+    return pts.map(p=>new THREE.Vector3(p.x,0,p.z));
+  }
   const exitX = fx<2.5 ? nearestCrossX(fx) : (inMeeting? MEET_DOOR.x : fx);
   if(inMeeting){ const b={x:fx, z:fz-0.6*Math.cos(w.face)}; pts.push(b,{x:MEET_DOOR.x,z:b.z},MEET_DOOR); }
   else if(inMgr){ const b={x:fx, z:fz-0.6*Math.cos(w.face)}; pts.push(b,{x:MGR_DOOR.x,z:b.z},MGR_DOOR); } // step back from the desk/spot, walk to the door line, out
@@ -1298,6 +1326,7 @@ function freeSpot(list){ const f=list.filter(s=>!taken.has(s)); return f.length?
 function goTo(w,spot,state,door,say,pin){
   const prev=w.spot; if(prev) taken.delete(prev);
   w.spot=spot===w.seat?null:spot; if(w.spot) taken.add(w.spot);
+  w.hurry=1; // normal pace (decide()/kick() raise it for meeting calls and for getting back to waiting work)
   w.path=route(w,spot,door,prev); w.after={state,h:spot.h,say,pin}; w.state='walk'; // `say` = bubble on arrival (e.g. "มอบหมาย: …"), `pin` = paper for the other person's board
 }
 let meeting={active:false,t:30};
@@ -1317,16 +1346,30 @@ function endMeeting(){
 }
 // ---------- Director: who goes where ----------
 let MODE = CFG.mode==='live' ? 'live' : 'demo';
+const HURRY=1.5; // live: pace multiplier when someone is called into a meeting or has real work waiting at the desk (the office is 26 m wide — a stroll takes ~30 s)
 let JOBS_ACTIVE=false; // live: any job planning/running/synthesizing (bridge.js → Office3D.setActivity)
 const PLACES={
   desk:   w=>({spot:w.seat, state: (MODE==='live' && w.live.status!=='working') ? 'rest' : 'work', door: roomDoorFor(w.seat)}),
-  meeting:()=>{ const s=freeSpot(meetSeats); return s&&{spot:s,state:'meet',door:MEET_DOOR}; },
+  meeting:()=>{ const d=s=>Math.abs(s.x-MEET_DOOR.x)+Math.abs(behind(s).z-MEET_DOOR.z); // the free seat with the shortest walk from the door
+    const s=meetSeats.filter(x=>!taken.has(x)).sort((a,b)=>d(a)-d(b))[0]; return s&&{spot:s,state:'meet',door:MEET_DOOR}; },
   coffee: ()=>{ const s=freeSpot(coffeeSpots); return s&&{spot:s,state:'coffee'}; },
   printer:()=>{ const s=freeSpot(printSpots); return s&&{spot:s,state:'print'}; },
   lounge: ()=>{ const s=freeSpot(loungeSpots); return s&&{spot:s,state:'lounge'}; },
   phone:  ()=>{ const s=freeSpot(phoneSpots); return s&&{spot:s,state:'phone'}; },
+  present:()=>({spot:presentSpot,state:'present',door:MEET_DOOR}),   // standing at the meeting-room TV (the captain presenting a plan / a result)
 };
-const placeOf=w=>({work:'desk',rest:'desk',meet:'meeting',coffee:'coffee',print:'printer',lounge:'lounge',phone:'phone'})[w.state];
+const placeOf=w=>({work:'desk',rest:'desk',meet:'meeting',coffee:'coffee',print:'printer',lounge:'lounge',phone:'phone',present:'present'})[w.state];
+// Staff leave by the lift and come back out of it (Office3D.goHome / callBack — bridge.js: after hours with nothing to do, back when work arrives).
+// 'leave' = standing at the lift door until it opens · 'home' = inside / gone: hidden, skipped by tags, picking and collision avoidance.
+const LIFT_SPOT={x:12.4,z:1.35,h:Math.PI/2, via:[{x:10.2,z:0.7},{x:12.4,z:0.7}]}; // via: pass in front of the reception desk, not through it
+function comeBack(w){
+  w.homeHold=false; w.queue=w.queue.filter(c=>c.type!=='home');
+  w.g.visible=true; w.pos.set(13.4,0,1.35); w.heading=w.face=-Math.PI/2; liftHold('w'+w.id,true); w.liftOut=true;
+  const p=(w.pin && PLACES[w.pin.place] && PLACES[w.pin.place](w)) || PLACES.desk(w); // straight to where they are held (the meeting room), else the desk
+  const keep=w.pos.clone(); w.pos.set(10.2,0,AISLE_Z); const rest=route(w,p.spot,p.door,null); w.pos.copy(keep); // route from the lobby side of the main aisle
+  w.spot=p.spot===w.seat?null:p.spot; if(w.spot) taken.add(w.spot);
+  w.path=[V3(12.4,1.35),V3(12.4,0.7),V3(10.2,0.7),...rest]; w.after={state:p.state,h:p.spot.h}; w.state='walk'; w.hurry = MODE==='live' && (w.pin || w.live.status==='working') ? HURRY : 1;
+}
 function sendTo(w,place){
   if(place==='desk' && (w.state==='work'||w.state==='rest')){ w.state=PLACES.desk(w).state; return true; }
   const p=PLACES[place] && PLACES[place](w); if(!p) return false;
@@ -1349,14 +1392,20 @@ function runCommand(w,c){
     const vs=visitSpotFor(w,tw); goTo(w,vs,'visit',roomDoorFor(vs),c.say,c.pin); return true;
   }
   if(c.type==='go'){ return sendTo(w,c.place); }
+  if(c.type==='home'){ if(w.state==='home'||w.state==='leave') return false; goTo(w,LIFT_SPOT,'leave'); return true; } // walk to the lift (step() opens the door and takes them in)
   return false;
 }
 const VISIT_WAIT_MAX=90; // seconds: how long to keep retrying a visit / to wait if the other person stepped away just as you arrived
 function decide(w){
+  if(w.state==='home'){ // gone for the day: stay away until called back, or until real work / an errand / a hold needs them
+    if(w.homeHold && !w.pin && !(MODE==='live' && w.live.status==='working') && !w.queue.some(c=>c.type!=='home')){ w.timer=2; return; }
+    if(workers.some(o=>o!==w && o.liftOut)){ w.timer=0.4; return; } // somebody is still stepping out of the lift: wait your turn
+    comeBack(w); return;
+  }
   if(w.goLater){ w.timer=2; return; }
   if(w.pin){
     if(w.pin.until!==null && simTime>=w.pin.until) w.pin=null;
-    else { if(placeOf(w)!==w.pin.place) sendTo(w,w.pin.place); w.timer=2; return; }
+    else { if(placeOf(w)!==w.pin.place && sendTo(w,w.pin.place) && MODE==='live' && (w.pin.place==='meeting'||w.pin.place==='present')) w.hurry=HURRY; w.timer=2; return; }
   }
   if(MODE==='live' && w.agentId==='captain'){ // people are waiting at the manager's desk to hand work in: come back and receive them before the next errand
     // guests = people already at his desk or walking over to hand in; those still waiting at their own desks come once he is back between errands
@@ -1376,7 +1425,7 @@ function decide(w){
   }
   if(MODE==='live'){
     const st=w.live.status;
-    if(st==='working'){ if(w.state!=='work') sendTo(w,'desk'); w.timer=3; return; }
+    if(st==='working'){ if(w.state!=='work' && sendTo(w,'desk')) w.hurry=HURRY; w.timer=3; return; }
     if(st==='paused'){ if(w.state!=='lounge' && !sendTo(w,'lounge')) sendTo(w,'desk'); w.timer=6; return; }
     // idle (no task) → relax at the desk; a short break is allowed only while no job is planning/running/synthesizing
     const A=Object.assign({coffee:0.12,lounge:0.06,phone:0.05,printer:0.04},CFG.idleBreaks||{});
@@ -1424,10 +1473,19 @@ function step(dt){
   if(MODE==='demo'){ meeting.t-=dt; if(meeting.t<=0){ meeting.active?endMeeting():startMeeting(); } }
   else if(meeting.active && !workers.some(w=>w.state==='meet'||(w.after&&w.after.state==='meet'))) meeting.active=false;
   workers.forEach(w=>{
-    w.phase+=dt*(w.state==='walk'?w.speed*5.6:1);
+    if(w.state==='home'){ w.timer-=dt; if(w.timer<=0) decide(w); return; }
+    if(w.state==='leave'){ // at the lift door: it opens, they step in — unless they were called back or real work arrived meanwhile
+      if(!w.homeHold || (MODE==='live' && w.live.status==='working')){ liftHold('w'+w.id,false); w.liftT=null; w.homeHold=false; sendTo(w,'desk'); }
+      else { if(w.liftT==null){ w.liftT=1.0; liftHold('w'+w.id,true); }
+        w.liftT-=dt; if(w.liftT<=0){ w.liftT=null; w.path=[V3(13.4,1.35)]; w.after={state:'home',h:Math.PI/2}; w.state='walk'; } }
+      let dl=w.face-w.heading; dl=Math.atan2(Math.sin(dl),Math.cos(dl)); w.heading+=dl*Math.min(1,dt*8);
+      return;
+    }
+    w.phase+=dt*(w.state==='walk'?w.speed*(w.hurry||1)*5.6:1);
     if(w.goLater && w.state!=='walk'){ w.goLater.t-=dt;
       if(w.goLater.t<=0){ const g=w.goLater; w.goLater=null; goTo(w,g.spot,g.state,g.door); } }
     if(w.state==='walk'){
+      if(w.liftOut && w.pos.x<12.2){ w.liftOut=false; liftHold('w'+w.id,false); } // stepped out of the lift: the door closes behind them
       if(walkStep(w,dt)){ { w.state=w.after.state; w.face=w.after.h;
           if(w.state==='visit'){ const tw=byId(w.visitWith), here=tw&&(tw.state==='work'||tw.state==='rest');
             if(here){ if(w.after.say){ w.bubbleText=w.after.say; w.bubbleT=Math.max(3,(w.visitT||3)+0.5)*60; } if(w.after.pin) pinOn(tw,w.after.pin); }
@@ -1440,9 +1498,10 @@ function step(dt){
           if(MODE==='live' && w.state==='work') w.timer=3;
           if(w.state==='visit' && w.waitFor) w.timer=VISIT_WAIT_MAX+1; // waiting for them to come back — the talk timer starts when they do
           if(w.queue.length || w.pin) w.timer=Math.min(w.timer,0.6);
-          if(MODE==='live' && w.state==='meet' && !w.pin) w.timer=Math.min(w.timer,1);
+          if(MODE==='live' && (w.state==='meet'||w.state==='present') && !w.pin) w.timer=Math.min(w.timer,1);
           // arrived at a break spot after a job started (or while still holding a task) → re-decide at once and head back to the desk
-          if(MODE==='live' && !w.pin && ['coffee','lounge','phone','print'].includes(w.state) && (JOBS_ACTIVE || w.live.status==='working')) w.timer=Math.min(w.timer,0.6); }
+          if(MODE==='live' && !w.pin && ['coffee','lounge','phone','print'].includes(w.state) && (JOBS_ACTIVE || w.live.status==='working')) w.timer=Math.min(w.timer,0.6);
+          if(w.state==='home'){ w.g.visible=false; liftHold('w'+w.id,false); if(w.spot){ taken.delete(w.spot); w.spot=null; } if(selected===w) select(null); w.timer=1; } } // inside the lift: gone
       }
     } else if(w.state!=='meet' || w.pin || w.queue.length || MODE==='live'){
       if(w.state==='visit' && w.waitFor){ // standing at the other person's desk: start talking the moment they are back; leave after VISIT_WAIT_MAX s
@@ -1456,7 +1515,23 @@ function step(dt){
   updateVisitor(dt);
 }
 const V3=(x,z)=>new THREE.Vector3(x,0,z);
-const vis={phase:'away', t:12, spot:null};
+// The visitor (one figure) runs errands that start and end at the lift:
+//   'guest'   = reception → sofa → waits (errand.stay seconds, or until Office3D.npcDismiss) → leaves
+//   'courier' = picks the parcel up at reception → leaves with it
+//   'meeting' = reception → a seat in the meeting room → waits → leaves
+// In live mode bridge.js queues them from real events (Office3D.npcCall: the sender of a job, a push/upload, the owner's interview);
+// the random walk-in guest only runs when config visitor.enabled is not false (the ?demo=1 showcase).
+const vis={phase:'away', t:12, spot:null, errand:null};
+const npcQueue=[]; let npcSeq=0;
+function npcSayNow(text,secs=3){ if(!text||!visitor.g.visible) return false; visitor.bubbleText=String(text); visitor.bubbleT=secs*60; return true; }
+function npcBegin(e){
+  const w=visitor, s = e.kind==='courier' ? null : freeSpot(e.kind==='meeting'?meetSeats:loungeSpots);
+  if(e.kind!=='courier' && !s) return false;                 // nowhere to sit right now: try again shortly
+  vis.errand=e; vis.spot=s; if(s) taken.add(s);
+  w.name=e.name||NPC_NAME; w.role=e.role||NPC_ROLE; w.carry=false; w.bubbleT=0; if(w.cap) w.cap.visible = e.kind==='courier';
+  w.pos.set(13.4,0,1.35); w.face=w.heading=-Math.PI/2; w.g.visible=true; w.state='guest'; w.path=[];
+  liftHold('npc',true); vis.phase='doorOpen'; vis.t=1.1; return true;
+}
 // ---------- Walking with lanes and collision avoidance ----------
 // Rules: keep left on long stretches · dodge sideways (side chosen once per encounter, so nobody spins)
 // · slow for someone standing in the way · if no progress for a moment, walk through (never get stuck)
@@ -1481,7 +1556,7 @@ function walkStep(w,dt){
   const nearEnd = last && dist<0.9;
   if(!ghost && !nearEnd){
     for(const o of crowd()){
-      if(o===w || SEATED.has(o.state)){ if(o!==w) delete w.sides[o.id]; continue; }
+      if(o===w || SEATED.has(o.state) || o.state==='home'){ if(o!==w) delete w.sides[o.id]; continue; }
       const ox=o.pos.x-w.pos.x, oz=o.pos.z-w.pos.z, r=Math.hypot(ox,oz);
       const R = o.state==='walk' ? AVOID_R : AVOID_R*GAIN_R;
       if(r>R || r<1e-4){ delete w.sides[o.id]; continue; }
@@ -1499,7 +1574,7 @@ function walkStep(w,dt){
   }
   sideT=Math.max(-1,Math.min(1,sideT));
   w.sideS += (sideT-w.sideS)*Math.min(1,dt*5);
-  const mv=w.speed*dt*slow;
+  const mv=w.speed*(w.hurry||1)*dt*slow;
   w.dirx=ux; w.dirz=uz;
   if(dist<=mv){ w.pos.set(last?tgt.x:tx,0,last?tgt.z:tz); w.path.shift(); w.lastTgt=null; return !w.path.length; }
   w.pos.x+=ux*mv+lx*w.sideS*w.speed*dt*0.85; w.pos.z+=uz*mv+lz*w.sideS*w.speed*dt*0.85;
@@ -1512,47 +1587,57 @@ function vMove(dt){
   return !w.path.length;
 }
 function updateVisitor(dt){
-  const w=visitor; vis.t-=dt;
+  const w=visitor, e=vis.errand; vis.t-=dt;
   elevator.open += Math.sign(elevator.target-elevator.open)*Math.min(Math.abs(elevator.target-elevator.open),dt*1.1);
   switch(vis.phase){
     case 'away':
+      if(npcQueue.length){ if(vis.t<=0){ if(npcBegin(npcQueue[0])) npcQueue.shift(); else vis.t=3; } break; }
       if(CFG.visitor && CFG.visitor.enabled===false) break;
-      if(vis.t<=0){ const s=freeSpot(loungeSpots); if(!s){ vis.t=10; break; }
-        vis.spot=s; taken.add(s); w.pos.set(13.4,0,1.35); w.face=w.heading=-Math.PI/2; w.g.visible=true; w.state='guest';
-        elevator.target=1; vis.phase='doorOpen'; vis.t=1.1; }
+      if(vis.t<=0 && !npcBegin({id:'random',kind:'guest',stay:18+Math.random()*12})) vis.t=10;
       break;
     case 'doorOpen':
       if(vis.t<=0){ w.path=[V3(12.5,1.35),V3(11.95,0.4),V3(11.95,-0.7)]; w.state='walk'; w.after={state:'guest'}; vis.phase='toDesk'; }
       break;
     case 'toDesk':
-      if(w.pos.x<12.2) elevator.target=0;
-      if(vMove(dt)){ w.state='guest'; w.face=-Math.PI/2; vis.phase='greet'; vis.t=6; }
+      if(w.pos.x<12.2) liftHold('npc',false);
+      if(vMove(dt)){ w.state='guest'; w.face=-Math.PI/2; vis.phase='greet'; vis.t = e.greet!=null ? e.greet : e.kind==='courier' ? 3.5 : e.kind==='meeting' ? 2 : 6;
+        if(e.say) npcSayNow(e.say, Math.max(2.5,vis.t)); }
       break;
     case 'greet':
       vMove(dt);
-      if(vis.t<=0){ w.path=[V3(11.95,0.7),V3(6.2,0.7),...vis.spot.via.map(p=>V3(p.x,p.z)),V3(vis.spot.x,vis.spot.z)];
-        w.state='walk'; w.after={state:'lounge'}; vis.phase='toLounge'; }
+      if(vis.t<=0){
+        if(e.kind==='courier'){ parcel.visible=false; w.carry=true; w.path=[V3(11.95,0.4),V3(12.4,1.35)]; w.state='walk'; w.after={state:'leave'}; vis.phase='toLift'; }
+        else if(e.kind==='meeting'){ const b=behind(vis.spot);
+          w.path=[V3(11.95,0.7),V3(MEET_DOOR.x,0.7),V3(MEET_DOOR.x,MEET_DOOR.z),V3(MEET_DOOR.x,b.z),V3(b.x,b.z),V3(vis.spot.x,vis.spot.z)]; w.state='walk'; w.after={state:'meet'}; vis.phase='toSpot'; }
+        else { w.path=[V3(11.95,0.7),V3(6.2,0.7),...vis.spot.via.map(p=>V3(p.x,p.z)),V3(vis.spot.x,vis.spot.z)]; w.state='walk'; w.after={state:'lounge'}; vis.phase='toSpot'; }
+      }
       break;
-    case 'toLounge':
-      if(vMove(dt)){ w.state='lounge'; w.face=vis.spot.h; vis.phase='wait'; vis.t=18+Math.random()*12; }
+    case 'toSpot':
+      if(vMove(dt)){ w.state = e.kind==='meeting'?'meet':'lounge'; w.face=vis.spot.h; vis.phase='wait'; vis.t = e.leave ? 1.5 : (e.stay==null ? Infinity : e.stay);
+        emit('npc',{id:e.id,kind:e.kind,phase:'waiting'}); }
       break;
     case 'wait':
       vMove(dt);
-      if(vis.t<=0){ w.path=[...[...vis.spot.via].reverse().map(p=>V3(p.x,p.z)),V3(6.2,0.7),V3(12.4,1.35)];
+      if(vis.t<=0){
+        if(e.sayLeave) npcSayNow(e.sayLeave,3); w.carry=!!e.carry;
+        if(e.kind==='meeting'){ const b=behind(vis.spot); w.path=[V3(b.x,b.z),V3(MEET_DOOR.x,b.z),V3(MEET_DOOR.x,MEET_DOOR.z),V3(MEET_DOOR.x,0.7),V3(12.4,1.35)]; }
+        else w.path=[...[...vis.spot.via].reverse().map(p=>V3(p.x,p.z)),V3(6.2,0.7),V3(12.4,1.35)];
         taken.delete(vis.spot); w.state='walk'; w.after={state:'leave'}; vis.phase='toLift'; }
       break;
     case 'toLift':
-      if(vMove(dt)){ w.state='guest'; w.face=Math.PI/2; elevator.target=1; vis.phase='liftOpen'; vis.t=1.1; }
+      if(vMove(dt)){ w.state='guest'; w.face=Math.PI/2; liftHold('npc',true); vis.phase='liftOpen'; vis.t=1.1; }
       break;
     case 'liftOpen':
       vMove(dt);
       if(vis.t<=0){ w.path=[V3(13.4,1.35)]; w.state='walk'; w.after={state:'leave'}; vis.phase='enter'; }
       break;
     case 'enter':
-      if(vMove(dt)){ w.g.visible=false; elevator.target=0; vis.phase='away'; vis.t=45+Math.random()*30;
-        if(selected===w) select(null); }
+      if(vMove(dt)){ w.g.visible=false; w.carry=false; liftHold('npc',false); vis.phase='away'; vis.errand=null; vis.spot=null;
+        vis.t = npcQueue.length ? 1.5 : 45+Math.random()*30;
+        if(selected===w) select(null); emit('npc',{id:e.id,kind:e.kind,phase:'gone'}); }
       break;
   }
+  if(w.box) w.box.visible = !!w.carry && w.g.visible;
 }
 const S=Math.sin, mx=Math.max;
 const NEUTRAL={py:0.935,pry:0,prz:0,spx:0.02,spy:0,spz:0,nkx:0,hdx:0,hdy:0,hdz:0,
@@ -1564,7 +1649,7 @@ const JMAP=[['py','pelvis','py'],['pry','pelvis','y'],['prz','pelvis','z'],['spx
   ['thLx','thL','x'],['thLz','thL','z'],['thRx','thR','x'],['thRz','thR','z'],['knLx','knL','x'],['knRx','knR','x'],['ftLx','ftL','x'],['ftRx','ftR','x']];
 function pose(w,t,dt,sdt){
   if(w.model){ poseModel(w,t,dt,sdt); return; }
-  const s=w.state==='rest'?'lounge':w.state==='visit'?'guest':w.state, p=w.phase, T=Object.assign({},NEUTRAL), id=w.id;
+  const s=w.state==='rest'?'lounge':(w.state==='visit'||w.state==='present'||w.state==='leave')?'guest':w.state, p=w.phase, T=Object.assign({},NEUTRAL), id=w.id;
   w.ring.material.color.set(STATE_COL[w.state]||STATE_COL.walk);
   w.cup.visible = s==='coffee'; w.phone.visible = s==='phone'||s==='lounge';
   let yawOff=0;
@@ -1619,6 +1704,7 @@ function pose(w,t,dt,sdt){
       T.uaLx=-0.5; T.faLx=-0.75+S(t*3)*0.12; T.uaRx=-0.5; T.faRx=-0.75-S(t*3)*0.12;
     }
   }
+  if(w.carry){ T.uaLx=-0.42; T.faLx=-1.2; T.uaLz=0.1; T.uaRx=-0.42; T.faRx=-1.2; T.uaRz=-0.1; } // both hands on the parcel
   // breathing & blinking
   const br=S(t*1.7+id)*0.012; w.spine.scale.set(1+br,1,1+br*1.4);
   w.blinkT-=dt; if(w.blinkT<0){ w.blink=0.13; w.blinkT=2+Math.random()*4; }
@@ -1646,20 +1732,22 @@ const rotBtn=document.getElementById('b-rotate');
 if(reduce){ controls.autoRotate=false; if(rotBtn) rotBtn.setAttribute('aria-pressed','false'); }
 
 let last=performance.now(), t=0;
-function frame(now){
+function drawFrame(now){
   const dt=Math.min(0.05,(now-last)/1000); last=now;
   if(!paused){ for(let i=0;i<speed;i++) step(dt); t+=dt*speed; }
   for(const k in counts) counts[k]=0;
   const sdt=paused?0:dt*speed;
-  workers.forEach(w=>pose(w,t,dt,sdt));
+  workers.forEach(w=>{ if(w.g.visible) pose(w,t,dt,sdt); });
   if(visitor.g.visible) pose(visitor,t,dt,sdt);
   for(const k in counts){ const el=document.getElementById('c-'+k); if(el) el.textContent=counts[k]; }
   const hour=clockHour();   // real local time (or ?hour= / clock:"sim") — drives the sky, the lights, the HUD clock and the wall clock
+  const occT = workers.some(w=>w.state!=='home') ? 1 : 0;   // anybody in the office? (0 only when the whole team went home)
+  if(Math.abs(occT-occ)>0.004){ occ+=(occT-occ)*Math.min(1,dt*1.5); ambientDirty=true; } else occ=occT;
   updateAmbient(hour);
   setClockText(hour);
   const printing=workers.some(w=>w.state==='print');
   printLight.color.setHex(printing && S(t*8)>0 ? 0x5bf0b0 : 0x2b9a76);
-  tvScreen.material = (meeting.active || workers.some(w=>w.state==='meet')) ? tvOn : M.screenOff;
+  tvScreen.material = tvLiveOn ? tvLive : (meeting.active || workers.some(w=>w.state==='meet')) ? tvOn : M.screenOff;
   screens[0].offset.y = screens[3].offset.y = -((t*0.02)%1);
   updateDetails(dt*(paused?0:speed), t, hour, printing);
   updateTags(t);
@@ -1667,8 +1755,8 @@ function frame(now){
   if(camTween){ const k=Math.min(1,(now-camTween.start)/1000/camTween.dur), e=k<0.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
     camera.position.lerpVectors(camTween.p0,camTween.p1,e); controls.target.lerpVectors(camTween.g0,camTween.g1,e); if(k>=1) camTween=null; }
   controls.update(); renderer.render(scene,camera);
-  requestAnimationFrame(frame);
 }
+function frame(now){ drawFrame(now); requestAnimationFrame(frame); }
 document.getElementById('loading').hidden=true;
 requestAnimationFrame(frame);
 
@@ -1728,10 +1816,10 @@ function screenFor(w){
 }
 function kick(w){
   if(w.state!=='walk'){ if(!w.goLater) w.timer=0; return; }
-  // released from the meeting room while still walking there, with visits queued (the captain handing out the plan): turn round now
-  if(MODE==='live' && !w.pin && w.queue.length && w.after && w.after.state==='meet'){ decide(w); return; }
+  // released while still walking to the meeting room (the meeting is over, or the captain has the plan to hand out): turn round now instead of walking into an empty room
+  if(MODE==='live' && !w.pin && w.after && (w.after.state==='meet'||w.after.state==='present')){ decide(w); return; }
   // got a task while heading for a break: turn round and go back to the desk
-  if(MODE==='live' && w.live.status==='working' && !w.pin && !w.queue.length && w.after && !['work','visit','meet'].includes(w.after.state)) goTo(w,w.seat,'work',roomDoorFor(w.seat));
+  if(MODE==='live' && w.live.status==='working' && !w.pin && !w.queue.length && w.after && !['work','visit','meet','home'].includes(w.after.state)){ goTo(w,w.seat,'work',roomDoorFor(w.seat)); w.hurry=HURRY; }
 }
 const modeEl=document.getElementById('mode'), modeText=document.getElementById('mode-text');
 const Office3D={
@@ -1763,7 +1851,10 @@ const Office3D={
   /** send someone to a place: 'desk' | 'meeting' | 'coffee' | 'printer' | 'lounge' | 'phone' */
   goTo(id,place){ const w=byId(id); if(!w||!PLACES[place]) return false; w.queue.push({type:'go',place}); kick(w); return true; },
   /** keep someone at a place for `secs` (null = until release) */
-  hold(id,place,secs=null){ const w=byId(id); if(!w||!PLACES[place]) return false; w.pin={place,until:secs==null?null:simTime+secs*60}; kick(w); return true; },
+  hold(id,place,secs=null){ const w=byId(id); if(!w||!PLACES[place]) return false; w.pin={place,until:secs==null?null:simTime+secs*60};
+    // on the way to the desk or a break spot: turn toward the held place now (an errand in progress — a visit, the lift — is finished first)
+    if(w.state==='walk' && !w.liftOut && w.after && ['work','rest','coffee','lounge','phone','print'].includes(w.after.state)) decide(w); else kick(w);
+    return true; },
   release(id){ const w=byId(id); if(!w) return false; w.pin=null; kick(w); return true; },
   /** call several people into the meeting room for `secs` */
   gather(ids,secs=30){ (ids||[]).forEach((id,i)=>{ const w=byId(id); if(!w) return; w.goLater=null;
@@ -1781,6 +1872,36 @@ const Office3D={
   /** canvas drawn by the page (bridge.js) and shown on this person's desk monitor; call screenDirty() after drawing */
   screenCanvas(id){ const e=screenFor(byId(id)); return e?e.canvas:null; },
   screenDirty(id){ const w=byId(id), e=w&&liveScreens[w.agentId]; if(e) e.tex.needsUpdate=true; },
+  /** meeting-room display: a canvas drawn by the page (bridge.js: the real job board); call tvDirty() after drawing · tvDirty(false) = back to the built-in slide / off */
+  tvCanvas(){ return tvCanvasEl; },
+  tvDirty(on=true){ tvLiveOn=!!on; tvLiveTex.needsUpdate=true; },
+  /** the visitor who comes up in the lift. e = {kind:'guest'|'courier'|'meeting', name, role, say, greet, stay (seconds, null = until npcDismiss)} → errand id (null = queue full).
+   *  guest: reception → sofa → waits · courier: picks the parcel up at reception and leaves · meeting: sits in the meeting room. One visitor at a time; errands queue. */
+  npcCall(e={}){ const kind=['guest','courier','meeting'].includes(e.kind)?e.kind:'guest';
+    if(npcQueue.length>=3) return null;
+    const it=Object.assign({},e,{kind,id:'npc'+(++npcSeq)}); npcQueue.push(it);
+    if(kind==='courier') parcel.visible=true;
+    if(vis.phase==='away') vis.t=Math.min(vis.t,0.3);
+    return it.id; },
+  /** let the visitor leave (id = errand id, null = whoever is here): now if waiting, right after sitting down if still on the way in; a queued errand is dropped. opts = {say, carry (leaves with a parcel), after (seconds)} */
+  npcDismiss(id=null,opts={}){ const e=vis.errand;
+    if(e && (id==null||e.id===id)){ e.leave=true; if(opts.say!=null) e.sayLeave=opts.say; if(opts.carry!=null) e.carry=opts.carry; if(vis.phase==='wait') vis.t=Math.min(vis.t,opts.after!=null?opts.after:0.8); return true; }
+    const i=npcQueue.findIndex(q=>id==null||q.id===id); if(i<0) return false;
+    const [q]=npcQueue.splice(i,1); if(q.kind==='courier' && !npcQueue.some(x=>x.kind==='courier') && !(e&&e.kind==='courier')) parcel.visible=false; return true; },
+  /** speech bubble above the visitor / rename the visitor who is here ({name, role}) */
+  npcSay(text,secs=3){ return npcSayNow(text,secs); },
+  npcSet(p={}){ if(!vis.errand) return false; if(p.name) visitor.name=String(p.name); if(p.role!=null) visitor.role=String(p.role); return true; },
+  npcState(){ const e=vis.errand; return e ? {id:e.id,kind:e.kind,phase:vis.phase,name:visitor.name,role:visitor.role,queued:npcQueue.length} : (npcQueue.length?{id:null,kind:null,phase:'queued',queued:npcQueue.length}:null); },
+  /** staff leave by the lift (hidden until called back) / come back out of it and walk to their desk. Someone who gets real work, an errand or a hold comes back on their own. */
+  goHome(id){ const w=byId(id); if(!w||w.state==='home') return false; w.homeHold=true; if(!w.queue.some(c=>c.type==='home')) w.queue.push({type:'home'}); kick(w); return true; },
+  callBack(id){ const w=byId(id); if(!w) return false; w.homeHold=false; w.queue=w.queue.filter(c=>c.type!=='home');
+    if(w.state==='walk' && w.after && w.after.state==='leave') sendTo(w,'desk'); else kick(w); return true; },
+  /** hour of the scene's clock (0–24, real local time unless ?hour= / clock:"sim") */
+  hour(){ return clockHour(); },
+  /** tests: run the simulation `secs` seconds ahead and draw one frame (works while the page is hidden and requestAnimationFrame is paused) */
+  _advance(secs=1){ const k=Math.max(1,Math.round(secs/0.05)); for(let i=0;i<k;i++) step(0.05); t+=k*0.05; drawFrame(performance.now()); return true; },
+  /** tests / screenshots: put the camera somewhere ([x,y,z] position, [x,y,z] target), auto-rotate off */
+  _look(pos,target){ camTween=null; controls.autoRotate=false; camera.position.set(pos[0],pos[1],pos[2]); controls.target.set(target[0],target[1],target[2]); controls.update(); return true; },
   _debug(id){ const w=byId(id); return w&&{state:w.state,pos:w.pos.toArray(),path:w.path.map(v=>[v.x,v.z]),after:w.after,timer:w.timer,ghost:w.ghostT,stuck:w.stuckT,pin:w.pin,queue:w.queue}; },
   _armLift(x,y,z){ ARM_LIFT.x=+x||0; ARM_LIFT.y=+y||0; ARM_LIFT.z=+z||0; return Object.assign({},ARM_LIFT); },
   _bones(id){ const w=byId(id); if(!w||!w.model) return null; const v=new THREE.Vector3(), out={state:w.state,clip:w.clip,scale:+w.scale.toFixed(4),drop:+w.mDrop.toFixed(3)};

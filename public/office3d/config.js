@@ -60,10 +60,25 @@ window.OFFICE3D_CONFIG = {
     planningMeeting: true, // job.created    → captain plans in the meeting room until job.planned / job.failed
     failAlert: true,       // task.failed / cancelled / job.failed → red ring + bubble on the person affected
     cheerOnJobDone: true,  // job.completed  → whole team celebrates for a moment
-    screens: true          // desk monitors show the live stream / tool / % of the person sitting there
+    screens: true,         // desk monitors show the live stream / tool / % of the person sitting there
+    // meeting room + lift (docs/09-office3d.md §10) — each starts from a real event, like everything above
+    kickoffMeeting: true,  // job.planned with ≥ kickoffMinTasks tasks → the people on the job sit down, the captain presents the plan on the TV; replaces the desk-to-desk hand-out for that job
+    planReviewStand: true, // plan.review (plan waits for the owner) → the captain stands at the meeting-room TV with the draft
+    tvBoard: true,         // meeting-room TV = live board of the current job (false = the built-in slide)
+    wrapUpMeeting: true,   // job.completed with ≥ kickoffMinTasks tasks → the crew gathers at the TV for the result and cheers there
+    reworkMeeting: true,   // QA sends the same task back a 2nd+ time → QA and the producer sit down 1:1
+    jobGuest: true,        // job.created → the sender comes up in the lift, waits on the sofa, leaves with the result
+    courier: true,         // job.git pushed / job.storage ok → a courier picks the parcel up at reception
+    interviewVisit: true   // interview.updated → the owner comes up and sits with the captain in the meeting room
   },
+  kickoffMinTasks: 3,      // smaller jobs keep the desk-to-desk hand-out and cheer at the desks (no kick-off / wrap-up meeting)
+
+  // After hours: at night (from → to, the scene's clock) with nothing to do for idleMinutes, the team goes home by the lift and the ceiling
+  // lights go off; a new job, a task, a plan to review, an interview or the morning brings everybody back up. Off by default.
+  afterHours: { enabled: false, from: 20, to: 6, idleMinutes: 10 },
 
   // A random walk-in guest is not a real event, so it is off in live mode by default (turn on for the ?demo=1 showcase).
+  // The same figure plays the real visitors of §10 (the sender of a job, couriers, the owner) whatever this switch says.
   visitor: { enabled: false, name: "แขก", role: "ผู้มาติดต่อจากบริษัทลูกค้า",
     look: { skin: 0xd9a47c, shirt: 0xdfe7f0, jacket: 0x3c4a5e, pants: 0x3c4a5e, hair: 0x2a1f18, style: 2, iris: 0x3b2618, shoe: 0x1b1b1d } },
 
