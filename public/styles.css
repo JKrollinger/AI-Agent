@@ -371,15 +371,33 @@ button.kpi:hover { border-color: #c3cad3; }
 .log-item.error { color: var(--bad-text); }
 
 /* ---------- Results ---------- */
-.result { border-bottom: 1px solid var(--line); }
+/* แท็บผลงาน — แถวที่ยังไม่กางอ่านจบในสองบรรทัด (ชื่อโจทย์ · ข้อเท็จจริง + ดาวน์โหลด) ส่วนเครื่องมือ ที่มา การส่งมอบ ไฟล์ และผลลัพธ์อยู่ใน .res-body ที่กางออก
+   ทุกอย่างใต้ชื่อโจทย์เยื้องเท่าตัวอักษรของชื่อ (--res-indent = padding 12 + chevron 16 + gap 10) */
+.result { border-bottom: 1px solid var(--line); --res-indent: 38px; }
 .result:last-child { border-bottom: 0; }
-.result .head { display: flex; align-items: center; gap: 10px; padding: 12px; width: 100%; background: transparent; border: 0; text-align: left; }
+.result .head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 8px; width: 100%; background: transparent; border: 0; text-align: left; }
+.result .head .chev { margin-top: 3px; flex: none; }
+.result .head .chip { flex: none; }
+.result:not(.open) .head .goal { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } /* โจทย์ยาวตัดที่ 2 บรรทัดจนกว่าจะกาง */
 .result .head:hover { background: var(--card-2); }
 .result .head .goal { flex: 1; font-weight: 600; min-width: 0; }
 .result .head .i { color: var(--muted); transition: transform var(--dur) var(--ease); }
 .result .head[aria-expanded="false"] .i.chev { transform: rotate(-90deg); }
-.result .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 12px 10px; color: var(--muted); font-size: var(--fs-xs); }
-.result .actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 12px 12px; }
+.result .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; padding: 0 12px 8px var(--res-indent); color: var(--muted); font-size: var(--fs-xs); }
+.result .meta .quick-dl { margin-left: auto; }
+.result > .push-controls { padding-left: var(--res-indent); }
+.result .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.res-body { display: grid; gap: 12px; min-width: 0; padding: 4px 12px 16px var(--res-indent); }
+.res-body .outdir, .res-body .files { padding: 0; }
+.res-body .fc-box { margin: 0; }
+.res-body .md { padding: 12px 0 0; }
+.res-more .i { transition: transform var(--dur) var(--ease); }
+.res-more[aria-expanded="true"] .i { transform: rotate(180deg); }
+/* ที่มาและการส่งมอบของโจทย์ (ป้ายที่มา ลิงก์คลาวด์ สถานะ push) รวมในกล่องเดียว พื้น card-2 */
+.res-info { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.res-info .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.res-files { display: grid; gap: 8px; }
+.res-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .outdir { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--muted); padding: 0 12px 10px; word-break: break-all; }
 .outdir a { color: var(--primary); text-decoration: none; }
 .outdir a:hover { text-decoration: underline; }
@@ -405,14 +423,16 @@ button.kpi:hover { border-color: #c3cad3; }
 /* ไฟล์ภาพที่ทีมสร้าง (generate_image) */
 .files { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 12px 12px; }
 .section .files { padding: 0; }
-.thumb { margin: 0; width: var(--thumb, 120px); }
+.thumb { margin: 0; width: var(--thumb, 120px); position: relative; }
 .thumb img, .thumb .thumb-doc { width: var(--thumb, 120px); height: var(--thumb, 120px); object-fit: cover; display: block; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card-2); }
 .thumb .thumb-doc { display: grid; place-items: center; color: var(--muted); }
 .thumb a:hover img { outline: 2px solid var(--primary); outline-offset: 1px; }
 .thumb figcaption { font-size: var(--fs-xs); color: var(--muted); margin-top: 4px; display: grid; gap: 1px; }
 .thumb figcaption .fn { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thumb .dl { color: var(--primary); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; min-height: 24px; }
-.thumb .dl:hover { text-decoration: underline; }
+/* ดาวน์โหลดไฟล์ = ปุ่มไอคอนที่มุมภาพ (เห็นเสมอ โฟกัสได้) ใต้ภาพจึงเหลือแค่ชื่อไฟล์กับขนาด */
+.thumb .dl { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line-2); border-radius: var(--radius-sm); color: var(--muted); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.thumb .dl:hover { background: var(--card-2); color: var(--text); }
+@media (pointer: coarse) { .thumb .dl { top: 2px; right: 2px; width: 44px; height: 44px; } }
 .tool-log img.mini { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); margin-top: 4px; display: block; }
 
 /* ---------- Drawer (รายละเอียดคน/งาน) ---------- */
@@ -701,6 +721,7 @@ button.kpi:hover { border-color: #c3cad3; }
   .job-toggle { min-height: 44px; }
   .stage, .stage-card[data-size] .stage { height: min(32vh, 320px); border-radius: 0 0 var(--radius) var(--radius); } /* โทรศัพท์: ขนาดเดียว */
   .card-tools .stage-size { display: none; }
+  .result { --res-indent: 12px; }
   .tabs button { flex: 1; justify-content: center; padding: 12px 8px; }
   .modal-dialog, .modal-dialog#screen { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
   .m-body { padding: 12px; }

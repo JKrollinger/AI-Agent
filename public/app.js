@@ -53,11 +53,13 @@ function fileThumbs(files, { size = 120 } = {}) {
   if (!list.length) return "";
   return `<div class="files">${list.map((f) => {
     const img = f.kind === "image" || /^image\//.test(f.mime || "");
-    const title = `${f.path}${f.prompt ? ` — ${f.prompt}` : ""}`;
+    const name = f.name || f.path;
+    // ใต้ภาพเหลือชื่อไฟล์กับขนาด — พรอมป์ต์ ผู้ให้บริการ และต้นทุนอยู่ใน tooltip ของภาพ (ภาพจำลองยังบอกว่า sim ให้เห็น) ปุ่มดาวน์โหลดเป็นไอคอนที่มุมภาพ
+    const title = [f.path, f.prompt, f.placeholder ? "ภาพจำลอง (sim)" : f.provider, f.costUsd ? fmtUsd(f.costUsd) : ""].filter(Boolean).join(" — ");
     return `<figure class="thumb" style="--thumb:${size}px">
-      <a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(title)}">${img ? `<img src="${esc(f.url)}" alt="${esc(f.name || f.path)}" loading="lazy" width="${size}" height="${size}">` : `<div class="thumb-doc">${icon("file-text", "lg")}</div>`}</a>
-      <figcaption><span class="fn" title="${esc(f.path)}">${esc(f.name || f.path)}</span><span class="r-sub">${f.width && f.height ? `${f.width}×${f.height} · ` : ""}${fmtKb(f.bytes)}${f.placeholder ? " · sim" : f.provider ? ` · ${esc(f.provider)}` : ""}${f.costUsd ? ` · ${fmtUsd(f.costUsd)}` : ""}</span>
-        <a class="dl" href="${esc(f.url)}?download=1" title="ดาวน์โหลด ${esc(f.name || "")}" download>${icon("download", "sm")} ดาวน์โหลด</a></figcaption>
+      <a href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(title)}">${img ? `<img src="${esc(f.url)}" alt="${esc(name)}" loading="lazy" width="${size}" height="${size}">` : `<div class="thumb-doc">${icon("file-text", "lg")}</div>`}</a>
+      <a class="dl" href="${esc(f.url)}?download=1" title="ดาวน์โหลด ${esc(name)}" aria-label="ดาวน์โหลด ${esc(name)}" download>${icon("download", "sm")}</a>
+      <figcaption><span class="fn" title="${esc(f.path)}">${esc(name)}</span><span class="r-sub">${f.width && f.height ? `${f.width}×${f.height} · ` : ""}${fmtKb(f.bytes)}${f.placeholder ? " · sim" : ""}</span></figcaption>
     </figure>`;
   }).join("")}</div>`;
 }
@@ -121,6 +123,7 @@ const S = {
   autoCollapsed: new Set(), // โจทย์ที่เสร็จแล้วถูกยุบอัตโนมัติไปแล้วครั้งหนึ่ง
   taskFilter: "all", // all | active | waiting | done
   expandedResults: new Set(),
+  resMore: new Set(), // jobId ที่กดปุ่ม "เพิ่มเติม" ในแท็บผลงานไว้ (คงไว้ข้ามการวาดใหม่)
   spark: [], // ตัวอย่างต้นทุนวันนี้ย้อนหลัง [{t, v}] 1 จุดต่อนาที (เก็บใน localStorage)
   returnFocus: null, // ปุ่มที่เปิด drawer — คืนโฟกัสให้เมื่อปิด
   requests: new Map(), // เรื่องที่รอคน (server/approvals.js): ขออนุญาตใช้เครื่องมือ / AI ถามกลางงาน — id -> request
@@ -1081,7 +1084,7 @@ function taskRow(t) {
 }
 
 /** ชิปบอกว่าใครสั่งโจทย์ (ระบบภายนอกผ่านโทเคน), ผู้ขอ, แผนจากภายนอก, ผลส่ง webhook, คลาวด์, push */
-function originChips(j) {
+function originChips(j, { channels = true } = {}) { // channels:false = ไม่รวมป้ายคลาวด์/git (แท็บผลงานมีแถวของมันเองในส่วนที่กาง)
   const parts = [];
   if (j.routine) parts.push(`<a class="chip src" href="/routines" title="สั่งโดยงานประจำตามเวลา (หน้า /routines)">${icon("clock", "sm")} งานประจำ: ${esc(j.routine.name)}</a>`);
   if (j.voice) parts.push(`<span class="chip src" title="สั่งด้วยเสียง (แดชบอร์ด หรือ voice note ใน Telegram)">${icon("microphone", "sm")} สั่งด้วยเสียง</span>`);
@@ -1092,7 +1095,7 @@ function originChips(j) {
   if (j.planSource === "external" && !j.watch) parts.push(`<span class="chip src" title="แผนงานถูกส่งมาพร้อมโจทย์ กัปตันตรวจและเติม QA">${icon("clipboard-list", "sm")} แผนจากภายนอก</span>`);
   if (j.webhook) parts.push(`<span class="chip ${j.webhook.status === "sent" ? "done" : j.webhook.status === "failed" ? "failed" : "running"}" title="${esc(j.webhook.url)}${j.webhook.error ? ` — ${esc(j.webhook.error)}` : ""}">${icon("broadcast", "sm")} ${j.webhook.status === "sent" ? "แจ้งผลแล้ว" : j.webhook.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
   if (j.restored?.from && j.restored.from !== "done") parts.push(`<span class="chip src" title="โจทย์นี้ถูกโหลดกลับมาจากฐานข้อมูลหลังรีสตาร์ต (สถานะเดิม: ${esc(j.restored.from)})">${icon("database", "sm")} หลังรีสตาร์ต</span>`);
-  parts.push(storageChip(j), gitChip(j));
+  if (channels) parts.push(storageChip(j), gitChip(j));
   return parts.filter(Boolean).join(" ");
 }
 const STORAGE_TH = { uploading: "กำลังอัปโหลดขึ้นคลาวด์…", uploaded: "เก็บบนคลาวด์แล้ว", failed: "อัปโหลดคลาวด์ไม่สำเร็จ" };
@@ -1210,10 +1213,10 @@ function downloadText(name, text, type = "text/markdown") {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 /** ส่วนคลาวด์/push ของการ์ดผลงาน: ลิงก์บนคลาวด์ + ปุ่มอนุมัติ push */
-function onlineSection(j) {
+function onlineSection(j, part = "all") { // part: "push" = เฉพาะกล่องอนุมัติ push ที่รอคุณ (แสดงเสมอ) · "rest" = ลิงก์คลาวด์ + สถานะ push อื่น (ในส่วนที่กาง) · "all"
   const rows = [];
   const s = j.storage;
-  if (s) {
+  if (s && part !== "push") {
     if (s.status === "uploaded") rows.push(`<div class="outdir">${icon("cloud")} <a href="${esc(s.url)}" target="_blank" rel="noopener" title="เปิดได้เมื่อ bucket เป็นสาธารณะหรือตั้ง S3_PUBLIC_URL">${esc(s.bucket)}/${esc(s.keyPrefix)}/</a> <span class="r-sub">${s.files} ไฟล์ · ${(s.bytes / 1024).toFixed(1)} KB${(s.skipped || []).length ? ` · ข้าม ${s.skipped.length}` : ""}</span> <button type="button" class="btn small ghost" data-copytext="${esc(s.resultUrl || s.url)}">${icon("copy", "sm")} คัดลอกลิงก์ result.md</button></div>`);
     else if (s.status === "failed") rows.push(`<div class="outdir" style="color:var(--bad-text)">${icon("cloud")} ${esc(s.error || "อัปโหลดไม่สำเร็จ")}</div>`);
     else rows.push(`<div class="outdir">${icon("cloud")} กำลังอัปโหลดขึ้น ${esc(s.bucket)}/${esc(s.keyPrefix)}/ …</div>`);
@@ -1221,10 +1224,11 @@ function onlineSection(j) {
   const g = j.git;
   if (g) {
     const where = `${esc(g.branch)} → ${esc(g.remote)}${g.remoteHost ? ` (${esc(g.remoteHost)})` : ""}`;
-    if (g.status === "pending" || g.status === "failed") rows.push(`<div class="outdir push-controls" data-push-box="${j.id}">${icon("git-branch")} ${where}${g.status === "failed" ? ` <span style="color:var(--bad-text)">— ${esc(g.error || "ไม่สำเร็จ")}</span>` : ""}
+    if (g.status === "pending" || g.status === "failed") { if (part !== "rest") rows.push(`<div class="outdir push-controls" data-push-box="${j.id}">${icon("git-branch")} ${where}${g.status === "failed" ? ` <span style="color:var(--bad-text)">— ${esc(g.error || "ไม่สำเร็จ")}</span>` : ""}
       <input type="text" class="note" placeholder="หมายเหตุ (ไม่บังคับ)" aria-label="หมายเหตุสำหรับ push" />
       <button type="button" class="btn small ok" data-push="${j.id}">${icon("upload", "sm")} ${g.status === "failed" ? "ลอง push ใหม่" : `Push ไป ${esc(g.remote)}`}</button>
-      <button type="button" class="btn small danger" data-nopush="${j.id}">${icon("x", "sm")} ไม่ push</button></div>`);
+      <button type="button" class="btn small danger" data-nopush="${j.id}">${icon("x", "sm")} ไม่ push</button></div>`); }
+    else if (part === "push") { /* สถานะ push อื่น ๆ อยู่ในส่วนที่กาง */ }
     else if (g.status === "pushed") rows.push(`<div class="outdir">${icon("git-branch")} ${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${where}</a>` : where} <span class="r-sub">${esc((g.commit || "").slice(0, 7))} · ${g.mode === "patch" ? "HEAD + patch + ผลงาน" : "เฉพาะผลงาน"}</span> <button type="button" class="btn small ghost" data-copytext="${esc(g.url || g.branch)}">${icon("copy", "sm")} คัดลอก</button></div>`);
     else if (g.status === "pushing") rows.push(`<div class="outdir">${icon("git-branch")} กำลัง push ${where} …</div>`);
     else if (g.status === "rejected") rows.push(`<div class="outdir">${icon("git-branch")} ไม่ push ${where}${g.note ? ` — ${esc(g.note)}` : ""}</div>`);
@@ -1232,17 +1236,48 @@ function onlineSection(j) {
   }
   return rows.join("");
 }
+/** ป้ายที่ต้องเห็นแม้ยังไม่กางผลงาน: สิ่งที่กำลังเกิดขึ้นหรือล้มเหลว — ของที่สำเร็จแล้ว (แจ้งผลแล้ว / เก็บบนคลาวด์แล้ว / push แล้ว) และที่มาของโจทย์ อยู่ในส่วนที่กาง
+ *  (push ที่รอคุณอนุมัติไม่ต้องมีป้าย: กล่องอนุมัติของมันแสดงใต้แถวเสมอ) */
+function resultFlags(j) {
+  const out = [], g = j.git, s = j.storage, w = j.webhook, f = j.factCheck;
+  if (g && g.status === "pushing") out.push(gitChip(j));
+  if (s && s.status !== "uploaded") out.push(storageChip(j));
+  if (w && w.status !== "sent") out.push(`<span class="chip ${w.status === "failed" ? "failed" : "running"}" title="${esc(w.url)}${w.error ? ` — ${esc(w.error)}` : ""}">${icon("broadcast", "sm")} ${w.status === "failed" ? "แจ้งผลไม่สำเร็จ" : "กำลังแจ้งผล"}</span>`);
+  if (f?.status === "running") out.push(`<span class="chip running">${icon("zoom-check", "sm")} กำลังตรวจข้อเท็จจริง</span>`);
+  else if (f?.status === "failed") out.push(`<span class="chip failed" title="${esc(f.error || "")}">${icon("zoom-check", "sm")} ตรวจข้อเท็จจริงไม่สำเร็จ</span>`);
+  return out.join("");
+}
+/** ส่วนที่กางของผลงานหนึ่งโจทย์ เรียงตามที่ใช้: เครื่องมือ → ที่มาและการส่งมอบ (กล่องเดียว) → ผลตรวจข้อเท็จจริง → ไฟล์ → ผลลัพธ์ */
+function resultBody(j) {
+  const done = j.status === "done", speaking = voiceState.speakingJob === j.id, more = S.resMore.has(j.id);
+  const files = j.deliverables || [];
+  const extra = [ // เครื่องมือที่ใช้นาน ๆ ครั้ง ซ่อนหลังปุ่ม "เพิ่มเติม"
+    done ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : "",
+    j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : "",
+  ].filter(Boolean);
+  const chips = originChips(j, { channels: false }), online = onlineSection(j, "rest");
+  return `<div class="actions">
+      <button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button>
+      <button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>
+      ${done && j.result ? `<button type="button" class="btn small ghost" data-speak="${j.id}" aria-pressed="${speaking ? "true" : "false"}" title="อ่านสรุปผลงานออกเสียง (เสียงภาษาไทยในเครื่อง)">${icon(speaking ? "stop" : "volume", "sm")} ${speaking ? "หยุดอ่าน" : "อ่านออกเสียง"}</button>` : ""}
+      ${done && j.result ? `<button type="button" class="btn small ghost" data-factcheck="${j.id}"${j.factCheck?.status === "running" ? " disabled" : ""} title="ให้ QA ตรวจข้อความสำคัญกับเว็บที่อ้างและความรู้บริษัท แล้วติดป้าย ถูก / ไม่ถูก / ตรวจไม่ได้">${icon("zoom-check", "sm")} ${j.factCheck?.status === "done" ? "ตรวจข้อเท็จจริงอีกครั้ง" : "ตรวจข้อเท็จจริง"}</button>` : ""}
+      ${extra.length ? `<button type="button" class="btn small ghost res-more" data-resmore="${j.id}" aria-expanded="${more ? "true" : "false"}" title="เครื่องมืออื่นของผลงานนี้">${icon("chevron-down", "sm")} เพิ่มเติม</button>${more ? extra.join("") : ""}` : ""}
+    </div>
+    ${chips || online ? `<div class="res-info">${chips ? `<div class="chips">${chips}</div>` : ""}${online}</div>` : ""}
+    ${factCheckSection(j)}
+    ${files.length ? `<div class="res-files"><div class="res-label">${icon("photo", "sm")} ไฟล์ภาพที่ทีมสร้าง ${files.length} ไฟล์</div>${fileThumbs(files)}</div>` : ""}
+    <div class="md">${j.result ? mdToHtml(j.result, j.id) : `<p class="muted">${j.status === "failed" ? `โจทย์ล้มเหลว${j.error ? `: ${esc(j.error)}` : ""} — ผลงานที่เสร็จแล้วยังอยู่ในโฟลเดอร์ผลงาน` : "(ไม่มีผลลัพธ์)"}</p>`}</div>`;
+}
 function renderResults() {
   const jobs = [...S.jobs.values()].filter((j) => j.status === "done" || j.status === "failed").sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0));
+  // แถวที่ยังไม่กาง = ชื่อโจทย์ + ข้อเท็จจริงหนึ่งบรรทัด + ดาวน์โหลด (+ สิ่งที่กำลังเกิด/ล้มเหลว และกล่องอนุมัติ push ที่รอคุณ)
+  // เครื่องมือ ที่มา การส่งมอบ ไฟล์ และผลลัพธ์อยู่ในส่วนที่กาง (resultBody) — รายการจึงไล่อ่านได้ทีละสองบรรทัด
   setHtml($("#tab-results"), jobs.length
-    ? jobs.map((j) => { const open = S.expandedResults.has(j.id); return `<div class="result">
+    ? jobs.map((j) => { const open = S.expandedResults.has(j.id), files = (j.deliverables || []).length; return `<div class="result${open ? " open" : ""}">
         <button type="button" class="head" data-result="${j.id}" aria-expanded="${open ? "true" : "false"}" aria-controls="result-${j.id}">${icon("chevron-down", "chev")}<span class="goal">${esc(j.goal)}</span><span class="chip ${esc(j.status)}">${esc(STATUS_TH[j.status])}</span></button>
-        <div class="meta">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย ${projChip(j)} ${originChips(j)}</div>
-        <div class="actions"><button type="button" class="btn small" data-download="${j.id}">${icon("download", "sm")} ดาวน์โหลด .md</button><button type="button" class="btn small ghost" data-copy="${j.id}">${icon("copy", "sm")} คัดลอกผลลัพธ์</button>${j.outputDir ? `<button type="button" class="btn small ghost" data-copytext="${esc(j.outputDir)}" title="${esc(j.outputDir)}">${icon("folder", "sm")} คัดลอกพาธโฟลเดอร์</button>` : ""}${j.status === "done" ? `<button type="button" class="btn small ghost" data-backlog-from="${j.id}" title="ดึงหัวข้อย่อยใต้ “ขั้นตอนถัดไป / ข้อเสนอแนะ / สิ่งที่ยังค้าง” ในผลลัพธ์มาเป็นงานค้าง">${icon("clipboard-list", "sm")} เพิ่มงานค้างจากผลงาน</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-speak="${j.id}" aria-pressed="${voiceState.speakingJob === j.id ? "true" : "false"}" title="อ่านสรุปผลงานออกเสียง (เสียงภาษาไทยในเครื่อง)">${icon(voiceState.speakingJob === j.id ? "stop" : "volume", "sm")} ${voiceState.speakingJob === j.id ? "หยุดอ่าน" : "อ่านออกเสียง"}</button>` : ""}${j.status === "done" && j.result ? `<button type="button" class="btn small ghost" data-factcheck="${j.id}"${j.factCheck?.status === "running" ? " disabled" : ""} title="ให้ QA ตรวจข้อความสำคัญกับเว็บที่อ้างและความรู้บริษัท แล้วติดป้าย ถูก / ไม่ถูก / ตรวจไม่ได้">${icon("zoom-check", "sm")} ${j.factCheck?.status === "done" ? "ตรวจข้อเท็จจริงอีกครั้ง" : "ตรวจข้อเท็จจริง"}</button>` : ""}</div>
-        ${factCheckSection(j)}
-        ${onlineSection(j)}
-        ${(j.deliverables || []).length ? `<div class="outdir">${icon("photo")} ไฟล์ภาพที่ทีมสร้าง ${j.deliverables.length} ไฟล์ <span class="r-sub">(คลิกเปิดขนาดเต็ม)</span></div>${fileThumbs(j.deliverables)}` : ""}
-        <div id="result-${j.id}"${open ? "" : " hidden"}>${open ? `<div class="md">${j.result ? mdToHtml(j.result, j.id) : `<p class="muted">${j.status === "failed" ? `โจทย์ล้มเหลว${j.error ? `: ${esc(j.error)}` : ""} — ผลงานที่เสร็จแล้วยังอยู่ในโฟลเดอร์ผลงาน` : "(ไม่มีผลลัพธ์)"}</p>`}</div>` : ""}</div>
+        <div class="meta"><span class="facts">${fmtMs(j.durationMs)} · ${usd(j.costUsd)} · ${j.taskIds.length} งานย่อย${files ? ` · ${files} ไฟล์ภาพ` : ""}</span>${projChip(j)}${open ? "" : resultFlags(j)}${open ? "" : `<button type="button" class="btn small ghost quick-dl" data-download="${j.id}" title="ดาวน์โหลดผลลัพธ์เป็นไฟล์ .md โดยไม่ต้องกางดู">${icon("download", "sm")} ดาวน์โหลด .md</button>`}</div>
+        ${onlineSection(j, "push")}
+        <div id="result-${j.id}" class="res-body"${open ? "" : " hidden"}>${open ? resultBody(j) : ""}</div>
       </div>`; }).join("")
     : `<div class="empty">${icon("file-text")}<div>ยังไม่มีผลงานที่เสร็จ — โจทย์ที่เสร็จหรือล้มเหลวจะมาอยู่ที่นี่พร้อมปุ่มดาวน์โหลด</div></div>`);
 }
@@ -2090,6 +2125,8 @@ document.addEventListener("click", async (e) => {
   if (filt) { S.taskFilter = filt.dataset.filter; store.set("grock.taskFilter", S.taskFilter); renderTasks(); $(`#tab-tasks [data-filter="${S.taskFilter}"]`)?.focus(); return; }
   const cd = el.closest("[data-collapse-done]");
   if (cd) { const expand = cd.dataset.collapseDone === "expand"; [...S.jobs.values()].filter((j) => j.status === "done" || j.status === "failed").forEach((j) => { S.userToggled.add(j.id); expand ? S.collapsed.delete(j.id) : S.collapsed.add(j.id); }); renderTasks(); $("#tab-tasks [data-collapse-done]")?.focus(); return; }
+  const resMore = el.closest("[data-resmore]"); // ปุ่ม "เพิ่มเติม" ในผลงานที่กาง: โชว์/ซ่อนเครื่องมือที่ใช้นาน ๆ ครั้ง
+  if (resMore) { const id = resMore.dataset.resmore; S.resMore.has(id) ? S.resMore.delete(id) : S.resMore.add(id); renderResults(); $(`#tab-results [data-resmore="${id}"]`)?.focus(); return; }
   const resHead = el.closest("[data-result]");
   if (resHead) { const id = resHead.dataset.result; S.expandedResults.has(id) ? S.expandedResults.delete(id) : S.expandedResults.add(id); renderResults(); $(`#tab-results [data-result="${id}"]`)?.focus(); return; }
   const copyText = el.closest("[data-copytext]");
