@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // fake-brain-codex.mjs — codex CLI จำลองสำหรับเทสต์สมองแบบ CLI (server/brain.js) — ไม่เรียกโมเดลจริง
 //   --version · login status · exec --json ... -o <ไฟล์> [--output-schema <ไฟล์>] [--image=<ไฟล์>] [-c mcp_servers.grock.url="…"] -  (prompt ทาง stdin)
-//   โหมดจากไฟล์ควบคุม FAKE_BRAIN_CTL (คำที่สอง) หรือ FAKE_CODEX_MODE: ok | quota | tool (เรียกเครื่องมือผ่าน MCP ก่อนตอบ)
+//   โหมดจากไฟล์ควบคุม FAKE_BRAIN_CTL (คำที่สอง) หรือ FAKE_CODEX_MODE: ok | quota | tool (เรียกเครื่องมือผ่าน MCP ก่อนตอบ) | noimage
+//   prompt สร้างภาพ (ขึ้นต้น "ใช้เครื่องมือเจนรูป") → เขียน PNG ลง $CODEX_HOME/generated_images/<thread>/ (noimage = ไม่เขียน · quota = turn.failed)
 //   FAKE_BRAIN_LOG = ไฟล์ที่บันทึก args/env ที่ได้รับ
 import fs from "node:fs";
+import path from "node:path";
 
 const argv = process.argv.slice(2);
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
@@ -34,6 +36,25 @@ function sample(schema, key = "") {
 let stdin = "";
 for await (const c of process.stdin) stdin += c;
 const m = mode();
+if (stdin.startsWith("ใช้เครื่องมือเจนรูป")) { // สร้างภาพ (adapters/image.js provider codex): เขียน PNG ลง $CODEX_HOME/generated_images/<thread>/ แบบ codex จริง
+  const { encodePng } = await import("../../server/adapters/image.js");
+  const thread = `fake-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  if (process.env.FAKE_BRAIN_LOG) fs.appendFileSync(process.env.FAKE_BRAIN_LOG, `${JSON.stringify({ cli: "codex-image", argv, mode: m, hasApiKey: Boolean(process.env.OPENAI_API_KEY), prompt: stdin.slice(0, 400) })}\n`);
+  out({ type: "thread.started", thread_id: thread });
+  if (m === "quota") { out({ type: "turn.failed", error: { message: "You've hit your usage limit for image generation." } }); process.exit(1); }
+  if (m !== "noimage") {
+    const dir = path.join(process.env.CODEX_HOME, "generated_images", thread);
+    fs.mkdirSync(dir, { recursive: true });
+    const portrait = /แนวตั้ง/.test(stdin);
+    const w = portrait ? 4 : 6, h = portrait ? 6 : 4;
+    fs.writeFileSync(path.join(dir, "ig_0001.png"), encodePng(w, h, Buffer.alloc(w * h * 3, 200)));
+  }
+  out({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: m === "noimage" ? "ขออภัย สร้างภาพนี้ไม่ได้" : "DONE" } });
+  const last = opt("-o");
+  if (last) fs.writeFileSync(last, m === "noimage" ? "ขออภัย สร้างภาพนี้ไม่ได้" : "DONE", "utf8");
+  out({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 1 } });
+  process.exit(0);
+}
 const configs = argv.flatMap((a, i) => (a === "-c" ? [argv[i + 1]] : []));
 const images = argv.filter((a) => a.startsWith("--image=")).map((a) => a.slice(8));
 if (process.env.FAKE_BRAIN_LOG) fs.appendFileSync(process.env.FAKE_BRAIN_LOG, `${JSON.stringify({ cli: "codex", argv, mode: m, hasApiKey: Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY), configs, images: images.map((f) => fs.existsSync(f)), prompt: stdin.slice(0, 200) })}\n`);

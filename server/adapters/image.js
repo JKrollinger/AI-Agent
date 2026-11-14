@@ -1,7 +1,8 @@
 // adapters/image.js — เครื่องมือ "สร้างภาพ" ของทีม AI: prompt → ไฟล์ PNG
 //
 // ผู้ให้บริการ (ตั้งใน .env เท่านั้น — ห้ามใส่คีย์ใน project.json/โค้ด/แชต):
-//   IMAGE_PROVIDER=none|openai|google|stability   none (ค่าเริ่มต้น) = ไม่เรียกบริการจริง สร้าง PNG placeholder (พื้นสี + ข้อความ prompt) ขนาดจริง
+//   IMAGE_PROVIDER=none|openai|google|stability|codex   none (ค่าเริ่มต้น) = ไม่เรียกบริการจริง สร้าง PNG placeholder (พื้นสี + ข้อความ prompt) ขนาดจริง
+//   (ไม่ต้องมีคีย์) codex → `codex exec` ที่ล็อกอินด้วย ChatGPT ใช้เครื่องมือสร้างภาพของแพ็กเกจ (โควตาภาพของ ChatGPT ไม่คิดเงินเพิ่ม) แล้วเก็บไฟล์จาก $CODEX_HOME/generated_images — docs/25-brain.md §8
 //   OPENAI_API_KEY        openai   → POST https://api.openai.com/v1/images/generations  (model gpt-image-2 ค่าเริ่มต้น; gpt-image-2.5-*, gpt-image-1.5, gpt-image-1[-mini] ใช้ได้)
 //   GOOGLE_API_KEY        google   → POST https://generativelanguage.googleapis.com/v1beta/interactions (Interactions API; model gemini-3.1-flash-image ค่าเริ่มต้น, gemini-3-pro-image)
 //   STABILITY_API_KEY     stability→ POST https://api.stability.ai/v2beta/stable-image/generate/{core|ultra|sd3} (multipart; IMAGE_MODEL=core|ultra|sd3.5-large|sd3.5-large-turbo|sd3.5-medium|sd3.5-flash)
@@ -19,11 +20,17 @@
 // ไม่เพิ่ม dependency: ใช้ fetch/FormData/zlib ของ Node เอง
 import crypto from "node:crypto";
 import zlib from "node:zlib";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { findCodexCli, spawnArgs } from "../clis.js";
 
 export const IMAGE_TOOL_NAME = "generate_image";
-export const IMAGE_PROVIDERS = ["none", "openai", "google", "stability"];
+export const IMAGE_PROVIDERS = ["none", "openai", "google", "stability", "codex"];
 export const DEFAULT_IMAGE_ROLES = ["marketer", "engineer"];
-const DEFAULT_MODEL = { openai: "gpt-image-2", google: "gemini-3.1-flash-image", stability: "core" };
+const DEFAULT_MODEL = { openai: "gpt-image-2", google: "gemini-3.1-flash-image", stability: "core", codex: "chatgpt-image" };
+const NO_KEY = new Set(["none", "codex"]); // ผู้ให้บริการที่ไม่ใช้คีย์ API
 const DEFAULT_BASE = { openai: "https://api.openai.com", google: "https://generativelanguage.googleapis.com", stability: "https://api.stability.ai" };
 const KEY_ENV = { openai: "OPENAI_API_KEY", google: "GOOGLE_API_KEY", stability: "STABILITY_API_KEY" };
 
@@ -59,8 +66,8 @@ export function imageConfig(env = process.env) {
   const warnings = [], errors = [];
   let provider = String(env.IMAGE_PROVIDER || "none").trim().toLowerCase();
   if (!IMAGE_PROVIDERS.includes(provider)) { errors.push(`IMAGE_PROVIDER "${provider}" ไม่รู้จัก (ใช้ ${IMAGE_PROVIDERS.join("|")}) — ใช้ none`); provider = "none"; }
-  const apiKey = provider === "none" ? "" : String(env[KEY_ENV[provider]] || "").trim();
-  if (provider !== "none" && apiKey.length < 8) { errors.push(`IMAGE_PROVIDER=${provider} แต่ไม่มี ${KEY_ENV[provider]} ใน .env — จะใช้ภาพ placeholder แทน`); }
+  const apiKey = NO_KEY.has(provider) ? "" : String(env[KEY_ENV[provider]] || "").trim();
+  if (!NO_KEY.has(provider) && apiKey.length < 8) { errors.push(`IMAGE_PROVIDER=${provider} แต่ไม่มี ${KEY_ENV[provider]} ใน .env — จะใช้ภาพ placeholder แทน`); }
   const roles = String(env.IMAGE_TOOL_ROLES ?? DEFAULT_IMAGE_ROLES.join(",")).split(",").map((r) => r.trim().toLowerCase()).filter(Boolean);
   const usd = env.IMAGE_USD_PER_IMAGE === undefined || env.IMAGE_USD_PER_IMAGE === "" ? null : Number(env.IMAGE_USD_PER_IMAGE);
   if (usd !== null && !(Number.isFinite(usd) && usd >= 0)) warnings.push(`IMAGE_USD_PER_IMAGE "${env.IMAGE_USD_PER_IMAGE}" ไม่ใช่ตัวเลข — ใช้ตารางราคา`);
@@ -68,10 +75,10 @@ export function imageConfig(env = process.env) {
   const baseUrl = String(env.IMAGE_API_BASE || "").trim().replace(/\/+$/, "") || DEFAULT_BASE[provider] || "";
   return {
     enabled: env.TOOLS_ENABLED !== "0" && env.IMAGE_TOOL !== "0",
-    provider, model, apiKey, baseUrl, live: provider !== "none" && apiKey.length >= 8,
+    provider, model, apiKey, baseUrl, live: provider === "codex" || (provider !== "none" && apiKey.length >= 8),
     quality: String(env.IMAGE_QUALITY || "").trim().toLowerCase() || (provider === "google" ? "1K" : "medium"),
     maxPerTask: Math.round(num(env.IMAGE_MAX_PER_TASK, 4, 1, 20)),
-    roles, timeoutMs: num(env.IMAGE_TIMEOUT_MS, 120_000, 1000, 600_000), attempts: Math.round(num(env.IMAGE_ATTEMPTS, 3, 1, 10)), retryMs: num(env.IMAGE_RETRY_MS, 1500, 10, 60_000),
+    roles, timeoutMs: num(env.IMAGE_TIMEOUT_MS, provider === "codex" ? 360_000 : 120_000, 1000, 900_000), attempts: Math.round(num(env.IMAGE_ATTEMPTS, provider === "codex" ? 1 : 3, 1, 10)), retryMs: num(env.IMAGE_RETRY_MS, 1500, 10, 60_000),
     usdPerImage: usd !== null && Number.isFinite(usd) && usd >= 0 ? usd : null,
     warnings, errors,
   };
@@ -366,7 +373,96 @@ async function callStability({ cfg, prompt, style, size, opts }) {
 }
 export const stabilityCost = (model) => IMAGE_PRICING.stability[String(model || "core").toLowerCase()] ?? IMAGE_PRICING.stability.core;
 
-const CALLERS = { openai: callOpenAI, google: callGoogle, stability: callStability };
+const CALLERS = { openai: callOpenAI, google: callGoogle, stability: callStability, codex: callCodex };
+
+// ---------------------------------------------------------------------------
+// codex: `codex exec` (ล็อกอิน ChatGPT) ใช้เครื่องมือสร้างภาพของแพ็กเกจ → หาไฟล์ใหม่ใน $CODEX_HOME/generated_images
+//   ทีละภาพ (คิว) · ไม่ส่ง OPENAI_API_KEY ให้โปรเซสลูก (ใช้การล็อกอินแพ็กเกจ) · ไม่โหลด config/MCP ส่วนตัว · sandbox read-only
+// ---------------------------------------------------------------------------
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+function listImages(root, depth = 4) {
+  const found = new Map();
+  const walk = (dir, level) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (level < depth) walk(full, level + 1); }
+      else if (IMAGE_EXTS.has(path.extname(e.name).toLowerCase())) { try { found.set(full, fs.statSync(full).mtimeMs); } catch {} }
+    }
+  };
+  walk(root, 0);
+  return found;
+}
+const ASPECT_TH = { square: "สี่เหลี่ยมจัตุรัส 1:1", portrait: "แนวตั้ง", landscape: "แนวนอน" };
+/** ข้อความที่ส่งให้ codex (pure — มี unit test) */
+export function codexImagePrompt(prompt, style, size) {
+  return [
+    "ใช้เครื่องมือเจนรูปของคุณสร้างภาพเดียว ห้ามรันคำสั่ง shell ห้ามเขียนไฟล์ ห้ามถามกลับ ให้คงทุกรายละเอียดไว้ ข้อความในภาพต้องตรงตามที่เขียนทุกตัวอักษร (รวมภาษาไทย) เสร็จแล้วตอบแค่ DONE",
+    `สัดส่วนภาพ: ${ASPECT_TH[size.orientation] || size.aspect} (${size.width}x${size.height})`,
+    "",
+    "คำบรรยายภาพ:",
+    withStyle(prompt, style),
+  ].join("\n");
+}
+let codexQueue = Promise.resolve();
+async function callCodex({ cfg, prompt, style, size, opts }) {
+  const run = () => codexOnce({ cfg, prompt, style, size, opts });
+  const p = codexQueue.then(run, run);
+  codexQueue = p.catch(() => {});
+  return p;
+}
+function codexOnce({ prompt, style, size, opts }) {
+  const cli = findCodexCli();
+  if (!cli.bin) throw new ImageProviderError(cli.error, { provider: "codex", code: "unavailable" });
+  const root = path.join(codexHome(), "generated_images");
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "grock-image-"));
+  const last = path.join(work, "last.txt");
+  const before = listImages(root);
+  const started = Date.now();
+  const env = { ...process.env };
+  for (const k of ["OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"]) delete env[k];
+  const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "--color", "never", "-C", work, "-o", last, "-"];
+  return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) return reject(Object.assign(new Error("งานถูกยกเลิก"), { name: "AbortError" }));
+    let child;
+    try { child = spawn(cli.launch.cmd, spawnArgs(cli.launch, args), { cwd: work, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: cli.launch.shell }); }
+    catch (e) { return reject(new ImageProviderError(`เปิด codex ไม่ได้: ${e.message}`, { provider: "codex", code: "unavailable" })); }
+    let out = "", err = "", killed = null;
+    const kill = (why) => { killed = why; try { child.kill(); } catch {} };
+    const timer = setTimeout(() => kill("timeout"), opts.timeoutMs);
+    const onAbort = () => kill("abort");
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    child.stdout.on("data", (c) => { out += c; });
+    child.stderr.on("data", (c) => { err = (err + c).slice(-4000); });
+    child.stdin.on("error", () => {});
+    child.on("error", (e) => { clearTimeout(timer); reject(new ImageProviderError(`เปิด codex ไม่ได้: ${e.message}`, { provider: "codex", code: "unavailable" })); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      const finish = (fn) => { try { fn(); } finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch {} } };
+      finish(() => {
+        if (killed === "abort") return reject(Object.assign(new Error("งานถูกยกเลิก"), { name: "AbortError" }));
+        const thread = (/"thread_id"\s*:\s*"([^"]+)"/.exec(out) || [])[1] || null;
+        const after = listImages(root);
+        let fresh = [...after.entries()].filter(([f, m]) => before.get(f) !== m && m >= started - 2000);
+        if (thread) { const inThread = fresh.filter(([f]) => f.split(path.sep).includes(thread)); if (inThread.length) fresh = inThread; }
+        if (!fresh.length) fresh = [...listImages(work, 2).entries()];
+        fresh.sort((a, b) => b[1] - a[1]);
+        if (fresh.length) return resolve({ buffer: fs.readFileSync(fresh[0][0]), usage: null, costUsd: 0, meta: { source: "codex", thread, file: path.basename(fresh[0][0]) } });
+        let said = "";
+        try { said = fs.readFileSync(last, "utf8").trim(); } catch {}
+        const failed = (/"type"\s*:\s*"turn\.failed"[^\n]*"message"\s*:\s*"([^"]+)"/.exec(out) || [])[1] || "";
+        const msg = (failed || said || err.trim().split("\n").filter((l) => !/rmcp::transport/.test(l)).slice(-2).join(" ") || `codex จบด้วย code ${code}`).replace(/\s+/g, " ").slice(0, 300);
+        if (killed === "timeout") return reject(new ImageProviderError(`codex สร้างภาพเกิน ${Math.round(opts.timeoutMs / 1000)} วินาที`, { provider: "codex", code: "timeout" }));
+        const quota = /usage limit|limit reached|quota|rate.?limit|too many requests/i.test(msg);
+        reject(new ImageProviderError(quota ? `โควตาสร้างภาพของ ChatGPT หมด (${msg})` : `codex ไม่ได้สร้างภาพ: ${msg}`, { provider: "codex", code: quota ? "quota" : "no_image" }));
+      });
+    });
+    child.stdin.end(codexImagePrompt(prompt, style, size));
+  });
+}
 
 /**
  * สร้างภาพ 1 รูป → { ok, buffer, mime, ext, width, height, provider, model, costUsd, ms, attempts, placeholder, meta, usage }
