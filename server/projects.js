@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { ROLES, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH, KNOWN_TOOL_NAMES } from "./agents.js";
 import { deliverablesMarkdown } from "./storage.js"; // storage.js ไม่ import อะไรของระบบ จึงไม่เกิดวงจร import
 import { DATA_DIR } from "./business.js"; // โฟลเดอร์ข้อมูลของธุรกิจที่เปิดอยู่ (ธุรกิจหลัก = GROCK_DATA_DIR หรือ <ราก>/data) — docs/23-businesses.md
+import { SIZE_PRESETS } from "./adapters/image.js";
+import { MAX_IMAGE_BRIEF_CHARS, MAX_IMAGE_REFS, POST_RUNNERS, IMAGE_REF_EXTS, postAllowed } from "./image-kit.js"; // ชุดภาพประจำโปรเจกต์ (.grock/image.md + project.json image)
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTROL_CENTER_ROOT = path.resolve(here, "..");
@@ -56,6 +58,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   cache: { ttl: "5m" },
   // ส่งผลงานขึ้น remote เป็น branch grock/<jobId> ด้วย git CLI ของเครื่อง (gitpush.js) — ปิดเป็นค่าเริ่มต้น และต้องกดอนุมัติบนแดชบอร์ดก่อน push ทุกครั้ง
   git: { pushBranch: false, remote: "origin" },
+  // ชุดภาพประจำโปรเจกต์ (image-kit.js, docs/07 ข้อ 9.1) — บรีฟภาพอยู่ที่ .grock/image.md
+  // size = ขนาดเริ่มต้นเมื่อ AI ไม่ระบุ · references = [{ file, note }] แนบทุกภาพ (ไม่เกิน 5) · post = { run, script, args, timeoutSec, ext, note } ขั้นหลังเจน (ต้องเปิด IMAGE_POST_PROJECTS)
+  image: { size: "", references: [], post: null },
 });
 const GIT_REMOTE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -511,6 +516,7 @@ function normalizeConfig(raw, warnings) {
       for (const k of Object.keys(toolsRaw)) if (k !== "image" && k !== "mcp") warnings.push(`tools: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
     }
   }
+  const image = normalizeImageConfig(c.image, warnings);
   // ชื่อแม่แบบที่ใช้สร้าง .grock/ (ไว้แสดงใน context/doctor ไม่มีผลต่อการทำงาน)
   let template = "";
   if (c.template !== undefined && c.template !== null && c.template !== "") {
@@ -543,7 +549,79 @@ function normalizeConfig(raw, warnings) {
     output: { dir: outDirOk ? outDir : DEFAULT_CONFIG.output.dir },
     cache: { ttl: c.cache?.ttl === "1h" ? "1h" : "5m" },
     git: { pushBranch: gitRaw.pushBranch === true, remote: gitRemote },
+    image,
   };
+}
+
+const IMAGE_SIZE_RE = /^(?:[a-z0-9]{2,12}|\d{2,5}x\d{2,5}|\d{1,2}:\d{1,2})$/;
+/** project.json "image" → { size, references: [{ file, note }], post } (ค่าผิด = เตือนแล้วข้าม; ตรวจ path จริงตอน loadPack) */
+function normalizeImageConfig(raw, warnings) {
+  const out = { size: "", references: [], post: null };
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== "object" || Array.isArray(raw)) { warnings.push('image ต้องเป็น object { "size", "references", "post" } — ข้าม'); return out; }
+  for (const k of Object.keys(raw)) if (!["size", "references", "post"].includes(k)) warnings.push(`image: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
+  if (raw.size !== undefined && raw.size !== "") {
+    const s = String(raw.size).trim().toLowerCase();
+    if (IMAGE_SIZE_RE.test(s) && (SIZE_PRESETS[s] || !/^[a-z]/.test(s))) out.size = s;
+    else warnings.push(`image.size "${stripCtl(String(raw.size)).slice(0, 30)}" ต้องเป็น ${Object.keys(SIZE_PRESETS).join("/")} หรือ WxH หรือ a:b — ข้าม`);
+  }
+  const refs = raw.references === undefined ? [] : Array.isArray(raw.references) ? raw.references : null;
+  if (!refs) warnings.push("image.references ต้องเป็นอาร์เรย์ — ข้าม");
+  for (const r of (refs || []).slice(0, MAX_IMAGE_REFS)) {
+    const file = typeof r === "string" ? r : r && typeof r === "object" ? r.file : "";
+    if (typeof file !== "string" || !file.trim()) { warnings.push("image.references: ต้องเป็น path หรือ { file, note } — ข้าม"); continue; }
+    out.references.push({ file: file.trim(), note: typeof r === "object" && typeof r.note === "string" ? stripCtl(r.note).trim().slice(0, 240) : "" });
+  }
+  if ((refs || []).length > MAX_IMAGE_REFS) warnings.push(`image.references: ใช้ได้ไม่เกิน ${MAX_IMAGE_REFS} ภาพ — ตัดส่วนเกิน`);
+  const p = raw.post;
+  if (p !== undefined && p !== null) {
+    if (typeof p !== "object" || Array.isArray(p)) warnings.push('image.post ต้องเป็น object { "run", "script", "args" } — ข้าม');
+    else if (!POST_RUNNERS.includes(p.run)) warnings.push(`image.post.run ต้องเป็น ${POST_RUNNERS.join(" | ")} — ข้าม`);
+    else if (typeof p.script !== "string" || !p.script.trim()) warnings.push("image.post.script ต้องเป็น path สคริปต์ในโปรเจกต์ — ข้าม");
+    else if (p.args !== undefined && (!Array.isArray(p.args) || p.args.length > 40 || p.args.some((a) => typeof a !== "string" || a.length > 300 || /[\0\r\n]/.test(a)))) warnings.push("image.post.args ต้องเป็นอาร์เรย์ข้อความ ไม่เกิน 40 รายการ — ข้าม");
+    else {
+      for (const k of Object.keys(p)) if (!["run", "script", "args", "timeoutSec", "ext", "note"].includes(k)) warnings.push(`image.post: ไม่รู้จักคีย์ "${stripCtl(k).slice(0, 60)}" — ข้าม`);
+      out.post = {
+        run: p.run,
+        script: p.script.trim(),
+        args: p.args || [],
+        timeoutSec: clampInt(p.timeoutSec, 5, 300, 90),
+        ext: ["jpg", "png", "webp"].includes(p.ext) ? p.ext : "jpg",
+        note: typeof p.note === "string" ? stripCtl(p.note).trim().slice(0, 300) : "",
+      };
+    }
+  }
+  return out;
+}
+
+/** ชุดภาพที่ตรวจ path แล้ว (เรียกจาก loadPack): ภาพอ้างอิงต้องอยู่ในโปรเจกต์ เป็นไฟล์ภาพ ≤ 10 MB · สคริปต์หลังเจนต้องอยู่ในโปรเจกต์ */
+function loadImageKit(realRoot, cfg, warnings) {
+  const file = path.join(realRoot, PACK_DIR, "image.md");
+  const brief = fs.existsSync(file) ? readTextFile(file, MAX_IMAGE_BRIEF_CHARS).text.trim() : "";
+  const refs = [];
+  for (const r of cfg.references) {
+    try {
+      const { abs, rel } = resolveInRoot(realRoot, r.file);
+      if (isDeniedPath(rel)) throw new Error("ไฟล์ต้องห้าม");
+      if (!IMAGE_REF_EXTS.has(path.extname(abs).toLowerCase())) throw new Error("ต้องเป็น .png .jpg .jpeg .webp");
+      const st = fs.statSync(abs);
+      if (!st.isFile() || st.size > 10 * 1024 * 1024) throw new Error("ไม่ใช่ไฟล์ หรือใหญ่เกิน 10 MB");
+      refs.push({ abs, rel, note: r.note });
+    } catch (err) {
+      warnings.push(`image.references "${stripCtl(r.file).slice(0, 80)}": ${err.code === "ENOENT" ? "ไม่มีไฟล์" : err.message} — ข้าม`);
+    }
+  }
+  let post = null;
+  if (cfg.post) {
+    try {
+      const { abs, rel } = resolveInRoot(realRoot, cfg.post.script);
+      if (!fs.statSync(abs).isFile()) throw new Error("ไม่ใช่ไฟล์");
+      post = { ...cfg.post, script: abs, rel };
+    } catch (err) {
+      warnings.push(`image.post.script "${stripCtl(cfg.post.script).slice(0, 80)}": ${err.code === "ENOENT" ? "ไม่มีไฟล์" : err.message} — ข้าม`);
+    }
+  }
+  return Object.freeze({ brief, size: cfg.size, refs, post });
 }
 
 function mtimeKey(root, alwaysFiles = []) {
@@ -552,6 +630,7 @@ function mtimeKey(root, alwaysFiles = []) {
   const packDir = path.join(root, PACK_DIR);
   stat(path.join(packDir, "project.json"));
   stat(path.join(packDir, "brief.md"));
+  stat(path.join(packDir, "image.md"));
   const skillsDir = path.join(packDir, "skills");
   try { for (const f of fs.readdirSync(skillsDir)) stat(path.join(skillsDir, f)); } catch {}
   for (const f of alwaysFiles) {
@@ -694,6 +773,7 @@ export function loadPack(id, { force = false } = {}) {
   }
   const docsIndex = listDocsIndex(realRoot, config.context.docsIndex);
   const tree = listTree(realRoot, config.context.tree);
+  const image = loadImageKit(realRoot, config.image, warnings);
 
   const pack = Object.freeze({
     id,
@@ -706,6 +786,7 @@ export function loadPack(id, { force = false } = {}) {
     docs,
     docsIndex,
     tree,
+    image,
     warnings,
     loadedAt: Date.now(),
     key,
@@ -1142,6 +1223,13 @@ export function doctorPack(id) {
 
   const skills = Object.keys(pack.skills);
   if (skills.length) add("ok", `ทักษะเฉพาะโปรเจกต์: ${skills.join(", ")}`);
+
+  // ชุดภาพประจำโปรเจกต์ (image-kit.js)
+  const img = pack.image || {};
+  if (img.brief || img.refs?.length || img.post) {
+    add("ok", `ชุดภาพ: ${[img.brief ? `image.md ${img.brief.length} ตัวอักษร` : "", img.size ? `ขนาดเริ่มต้น ${img.size}` : "", img.refs?.length ? `ภาพอ้างอิง ${img.refs.length}` : "", img.post ? `ขั้นหลังเจน ${img.post.rel}` : ""].filter(Boolean).join(" · ")}`);
+    if (img.post && !postAllowed(pack.id)) add("warn", `ขั้นหลังเจน (${img.post.rel}) ยังไม่ทำงาน เพราะ ${pack.id} ไม่อยู่ใน IMAGE_POST_PROJECTS`, `เพิ่ม IMAGE_POST_PROJECTS=${pack.id} ใน .env ของศูนย์ควบคุม (อนุญาตให้รันสคริปต์ในโปรเจกต์นี้หลังเจนภาพ) แล้วรีสตาร์ต`);
+  }
 
   return { id: pack.id, name: pack.name, root: pack.rootPosix, template: pack.config.template, findings, ok: !findings.some((f) => f.level === "warn") };
 }

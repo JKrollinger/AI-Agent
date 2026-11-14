@@ -70,7 +70,18 @@ export function imageToolAllowed(role, pack = null, toolAllow = null) {
   return cfg.roles.includes(role);
 }
 /** คำแนะนำการใช้เครื่องมือสร้างภาพ (ต่อท้าย system prompt เมื่อตำแหน่งนั้นเปิดใช้) */
-export function imageToolHint(maxPerTask = imageConfig().maxPerTask, cfg = imageConfig()) {
+/** ส่วน "ชุดภาพของโปรเจกต์" ในคำแนะนำ (kit จาก image-kit.imageKitOf) — "" เมื่อโปรเจกต์ไม่ได้ตั้ง */
+export function imageKitHint(kit) {
+  if (!kit || !(kit.brief || kit.size || kit.refs?.length || kit.post)) return "";
+  const lines = ["[ชุดภาพของโปรเจกต์นี้] ระบบใช้ให้ทุกภาพที่คุณเจนอัตโนมัติ — เขียน prompt ให้สอดคล้อง ไม่ต้องคัดลอกบรีฟซ้ำลงใน prompt"];
+  if (kit.size) lines.push(`- ขนาดเริ่มต้นของโปรเจกต์: ${kit.size} (ใช้เมื่อไม่ระบุ size — ระบุเองได้เมื่อแพลตฟอร์มต้องการขนาดอื่น)`);
+  if (kit.refs?.length) lines.push(`- ภาพอ้างอิงที่แนบให้ทุกภาพ: ${kit.refs.map((r, i) => `Image ${i + 1} = ${r.note || r.rel}`).join(" · ")}`);
+  if (kit.post) lines.push(kit.postEnabled ? `- หลังเจน ระบบจะ${kit.post.note ? ` ${kit.post.note}` : `รัน ${kit.post.rel}`} ให้อัตโนมัติ — ห้ามวาดสิ่งที่ขั้นนี้ใส่ให้ และเว้นพื้นที่ตามบรีฟ` : `- โปรเจกต์นี้มีขั้นหลังเจน (${kit.post.note || kit.post.rel}) แต่ยังไม่ได้เปิดใน Grock — ภาพจะยังไม่มีส่วนนั้น ให้บอกในผลงาน`);
+  if (kit.brief) lines.push(`- บรีฟภาพของแบรนด์ (.grock/image.md):\n${kit.brief}`);
+  return lines.join("\n");
+}
+export function imageToolHint(maxPerTask = imageConfig().maxPerTask, cfg = imageConfig(), kit = null) {
+  const kitHint = imageKitHint(kit);
   const real = cfg.live
     ? `ตอนนี้เครื่องมือนี้สร้างภาพจริง (${cfg.provider}) — ถ้าโจทย์หรืองานของคุณขอ "รูป/ภาพ/โปสเตอร์/แบนเนอร์" ต้องเรียกเครื่องมือนี้ให้ได้ไฟล์ภาพจริงในผลงาน อย่าส่งแค่ prompt หรือคอนเซปต์ (ส่งคอนเซปต์แทนได้เฉพาะเมื่อโจทย์บอกให้รอเลือกก่อน)`
     : "ตอนนี้ยังไม่ได้ตั้งผู้ให้บริการภาพ เครื่องมือนี้จะได้ภาพตัวอย่าง (placeholder) — ส่งเลย์เอาต์/prompt พร้อมผลิตให้ผู้ใช้ด้วย และบอกว่าตั้ง IMAGE_PROVIDER แล้วจะได้ภาพจริง";
@@ -78,7 +89,7 @@ export function imageToolHint(maxPerTask = imageConfig().maxPerTask, cfg = image
 ${real}
 ไม่เกิน ${maxPerTask} ภาพต่องาน (เลือกภาพที่จำเป็นที่สุด ระบุ size ให้ตรงแพลตฟอร์ม) เขียน prompt เป็นภาษาอังกฤษให้ละเอียด: องค์ประกอบ ฉาก สไตล์ แสง โทนสี ข้อความบนภาพ (ถ้ามี — ภาษาไทยได้ สั้นและสะกดถูก)
 เมื่อได้ไฟล์แล้วให้อ้างถึงในผลงานด้วย ![คำอธิบาย](files/ชื่อไฟล์.png) พร้อมบอกว่าภาพนั้นใช้ทำอะไร
-ข้อควรระวัง: ห้ามใส่โลโก้ ตัวละคร เครื่องหมายการค้า หรือผลงานที่มีลิขสิทธิ์ของผู้อื่น (เช่น Pokémon/Pikachu) และใบหน้าบุคคลจริงลงในภาพ — ใช้ภาพสินค้าของผู้ขายเอง องค์ประกอบทั่วไป หรือบอกให้ผู้ใช้วางภาพสินค้าจริงทับในเลย์เอาต์`;
+ข้อควรระวัง: ห้ามใส่โลโก้ ตัวละคร เครื่องหมายการค้า หรือผลงานที่มีลิขสิทธิ์ของผู้อื่น (เช่น Pokémon/Pikachu) และใบหน้าบุคคลจริงลงในภาพ — ใช้ภาพสินค้าของผู้ขายเอง องค์ประกอบทั่วไป หรือบอกให้ผู้ใช้วางภาพสินค้าจริงทับในเลย์เอาต์${kitHint ? `\n\n${kitHint}` : ""}`;
 }
 
 export const ROLES = {

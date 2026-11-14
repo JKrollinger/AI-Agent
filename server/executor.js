@@ -15,7 +15,8 @@ import { state, workers, captain, getJob } from "./state.js";
 import { skillFor } from "./skills.js";
 import { projectSkillFor, effectiveAgent, writeGrantFor } from "./projects.js";
 import { findClaudeCli, runHeadlessEdit, simulateChanges, writePatch, composeEditOutput, CLI_TOOL_NAME } from "./apply.js";
-import { generateImage, imageConfig, IMAGE_TOOL_DEF, IMAGE_TOOL_NAME } from "./adapters/image.js";
+import { generateImage, imageConfig, IMAGE_TOOL_DEF, IMAGE_TOOL_NAME, sniffImage, pngSize, jpegSize } from "./adapters/image.js";
+import { imageKitOf, runImagePost } from "./image-kit.js"; // ชุดภาพประจำโปรเจกต์: บรีฟภาพ ภาพอ้างอิง ขนาดเริ่มต้น ขั้นหลังเจน (docs/07 ข้อ 9.1)
 import { saveDeliverable, resolveJobFile } from "./deliverables.js";
 import fs from "node:fs";
 import * as llm from "./llm.js";
@@ -654,12 +655,14 @@ function serverToolPhases(role, context) {
  */
 export function createImageTool({ agent, task, context, onProgress, sim = false, cfg = imageConfig() }) {
   const job = getJob(task.jobId) || { id: task.jobId, project: context?.project?.pack?.id || null };
+  const pack = context?.project?.pack || null;
+  const kit = imageKitOf(pack);
   const files = [];
   let count = imageFilesOf(task).length; // นับรวมภาพที่งานนี้สร้างไว้แล้วในรอบก่อน (QA ส่งกลับแก้) — IMAGE_MAX_PER_TASK เป็นเพดานรวมทุกรอบ ไม่รีเซ็ตเมื่อทำใหม่
   let made = 0, imageUsd = 0;
   const run = async (input = {}, { signal } = {}) => {
     const prompt = String(input?.prompt || "").trim();
-    const size = String(input?.size || "square");
+    const size = String(input?.size || kit.size || "square");
     const style = String(input?.style || "");
     const label = shorten(prompt, 60);
     if (!prompt) return { content: "ต้องระบุ prompt ของภาพ", is_error: true, summary: "ไม่มี prompt" };
@@ -671,7 +674,26 @@ export function createImageTool({ agent, task, context, onProgress, sim = false,
     made += 1;
     const attempts = [];
     try {
-      const r = await generateImage({ prompt, size, style, cfg, sim, signal, onAttempt: (a) => attempts.push(a) });
+      const r = await generateImage({ prompt, size, style, brief: kit.brief, references: kit.refs, cfg, sim, signal, onAttempt: (a) => attempts.push(a) });
+      // ขั้นหลังเจนของโปรเจกต์ (เช่น วางแถบโลโก้/เบอร์จริง) — เฉพาะภาพจริง และโปรเจกต์ที่อยู่ใน IMAGE_POST_PROJECTS · ล้ม = เก็บภาพดิบ + เตือน
+      let postNote = "", postWarn = "";
+      if (kit.post && !r.placeholder) {
+        if (!kit.postEnabled) postWarn = `ยังไม่ได้ทำขั้นหลังเจนของโปรเจกต์ (${kit.post.note || kit.post.rel}) เพราะ ${pack?.id} ยังไม่อยู่ใน IMAGE_POST_PROJECTS`;
+        else {
+          try {
+            const p = await runImagePost(kit, { buffer: r.buffer, ext: r.ext, root: pack.root, width: r.width, height: r.height, signal });
+            const sn = sniffImage(p.buffer);
+            if (!sn) throw new Error("ไฟล์ที่ได้ไม่ใช่ภาพ");
+            const dims = sn.mime === "image/png" ? pngSize(p.buffer) : sn.mime === "image/jpeg" ? jpegSize(p.buffer) : null;
+            Object.assign(r, { buffer: p.buffer, ext: sn.ext, mime: sn.mime, width: dims?.width || r.width, height: dims?.height || r.height, meta: { ...r.meta, post: p.note || kit.post.rel } });
+            postNote = kit.post.note || `ผ่าน ${kit.post.rel}`;
+          } catch (err) {
+            if (err?.name === "AbortError" || signal?.aborted) throw err;
+            postWarn = `ขั้นหลังเจนของโปรเจกต์ไม่สำเร็จ (${String(err?.message || err).slice(0, 160)}) — เก็บภาพก่อนตกแต่งไว้แทน`;
+          }
+        }
+        if (postWarn) onProgress?.({ note: `ภาพ "${label}": ${postWarn}`, level: "warn" });
+      }
       const entry = saveDeliverable({ job, task, agent, buffer: r.buffer, ext: r.ext, name: input?.filename, kind: "image", mime: r.mime, width: r.width, height: r.height, prompt, size, style, provider: r.provider, model: r.model, costUsd: r.costUsd, ms: r.ms, placeholder: r.placeholder, meta: r.meta });
       imageUsd += r.costUsd;
       files.push(entry);
@@ -679,7 +701,7 @@ export function createImageTool({ agent, task, context, onProgress, sim = false,
       const summary = `บันทึก ${entry.path} (${entry.width}×${entry.height}, ${kb} KB)`;
       onProgress?.({ note: `สร้างภาพ "${label}" → ${entry.path} (${entry.width}×${entry.height}, ${kb} KB, ${r.provider}${r.model ? `/${r.model}` : ""}, $${r.costUsd.toFixed(4)}, ${(r.ms / 1000).toFixed(1)} วิ${r.attempts > 1 ? `, ลอง ${r.attempts} ครั้ง` : ""})`, toolFile: entry });
       return {
-        content: `บันทึกภาพแล้ว: ${entry.path} (${entry.width}×${entry.height}, ${kb} KB${r.placeholder ? ", placeholder — ยังไม่ได้เรียกบริการสร้างภาพจริง" : `, ${r.provider}/${r.model}`}) อ้างถึงในผลงานด้วย ![คำอธิบาย](${entry.path}) · ใช้ไปแล้ว ${count}/${cfg.maxPerTask} ภาพ (รวมทุกรอบของงานนี้)`,
+        content: `บันทึกภาพแล้ว: ${entry.path} (${entry.width}×${entry.height}, ${kb} KB${r.placeholder ? ", placeholder — ยังไม่ได้เรียกบริการสร้างภาพจริง" : `, ${r.provider}/${r.model}`}) อ้างถึงในผลงานด้วย ![คำอธิบาย](${entry.path}) · ใช้ไปแล้ว ${count}/${cfg.maxPerTask} ภาพ (รวมทุกรอบของงานนี้)${postNote ? ` · ตกแต่งหลังเจนแล้ว: ${postNote}` : ""}${postWarn ? ` · ⚠ ${postWarn}` : ""}`,
         summary, data: { file: entry },
       };
     } catch (err) {
@@ -822,7 +844,7 @@ export function buildSystem(agent, task, context = {}, { mcpHint = "" } = {}) { 
   const tools = agent.toolsEnabled === false ? [] : toolsFor(role).filter((t) => !allow || allow.includes(t.name)); // ปิดเครื่องมือต่อคน/ต่อโปรเจกต์ได้
   const toolHint = tools.length ? toolHintFor(role) : "";
   const imageTool = agent.toolsEnabled !== false && imageToolAllowed(role, project?.pack || null, allow); // client tool สร้างภาพ (adapters/image.js)
-  const imageHint = imageTool ? imageToolHint() : "";
+  const imageHint = imageTool ? imageToolHint(undefined, undefined, imageKitOf(project?.pack || null)) : "";
   const who = agent.nick && agent.nick !== agent.name ? `${agent.name} (${agent.nick})` : agent.name;
   const dutyLine = agent.duties ? `\n\nคุณคือ ${who} หน้าที่ประจำของคุณในทีม: ${agent.duties}\nทำงานชิ้นนี้ตามขอบเขตหน้าที่ของคุณ และถ้างานเกินหน้าที่ให้ทำเท่าที่ทำได้พร้อมระบุส่วนที่ควรส่งต่อให้คนอื่น` : "";
   let skill = skillFor(role);

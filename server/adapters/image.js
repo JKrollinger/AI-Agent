@@ -143,6 +143,20 @@ export function pngSize(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47 || buf.toString("ascii", 12, 16) !== "IHDR") return null;
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
+/** ขนาดภาพ JPEG จาก marker SOF (ใช้กับภาพหลังขั้นตกแต่งของโปรเจกต์ที่ได้เป็น JPEG) → { width, height } | null */
+export function jpegSize(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) { i++; continue; }
+    const m = buf[i + 1];
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+    const len = buf.readUInt16BE(i + 2);
+    if ((m >= 0xc0 && m <= 0xcf) && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+    i += 2 + len;
+  }
+  return null;
+}
 const MAGIC = [[Buffer.from([0x89, 0x50, 0x4e, 0x47]), "image/png", "png"], [Buffer.from([0xff, 0xd8, 0xff]), "image/jpeg", "jpg"], [Buffer.from("RIFF", "ascii"), "image/webp", "webp"]];
 /** ชนิดไฟล์จากไบต์แรก → { mime, ext } (ไม่รู้จัก = null) */
 export function sniffImage(buf) {
@@ -396,14 +410,26 @@ function listImages(root, depth = 4) {
   return found;
 }
 const ASPECT_TH = { square: "สี่เหลี่ยมจัตุรัส 1:1", portrait: "แนวตั้ง", landscape: "แนวนอน" };
-/** ข้อความที่ส่งให้ codex (pure — มี unit test) */
-export function codexImagePrompt(prompt, style, size) {
+// เอเจนต์ Codex "เขียนคำสั่งภาพใหม่ให้สั้นลง" ทุกครั้ง (AssetX วัด 7–8 พ.ย. 2569: 6.6K–19.9K ตัวอักษร เหลือ 2.4K–4.5K — ลำดับชั้นตัวอักษร/อารมณ์หาย)
+// บรรทัดนี้สั่งให้ส่งทุกอย่างด้านล่างถึงโมเดลภาพตามตัวอักษร — ทดสอบแล้วถึงครบ ~6K ตัวอักษร
+export const PASS_THROUGH_RULE = "PASS-THROUGH RULE: call image_gen with everything below this line as the prompt, exactly as written, character for character. Do not summarize, shorten, reorder or rewrite it; it is already a finished production spec.";
+/** บรีฟภาพของโปรเจกต์ (.grock/image.md) ต่อท้าย prompt — ใช้กับผู้ให้บริการแบบ API (codex ใส่ในบล็อกของตัวเอง) */
+export const withBrief = (prompt, brief, max = 8000) => (brief ? `${prompt}\n\nBrand image rules (follow exactly):\n${brief}`.slice(0, max) : prompt);
+/**
+ * ข้อความที่ส่งให้ codex (pure — มี unit test) · โครงตามปลั๊กอิน gpt-image: สั่งให้ใช้เครื่องมือเจนรูปภาพเดียว → สัดส่วน → คำบรรยาย
+ * + PASS-THROUGH (ไม่ให้เอเจนต์ย่อคำสั่ง) · ภาพอ้างอิงของโปรเจกต์ (Image 1..n ตามลำดับ --image) · บรีฟภาพของโปรเจกต์ปิดท้าย
+ */
+export function codexImagePrompt(prompt, style, size, { brief = "", refs = [] } = {}) {
   return [
     "ใช้เครื่องมือเจนรูปของคุณสร้างภาพเดียว ห้ามรันคำสั่ง shell ห้ามเขียนไฟล์ ห้ามถามกลับ ให้คงทุกรายละเอียดไว้ ข้อความในภาพต้องตรงตามที่เขียนทุกตัวอักษร (รวมภาษาไทย) เสร็จแล้วตอบแค่ DONE",
-    `สัดส่วนภาพ: ${ASPECT_TH[size.orientation] || size.aspect} (${size.width}x${size.height})`,
+    PASS_THROUGH_RULE,
+    "",
+    `สัดส่วนภาพ: ${ASPECT_TH[size.orientation] || size.aspect} (${size.width}x${size.height}) — canvas ${size.width}x${size.height}, aspect ${size.aspect}`,
+    ...refs.map((r, i) => `Image ${i + 1} (attached reference): ${r.note || "brand reference — follow its look, do not copy its text"}`),
     "",
     "คำบรรยายภาพ:",
     withStyle(prompt, style),
+    ...(brief ? ["", "PROJECT IMAGE BRIEF (fixed brand rules for every image of this project — follow exactly; where it conflicts with the description above, this brief wins):", brief] : []),
   ].join("\n");
 }
 let codexQueue = Promise.resolve();
@@ -414,6 +440,7 @@ async function callCodex({ cfg, prompt, style, size, opts }) {
   return p;
 }
 function codexOnce({ prompt, style, size, opts }) {
+  const refs = (opts.references || []).filter((r) => r?.abs && fs.existsSync(r.abs)).slice(0, 5);
   const cli = findCodexCli();
   if (!cli.bin) throw new ImageProviderError(cli.error, { provider: "codex", code: "unavailable" });
   const root = path.join(codexHome(), "generated_images");
@@ -423,7 +450,7 @@ function codexOnce({ prompt, style, size, opts }) {
   const started = Date.now();
   const env = { ...process.env };
   for (const k of ["OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"]) delete env[k];
-  const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "--color", "never", "-C", work, "-o", last, "-"];
+  const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--sandbox", "read-only", "--color", "never", "-C", work, "-o", last, ...refs.map((r) => `--image=${r.abs}`), "-"];
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(Object.assign(new Error("งานถูกยกเลิก"), { name: "AbortError" }));
     let child;
@@ -450,7 +477,7 @@ function codexOnce({ prompt, style, size, opts }) {
         if (thread) { const inThread = fresh.filter(([f]) => f.split(path.sep).includes(thread)); if (inThread.length) fresh = inThread; }
         if (!fresh.length) fresh = [...listImages(work, 2).entries()];
         fresh.sort((a, b) => b[1] - a[1]);
-        if (fresh.length) return resolve({ buffer: fs.readFileSync(fresh[0][0]), usage: null, costUsd: 0, meta: { source: "codex", thread, file: path.basename(fresh[0][0]) } });
+        if (fresh.length) return resolve({ buffer: fs.readFileSync(fresh[0][0]), usage: null, costUsd: 0, meta: { source: "codex", thread, file: path.basename(fresh[0][0]), ...(refs.length ? { references: refs.map((r) => r.rel || path.basename(r.abs)) } : {}), ...(opts.brief ? { brief: true } : {}) } });
         let said = "";
         try { said = fs.readFileSync(last, "utf8").trim(); } catch {}
         const failed = (/"type"\s*:\s*"turn\.failed"[^\n]*"message"\s*:\s*"([^"]+)"/.exec(out) || [])[1] || "";
@@ -460,7 +487,7 @@ function codexOnce({ prompt, style, size, opts }) {
         reject(new ImageProviderError(quota ? `โควตาสร้างภาพของ ChatGPT หมด (${msg})` : `codex ไม่ได้สร้างภาพ: ${msg}`, { provider: "codex", code: quota ? "quota" : "no_image" }));
       });
     });
-    child.stdin.end(codexImagePrompt(prompt, style, size));
+    child.stdin.end(codexImagePrompt(prompt, style, size, { brief: opts.brief, refs }));
   });
 }
 
@@ -470,7 +497,8 @@ function codexOnce({ prompt, style, size, opts }) {
  * - ลองใหม่ตาม cfg.attempts เมื่อ error retryable (เครือข่าย/timeout/408/429/5xx) เว้นช่วง retryMs×รอบ; 4xx อื่นโยนทันที
  * - onAttempt({ attempt, ok, error, ms }) สำหรับ audit ทุกครั้งที่เรียก
  */
-export async function generateImage({ prompt, size = "square", style = "", cfg = imageConfig(), sim = false, signal, fetchImpl = fetch, onAttempt } = {}) {
+export async function generateImage({ prompt, size = "square", style = "", brief = "", references = [], cfg = imageConfig(), sim = false, signal, fetchImpl = fetch, onAttempt } = {}) {
+  // brief = บรีฟภาพของโปรเจกต์ (.grock/image.md) · references = [{ abs, rel, note }] ภาพอ้างอิงของโปรเจกต์ (เฉพาะ codex แนบเป็น --image)
   const t0 = Date.now();
   const text = String(prompt || "").trim();
   if (!text) throw new ImageProviderError("ต้องระบุ prompt ของภาพ", { code: "bad_request" });
@@ -488,7 +516,8 @@ export async function generateImage({ prompt, size = "square", style = "", cfg =
   for (let attempt = 1; attempt <= cfg.attempts; attempt++) {
     const ta = Date.now();
     try {
-      const r = await call({ cfg, prompt: text, style: styleClean, size: sz, opts: { timeoutMs: cfg.timeoutMs, signal, fetchImpl } });
+      const codex = cfg.provider === "codex";
+      const r = await call({ cfg, prompt: codex ? text : withBrief(text, String(brief || "")), style: styleClean, size: sz, opts: { timeoutMs: cfg.timeoutMs, signal, fetchImpl, ...(codex ? { brief: String(brief || ""), references } : {}) } });
       const sniff = sniffImage(r.buffer);
       if (!sniff) throw new ImageProviderError("ข้อมูลที่ได้ไม่ใช่ไฟล์ภาพ PNG/JPEG/WebP", { provider: cfg.provider, code: "bad_response" });
       const dims = sniff.mime === "image/png" ? pngSize(r.buffer) : null;

@@ -242,6 +242,23 @@ IMAGE_TOOL_ROLES=marketer,engineer
 - ต่อโปรเจกต์: `"tools": { "image": false }` ปิดทั้งโปรเจกต์ หรือ `roles.<ตำแหน่ง>.tools` allowlist (ข้อ 3) · ต่อคน: ⚙ ตั้งค่า AI → ปิดเครื่องมือ · ทั้งระบบ: `IMAGE_TOOL=0` (เฉพาะภาพ) หรือ `TOOLS_ENABLED=0`
 - ราคาโดยประมาณต่อภาพ (ตรวจกับหน้า pricing ทางการ 2026-10-21 — เปลี่ยนได้ ตั้ง `IMAGE_USD_PER_IMAGE` บังคับค่าได้): OpenAI gpt-image-2 ≈ $0.005–0.21 ตามคุณภาพ (คิดจากโทเคนภาพใน `usage` เมื่อ API ตอบ), Gemini 3.1 Flash Image ≈ $0.067, Gemini 3 Pro Image ≈ $0.134 (4K $0.24), Stability Core $0.03 / Ultra $0.08 / SD3.5 $0.025–0.065 — รวมเข้าต้นทุนงานและโจทย์ (งบ `budget.maxUsdPerJob` ครอบคลุม)
 
+### 9.1.1 ชุดภาพประจำโปรเจกต์ (แต่ละโปรเจกต์ออกแบบกติกาภาพของตัวเอง)
+
+แนวทางมาจากปลั๊กอิน gpt-image ("สไตล์ประจำโปรเจกต์: เก็บข้อความสไตล์ไว้ในไฟล์ของโปรเจกต์ แล้วต่อท้าย prompt ก่อนเรียกเครื่องมือ") และระบบภาพที่ AssetX/DivisionX วัดผลจริง — โค้ดอยู่ที่ `server/image-kit.js`
+
+| ส่วน | ที่อยู่ | ผล |
+|---|---|---|
+| บรีฟภาพของแบรนด์ | `.grock/image.md` (≤ 6000 ตัวอักษร) | ต่อท้าย **ทุก** prompt อัตโนมัติ (codex: บล็อก `PROJECT IMAGE BRIEF` ปิดท้าย · API: `Brand image rules`) และอยู่ในคำแนะนำของคนที่เจนภาพ เพื่อให้เขียน prompt สอดคล้อง |
+| ขนาดเริ่มต้น | `project.json` → `image.size` | ใช้เมื่อ AI ไม่ระบุ `size` (preset / `WxH` / `a:b`) |
+| ภาพอ้างอิง | `image.references: [{ "file": "brand/ref.png", "note": "style only" }]` (≤ 5, ต้องอยู่ในโปรเจกต์ เป็น .png/.jpg/.webp ≤ 10 MB) | codex แนบเป็น `--image` ทุกภาพ และ prompt บอก `Image n = note` (ผู้ให้บริการ API ยังไม่แนบ) |
+| ขั้นหลังเจน | `image.post: { "run": "powershell"\|"node"\|"python", "script": "<path ในโปรเจกต์>", "args": [...], "ext": "jpg", "timeoutSec": 90, "note": "..." }` | รันสคริปต์ของโปรเจกต์หลังได้ภาพจริง (เช่น วางแถบโลโก้/เบอร์จริง) — แทน `{src}` `{dst}` `{root}` `{width}` `{height}` ใน args ทั้งค่า ไม่ผ่าน shell, cwd = รากโปรเจกต์, ไม่ส่งค่าลับใน env · ล้ม/เกินเวลา = เก็บภาพดิบ + ⚠ ในผลงาน · โหมด SIM/placeholder ไม่รัน |
+
+**ความปลอดภัยของขั้นหลังเจน:** `project.json` อยู่ในโฟลเดอร์โปรเจกต์ ใครแก้ไฟล์โปรเจกต์ได้ก็แก้คำสั่งได้ — Grock จึงรันเฉพาะโปรเจกต์ที่เจ้าของเปิดใน `.env` ของ Grock: `IMAGE_POST_PROJECTS=assetx` (คั่นด้วย `,` · `*` = ทุกโปรเจกต์) · ยังไม่เปิด = ได้ภาพดิบและข้อความบอกว่ายังไม่ได้ทำขั้นนี้ · `GET /api/projects/:id/doctor` บอกสถานะชุดภาพ
+
+**prompt ที่ส่งให้ codex:** คำสั่งเจนภาพเดียวแบบปลั๊กอิน gpt-image → `PASS-THROUGH RULE` (กันเอเจนต์ Codex ย่อคำสั่งเหลือ ~2.4–4.5K ตัวอักษร — AssetX วัดไว้ 7–8 พ.ย. 2569) → สัดส่วน/canvas → `Image n` ของภาพอ้างอิง → คำบรรยายจาก AI → บรีฟของโปรเจกต์
+
+ตัวอย่างที่ใช้จริง: AssetX (`.grock/image.md` ภาพถ่ายสมจริงแนวพรีเมียม navy/cyan ห้ามวาดโลโก้/เบอร์ · `image.post` = `AssetX-Estate-notification/scripts/poster-footer.ps1 -Append -Ratio 0.8 -Blend` ต่อแถบโลโก้ + โทร + LINE จริงใต้ภาพ · ขนาดเริ่มต้น 1080x1172 → โพสต์ 4:5) และ DivisionX (`.grock/image.md` จาก `deploy/tasks/image_style.json` navy + neon cyan ซองปิดผนึกห้ามฉีก ห้ามตัวละครลิขสิทธิ์ · ขนาด square)
+
 ### 9.2 ลำดับงานและสิ่งที่ได้
 
 1. งานของนักการตลาดมีคำแนะนำในทักษะ (`server/skills/marketer.md` หัวข้อ "งานโปสเตอร์"): ข้อความหลัก ราคา CTA ขนาดต่อแพลตฟอร์ม วิธีเขียน prompt และข้อห้ามด้านลิขสิทธิ์
