@@ -119,4 +119,24 @@ assert.equal(A.estimateCost("mystery-model", u, "claude-fable-5-1"), 10, "ไม
 assert.equal(A.estimateCost("mystery-model", u), 2, "ไม่รู้จักและไม่มี fallback → sonnet");
 assert.equal(A.priceFor("nope"), null);
 console.log("✅ estimateCost/priceFor: ตระกูล, suffix, fallback");
+// งานเจนภาพต้องตกที่ตำแหน่งที่มี generate_image (กัปตันจริงเคยมอบ "เจนภาพตัวอย่าง…" ให้ coder → ได้แค่ prompt ไม่มีไฟล์ภาพ)
+{
+  assert.ok(X.isImageMakingTask("เจนภาพตัวอย่างและส่งไฟล์ให้เจ้าของตรวจ") && X.isImageMakingTask("สร้างภาพโปสเตอร์ขายฝาก") && X.isImageMakingTask("Generate images for the ad"));
+  assert.ok(!X.isImageMakingTask("วางคอนเซปต์และข้อความบนโปสเตอร์") && !X.isImageMakingTask("ตรวจคุณภาพภาพ") && !X.isImageMakingTask("เขียนสคริปต์สร้างภาพอัตโนมัติ"));
+  const imgPlan = [
+    { title: "ออกแบบ prompt เจนภาพโปสเตอร์", role: "engineer" },
+    { title: "เจนภาพตัวอย่างและส่งไฟล์ให้เจ้าของตรวจ", role: "coder", assignee: "dev-1", depends_on: [0] },
+    { title: "เขียนสคริปต์สร้างภาพอัตโนมัติ", role: "coder", depends_on: [1] },
+    { title: "ตรวจภาพ", role: "reviewer", depends_on: [2] },
+  ];
+  const routed = X.normalizePlan(imgPlan, undefined, { imageRoles: ["marketer", "engineer"] });
+  assert.deepEqual(routed.map((t) => t.role), ["engineer", "marketer", "coder", "reviewer"], "เจนภาพ → marketer; engineer มีเครื่องมืออยู่แล้วคงเดิม; งานสคริปต์คง coder");
+  assert.ok(routed[1].assignee && routed[1].assignee !== "dev-1", "assignee ย้ายตามตำแหน่งใหม่");
+  assert.deepEqual(X.normalizePlan(imgPlan, undefined, {}).map((t) => t.role), ["engineer", "coder", "coder", "reviewer"], "ไม่มีเครื่องมือสร้างภาพ → ไม่ย้าย");
+  assert.deepEqual(X.imageRolesFor({ config: { tools: { image: false }, roles: {} } }), [], "โปรเจกต์ปิดเครื่องมือภาพ → ไม่มีตำแหน่ง");
+  const all = X.imageRolesFor(null);
+  assert.ok(!all.includes("reviewer") && all.every((r) => X.VALID_ROLES.includes(r)));
+  assert.ok(X.imageRolesFor(null, ["engineer"]).every((r) => r === "engineer"), "plan.roles จำกัด → เฉพาะตำแหน่งที่อนุญาต");
+}
+console.log("✅ งานเจนภาพย้ายไปตำแหน่งที่มี generate_image (imageRolesFor + normalizePlan)");
 console.log("PLAN RULES ALL PASSED");
