@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { ROLES, ALLOWED_MODELS, ALLOWED_EFFORTS, MAX_DUTIES_LENGTH, KNOWN_TOOL_NAMES } from "./agents.js";
 import { deliverablesMarkdown } from "./storage.js"; // storage.js ไม่ import อะไรของระบบ จึงไม่เกิดวงจร import
 import { DATA_DIR } from "./business.js"; // โฟลเดอร์ข้อมูลของธุรกิจที่เปิดอยู่ (ธุรกิจหลัก = GROCK_DATA_DIR หรือ <ราก>/data) — docs/23-businesses.md
@@ -551,6 +552,16 @@ function normalizeConfig(raw, warnings) {
     git: { pushBranch: gitRaw.pushBranch === true, remote: gitRemote },
     image,
   };
+}
+
+/** process.env + ค่าเดียวจาก .env ของ Grock เมื่อโปรเซสนี้ไม่ได้โหลด (CLI tools/grock.mjs doctor รันโดยไม่มี --env-file) — อ่านอย่างเดียว */
+function envWithGrockDotenv(key) {
+  if (process.env[key] !== undefined) return process.env;
+  try {
+    const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".env");
+    const v = parseEnv(fs.readFileSync(file, "utf8"))[key];
+    return v === undefined ? process.env : { ...process.env, [key]: v };
+  } catch { return process.env; }
 }
 
 const IMAGE_SIZE_RE = /^(?:[a-z0-9]{2,12}|\d{2,5}x\d{2,5}|\d{1,2}:\d{1,2})$/;
@@ -1228,7 +1239,7 @@ export function doctorPack(id) {
   const img = pack.image || {};
   if (img.brief || img.refs?.length || img.post) {
     add("ok", `ชุดภาพ: ${[img.brief ? `image.md ${img.brief.length} ตัวอักษร` : "", img.size ? `ขนาดเริ่มต้น ${img.size}` : "", img.refs?.length ? `ภาพอ้างอิง ${img.refs.length}` : "", img.post ? `ขั้นหลังเจน ${img.post.rel}` : ""].filter(Boolean).join(" · ")}`);
-    if (img.post && !postAllowed(pack.id)) add("warn", `ขั้นหลังเจน (${img.post.rel}) ยังไม่ทำงาน เพราะ ${pack.id} ไม่อยู่ใน IMAGE_POST_PROJECTS`, `เพิ่ม IMAGE_POST_PROJECTS=${pack.id} ใน .env ของศูนย์ควบคุม (อนุญาตให้รันสคริปต์ในโปรเจกต์นี้หลังเจนภาพ) แล้วรีสตาร์ต`);
+    if (img.post && !postAllowed(pack.id, envWithGrockDotenv("IMAGE_POST_PROJECTS"))) add("warn", `ขั้นหลังเจน (${img.post.rel}) ยังไม่ทำงาน เพราะ ${pack.id} ไม่อยู่ใน IMAGE_POST_PROJECTS`, `เพิ่ม IMAGE_POST_PROJECTS=${pack.id} ใน .env ของศูนย์ควบคุม (อนุญาตให้รันสคริปต์ในโปรเจกต์นี้หลังเจนภาพ) แล้วรีสตาร์ต`);
   }
 
   return { id: pack.id, name: pack.name, root: pack.rootPosix, template: pack.config.template, findings, ok: !findings.some((f) => f.level === "warn") };

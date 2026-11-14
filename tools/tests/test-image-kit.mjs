@@ -150,7 +150,7 @@ try {
   assert.match(hint, /\[ชุดภาพของโปรเจกต์นี้\]/); assert.match(hint, /ขนาดเริ่มต้นของโปรเจกต์: 1080x1172/); assert.match(hint, /Image 1 = approved poster/);
   assert.match(hint, /หลังเจน ระบบจะ วางแถบโลโก้และเบอร์จริงใต้ภาพ ให้อัตโนมัติ — ห้ามวาดสิ่งที่ขั้นนี้ใส่ให้/); assert.ok(hint.includes(BRIEF));
   assert.doesNotMatch(A.imageToolHint(4, cfg, null), /ชุดภาพของโปรเจกต์/);
-  delete process.env.IMAGE_POST_PROJECTS;
+  process.env.IMAGE_POST_PROJECTS = ""; // ว่างแต่ตั้งไว้ = doctor ไม่ไปอ่าน .env จริงของ Grock
   assert.match(A.imageToolHint(4, cfg, K.imageKitOf(pk)), /ยังไม่ได้เปิดใน Grock/);
   const doc = P.doctorPack("kitshop");
   assert.ok(doc.findings.some((f) => /ชุดภาพ: image\.md \d+ ตัวอักษร · ขนาดเริ่มต้น 1080x1172 · ภาพอ้างอิง 1 · ขั้นหลังเจน tools\/post\.mjs/.test(f.message)), JSON.stringify(doc.findings));
