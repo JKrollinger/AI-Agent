@@ -1007,10 +1007,12 @@ const visitor=workers.pop(); visitor.npc=true; visitor.ring.visible=false; visit
 const NPC_NAME=visitor.name, NPC_ROLE=visitor.role;
 { visitor.box=new THREE.Mesh(B(0.3,0.2,0.22),mat(0xc9a36b,{roughness:0.9})); visitor.box.position.set(0,1.06,0.27); visitor.box.castShadow=true; visitor.box.visible=false; visitor.g.add(visitor.box);
   visitor.box.add(new THREE.Mesh(B(0.305,0.205,0.045),mat(0x8a6a3c,{roughness:0.8})));
-  const capM=mat(0xe07a1f,{roughness:0.7}), cap=new THREE.Group();
-  const dome=new THREE.Mesh(new THREE.SphereGeometry(0.108,18,10,0,Math.PI*2,0,Math.PI/2),capM); dome.position.set(0,0.165,-0.005); dome.scale.set(1.02,0.85,1.1);
-  const brim=new THREE.Mesh(B(0.16,0.012,0.09),capM); brim.position.set(0,0.172,0.125); brim.rotation.x=0.1;
-  cap.add(dome,brim); cap.visible=false; visitor.head.add(cap); visitor.cap=cap; }
+  const cap=courierCap(0.165,-0.005); cap.visible=false; visitor.head.add(cap); visitor.cap=cap; }
+// a courier's cap: dome + brim, origin at the base of the head (y0 = height of the dome's rim above it, z0 = forward offset)
+function courierCap(y0,z0){ const capM=mat(0xe07a1f,{roughness:0.7}), cap=new THREE.Group();
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(0.108,18,10,0,Math.PI*2,0,Math.PI/2),capM); dome.position.set(0,y0,z0); dome.scale.set(1.02,0.85,1.1);
+  const brim=new THREE.Mesh(B(0.16,0.012,0.09),capM); brim.position.set(0,y0+0.007,z0+0.13); brim.rotation.x=0.1;
+  cap.add(dome,brim); cap.traverse(o=>{ if(o.isMesh) o.castShadow=true; }); return cap; }
 const pickables=[];
 [...workers,visitor].forEach(w=>w.g.traverse(o=>{ if(o.isMesh && o.geometry!==PG.ring){ o.userData.w=w; pickables.push(o); } }));
 workers.forEach(w=>{ const m=w.seat&&w.seat.monitor; if(m){ m.userData.w=w; m.userData.screen=true; pickables.push(m); } }); // tap a desk monitor → 'screen' event
@@ -1105,8 +1107,8 @@ const CLIP_FOR={
   rest:['meet','meet2','lounge','sit','work'],
   lounge:['lounge','sitdrink','meet2','sit','meet','work'],
   coffee:['coffee','idle','talk'], phone:['phone','talk','idle'],
-  print:['idle','coffee','talk'], guest:['idle','coffee','talk'], visit:['talk','idle','phone','coffee'],
-  present:['idle','talk','coffee','phone'], leave:['idle','coffee','phone'],   // standing at the meeting-room TV · waiting for the lift
+  print:['idle','coffee','talk'], guest:['idle','talk','coffee'], visit:['talk','idle','phone','coffee'],
+  present:['idle','talk','coffee','phone'], leave:['idle','talk','coffee','phone'],   // standing at the meeting-room TV · waiting for the lift
 };
 // clips that sit down once and then hold the final pose
 const ONCE=new Set(['sit','sitdrink']);
@@ -1145,7 +1147,14 @@ function useModel(w,gltf,cfg){
   const scale = 0.95*(cfg.height/1.78)/(hipsY(clips.walk)||hipsY(clips.coffee)||2);
   const model=THREE.SkeletonUtils.clone(gltf.scene);
   model.scale.setScalar(scale);
+  // model.tint = {<part of a material name>: [r,g,b]} — this person gets their own copy of the materials with the colour multiplied (1 = unchanged, >1 brightens),
+  // so one model file can dress a second person differently (the visitor: same file as a team member, other clothes / hair / skin tone)
+  const tint=cfg.tint||null, own=new Map();
+  const tinted=m=>{ if(!m) return m; let c=own.get(m); if(c) return c; c=m.clone(); own.set(m,c);
+    const k=Object.keys(tint).find(x=>(m.name||'').toLowerCase().includes(x.toLowerCase())), v=k&&tint[k];
+    if(Array.isArray(v)) c.color.multiply(new THREE.Color(v[0],v[1],v[2])); return c; };
   model.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; o.frustumCulled=false; o.userData.w=w; pickables.push(o);
+    if(tint) o.material = Array.isArray(o.material) ? o.material.map(tinted) : tinted(o.material);
     const ms=Array.isArray(o.material)?o.material:[o.material];
     ms.forEach(m=>{ if(!m) return; m.envMapIntensity=0.8;
       if(/hair|lash/i.test(m.name+o.name)){ m.transparent=false; m.alphaTest=0.45; m.side=THREE.DoubleSide; }
@@ -1159,6 +1168,18 @@ function useModel(w,gltf,cfg){
   w.scale=scale; w.clips=clips; w.clip=null; w.clipState=null; w.mDrop=0; w.dropTarget=0;
   w.mCup=attachProp(model,scale,/RightHand$/,new THREE.Mesh(PG.cup,M.ceramic),[0,0.09,0.04]);
   w.mPhone=attachProp(model,scale,/RightHand$/,new THREE.Mesh(B(0.04,0.085,0.009),M.black),[0.01,0.085,0.03]);
+  if(cfg.glasses){ // simple frames on the head bone (model.glasses: true, or [y, z] in metres from the head bone to tune the fit)
+    const gp=Array.isArray(cfg.glasses)?cfg.glasses:[0.085,0.098], gl=new THREE.Group();
+    [-1,1].forEach(sd=>{ const l=new THREE.Mesh(PG.lens,M.frame); l.position.set(sd*0.033,0,0); gl.add(l);
+      const t=new THREE.Mesh(PG.temple,M.frame); t.position.set(sd*0.058,0.002,-0.045); t.rotation.y=sd*0.1; gl.add(t); });
+    const br=new THREE.Mesh(B(0.02,0.003,0.003),M.frame); br.position.set(0,0.004,0.002); gl.add(br);
+    const g=attachProp(model,scale,/Head$/,gl,[0,gp[0],gp[1]]); if(g) g.visible=true; }
+  if(w.npc){ // the visitor as a real model: the courier's cap sits on the head bone, the parcel hangs from the right hand
+    const cp=Array.isArray(cfg.cap)?cfg.cap:[0.13,0.005];
+    w.mCap=attachProp(model,scale,/Head$/,courierCap(0,0),[0,cp[0],cp[1]]);
+    const bx=new THREE.Mesh(B(0.26,0.2,0.18),w.box.material); bx.castShadow=true; bx.add(new THREE.Mesh(B(0.265,0.205,0.04),w.box.children[0].material));
+    w.mBox=attachProp(model,scale,/RightHand$/,bx,[0,0.19,0.02]);
+  }
 }
 function poseModel(w,t,dt,sdt){
   const s=w.state;
@@ -1533,7 +1554,7 @@ function npcBegin(e){
   const w=visitor, s = e.kind==='courier' ? null : freeSpot(e.kind==='meeting'?meetSeats:loungeSpots);
   if(e.kind!=='courier' && !s) return false;                 // nowhere to sit right now: try again shortly
   vis.errand=e; vis.spot=s; if(s) taken.add(s);
-  w.name=e.name||NPC_NAME; w.role=e.role||NPC_ROLE; w.carry=false; w.bubbleT=0; if(w.cap) w.cap.visible = e.kind==='courier';
+  w.name=e.name||NPC_NAME; w.role=e.role||NPC_ROLE; w.carry=false; w.bubbleT=0; if(w.cap) w.cap.visible = e.kind==='courier'; if(w.mCap) w.mCap.visible = e.kind==='courier';
   w.pos.set(13.4,0,1.35); w.face=w.heading=-Math.PI/2; w.g.visible=true; w.state='guest'; w.path=[];
   liftHold('npc',true); vis.phase='doorOpen'; vis.t=1.1; return true;
 }
@@ -1642,7 +1663,8 @@ function updateVisitor(dt){
         if(selected===w) select(null); emit('npc',{id:e.id,kind:e.kind,phase:'gone'}); }
       break;
   }
-  if(w.box) w.box.visible = !!w.carry && w.g.visible;
+  const carrying = !!w.carry && w.g.visible; // the parcel: in the model's hand when the visitor is a real character, in front of the chest for the built-in figure
+  if(w.mBox){ w.mBox.visible=carrying; w.box.visible=false; } else if(w.box) w.box.visible=carrying;
 }
 const S=Math.sin, mx=Math.max;
 const NEUTRAL={py:0.935,pry:0,prz:0,spx:0.02,spy:0,spz:0,nkx:0,hdx:0,hdy:0,hdz:0,
@@ -1896,7 +1918,7 @@ const Office3D={
   /** speech bubble above the visitor / rename the visitor who is here ({name, role}) */
   npcSay(text,secs=3){ return npcSayNow(text,secs); },
   npcSet(p={}){ if(!vis.errand) return false; if(p.name) visitor.name=String(p.name); if(p.role!=null) visitor.role=String(p.role); return true; },
-  npcState(){ const e=vis.errand; return e ? {id:e.id,kind:e.kind,phase:vis.phase,name:visitor.name,role:visitor.role,queued:npcQueue.length} : (npcQueue.length?{id:null,kind:null,phase:'queued',queued:npcQueue.length}:null); },
+  npcState(){ const e=vis.errand; return e ? {id:e.id,kind:e.kind,phase:vis.phase,name:visitor.name,role:visitor.role,queued:npcQueue.length,x:+visitor.pos.x.toFixed(2),z:+visitor.pos.z.toFixed(2),model:!!visitor.model} : (npcQueue.length?{id:null,kind:null,phase:'queued',queued:npcQueue.length}:null); },
   /** staff leave by the lift (hidden until called back) / come back out of it and walk to their desk. Someone who gets real work, an errand or a hold comes back on their own. */
   goHome(id){ const w=byId(id); if(!w||w.state==='home') return false; w.homeHold=true; if(!w.queue.some(c=>c.type==='home')) w.queue.push({type:'home'}); kick(w); return true; },
   callBack(id){ const w=byId(id); if(!w) return false; w.homeHold=false; w.queue=w.queue.filter(c=>c.type!=='home');

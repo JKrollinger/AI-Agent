@@ -79,7 +79,11 @@ window.OFFICE3D_CONFIG = {
 
   // A random walk-in guest is not a real event, so it is off in live mode by default (turn on for the ?demo=1 showcase).
   // The same figure plays the real visitors of §10 (the sender of a job, couriers, the owner) whatever this switch says.
+  // The visitor's character needs no extra download: it reuses a model file that is already here, recoloured per material (tint: part of a
+  // material name → [r,g,b] multipliers, 1 = unchanged) and with glasses, so it reads as another person. Remove `model` for the built-in figure.
   visitor: { enabled: false, name: "แขก", role: "ผู้มาติดต่อจากบริษัทลูกค้า",
+    model: { file: "lord-knight.json", height: 1.72, glasses: true,
+      tint: { Top: [0.55, 0.85, 1.75], Bottom: [0.4, 0.43, 0.58], Hair: [0.3, 0.26, 0.25], Shoes: [0.55, 0.42, 0.34], Body: [0.9, 0.83, 0.78] } },
     look: { skin: 0xd9a47c, shirt: 0xdfe7f0, jacket: 0x3c4a5e, pants: 0x3c4a5e, hair: 0x2a1f18, style: 2, iris: 0x3b2618, shoe: 0x1b1b1d } },
 
   // Typing pose fix: the Mixamo "Typing" clip holds the hands at lap height, so the upper arms are lifted a little (radians) while typing.
