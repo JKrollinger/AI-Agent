@@ -145,6 +145,11 @@
                 <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="6">6×</option>
               </select>
             </label>
+            <div class="seg stage-size" id="stageSize" role="group" aria-label="ขนาดฉาก 3 มิติ">
+              <button type="button" class="btn small" data-stage-size="s" aria-pressed="false" title="ฉากเตี้ย เห็นตารางงานมากขึ้น">เล็ก</button>
+              <button type="button" class="btn small on" data-stage-size="m" aria-pressed="true" title="ฉากขนาดกลาง (ค่าเริ่มต้น)">กลาง</button>
+              <button type="button" class="btn small" data-stage-size="l" aria-pressed="false" title="ฉากสูงเต็มจอ เห็นทั้งออฟฟิศชัดที่สุด">ใหญ่</button>
+            </div>
             <button type="button" id="camReset" class="btn ghost small" title="กลับมุมกล้องเริ่มต้น (หรือดับเบิลคลิกพื้นในฉาก) — ลากซ้ายหมุน · ลากขวาเลื่อน · ล้อซูม"><svg class="i"><use href="#i-rotate"/></svg><span>มุมกล้อง</span></button>
             <button type="button" id="stageToggle" class="btn ghost small" aria-expanded="true" aria-controls="stage"><svg class="i" aria-hidden="true"><use href="#i-collapse"/></svg><span>ยุบ</span></button>
           </div>

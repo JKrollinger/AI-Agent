@@ -116,7 +116,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* กันเบร�
 :root[data-embed="1"] .clock small, :root[data-embed="1"] .clock .mode{display:none}
 :root[data-embed="1"] .clock .period{font-size:11px}
 @media (max-width:560px){ :root[data-embed="1"] .clock{top:6px;right:6px;bottom:auto;padding:3px 7px;font-size:12px} :root[data-embed="1"] .clock .period{display:none} }
-:root[data-embed="1"] .hint{font-size:11px;bottom:6px;color:#9aa5b5;text-shadow:0 1px 2px #000}
+:root[data-embed="1"] .hint{font-size:11px;bottom:6px;color:#9aa5b5;text-shadow:0 1px 2px #000;animation:hint-out .6s ease 10s forwards}
+@keyframes hint-out{to{opacity:0;visibility:hidden}} /* embedded: the how-to line leaves the picture after 10 s (the dashboard's camera button carries the same text) */
 :root[data-embed="1"] #loading{font-size:13px}
 @media (max-width:560px){ :root[data-embed="1"] .hint{display:none} }
 </style>

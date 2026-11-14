@@ -1642,6 +1642,15 @@ const office = {
   send(cmd, ...args) { if (this.ready && this.frame?.contentWindow) this.frame.contentWindow.postMessage({ type: "office3d", cmd, args }, location.origin); },
 };
 const STAGE_KEY = "grock.stage";
+const STAGE_SIZE_KEY = "grock.stageSize"; // ขนาดฉาก: s เล็ก (แถบเตี้ย) · m กลาง (ค่าเริ่มต้น) · l ใหญ่ (สูงเต็มจอ) — ความสูงจริงอยู่ที่ .stage-card[data-size] ใน styles.css
+function setStageSize(size, { save = true, reveal = false } = {}) {
+  if (!["s", "m", "l"].includes(size)) size = "m";
+  const card = $("#stageCard"); if (!card) return;
+  card.dataset.size = size;
+  $$("#stageSize [data-stage-size]").forEach((b) => { const on = b.dataset.stageSize === size; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+  if (save) store.set(STAGE_SIZE_KEY, size);
+  if (reveal && size === "l") card.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); // ให้เห็นฉากเต็มใบทันที
+}
 function setStage(open, { save = true } = {}) {
   const card = $("#stageCard"), btn = $("#stageToggle");
   card.classList.toggle("collapsed", !open);
@@ -1649,6 +1658,7 @@ function setStage(open, { save = true } = {}) {
   btn.innerHTML = open ? `${icon("collapse")}<span>ยุบ</span>` : `${icon("expand")}<span>ขยายฉาก</span>`;
   btn.title = open ? "ยุบฉาก 3 มิติเพื่อให้เห็นตารางงานมากขึ้น" : "ขยายฉาก 3 มิติ";
   $("#camReset").classList.toggle("hidden", !open);
+  $("#stageSize")?.classList.toggle("hidden", !open);
   if (open && office.frame && !office.frame.getAttribute("src") && office.frame.dataset.src) office.frame.src = office.frame.dataset.src;
   office.send("pause", !open); // หยุดเรนเดอร์ขณะยุบ ประหยัดเครื่อง
   if (save) store.set(STAGE_KEY, open ? "open" : "closed");
@@ -1656,6 +1666,8 @@ function setStage(open, { save = true } = {}) {
 function initOffice() {
   $("#camReset")?.addEventListener("click", () => office.send("resetView"));
   $("#stageToggle")?.addEventListener("click", () => setStage($("#stageCard").classList.contains("collapsed")));
+  $("#stageSize")?.addEventListener("click", (e) => { const b = e.target.closest("[data-stage-size]"); if (b) setStageSize(b.dataset.stageSize, { reveal: true }); });
+  setStageSize(store.get(STAGE_SIZE_KEY, "m"), { save: false });
   if (office.frame && !matchMedia("(pointer: coarse)").matches && office.frame.dataset.src) office.frame.src = office.frame.dataset.src; // เดสก์ท็อป: โหลดฉากเสมอ (ภาพใบหน้า)
   const savedStage = store.get(STAGE_KEY, null);
   setStage(savedStage ? savedStage !== "closed" : window.innerHeight >= 720 && !matchMedia("(pointer: coarse)").matches, { save: false });
