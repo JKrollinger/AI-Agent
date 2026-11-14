@@ -31,8 +31,12 @@ controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI*0.45;
 controls.minDistance = 2.5; controls.maxDistance = 55;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.3;
-// free camera: left-drag = orbit · right-drag / two fingers = pan along the floor · wheel / pinch = zoom · arrow keys = pan
+// free camera: right-drag = orbit · left-drag / two fingers = pan along the floor · wheel / pinch = zoom · arrow keys = pan
 controls.enablePan = true; controls.screenSpacePanning = false; controls.panSpeed = 1.1; controls.keyPanSpeed = 18;
+// mouse buttons (config mouseRotate): "right" (default) = the right button rotates and the left one pans, like Ragnarok Online — the left button stays free
+// for tapping people and screens; "left" = the three.js default (left rotates, right pans). Ctrl/Shift + left-drag also rotates. Touch is unchanged:
+// one finger rotates, two fingers pan / pinch-zoom.
+if((CFG.mouseRotate||'right')!=='left') controls.mouseButtons={LEFT:THREE.MOUSE.PAN, MIDDLE:THREE.MOUSE.DOLLY, RIGHT:THREE.MOUSE.ROTATE};
 if(controls.listenToKeyEvents) controls.listenToKeyEvents(window);
 const HOME = { pos: camera.position.clone(), target: controls.target.clone() };
 // smooth camera moves (focus on a desk / back to the home view) — cancelled as soon as the user grabs the camera
@@ -1016,6 +1020,7 @@ let selected=null;
 const ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let downAt=null;
 renderer.domElement.addEventListener('pointerdown',e=>{ downAt=[e.clientX,e.clientY]; });
 renderer.domElement.addEventListener('pointerup',e=>{
+  if(e.pointerType==='mouse' && e.button!==0) return; // only the left button taps people / screens (the right one is the camera)
   if(!downAt || Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6) return;
   const r=renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1);

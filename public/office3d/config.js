@@ -89,6 +89,9 @@ window.OFFICE3D_CONFIG = {
   // Lobby sign above the lifts (your organisation's name).
   companySign: { title: "AI Workforce Control Center", subtitle: "ศูนย์ควบคุมพนักงาน AI" },
 
+  // Camera mouse buttons: "right" = right-drag rotates, left-drag pans (the left button stays free for tapping people) · "left" = left-drag rotates, right-drag pans.
+  mouseRotate: "right",
+
   // When embedded in an <iframe>: only accept postMessage commands from these origins ([] = the page's own origin only, i.e. the dashboard).
   allowedOrigins: [],
 };
