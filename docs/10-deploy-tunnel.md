@@ -7,8 +7,8 @@
 ## 1. ตั้งค่าความปลอดภัยใน `.env` (ทำครั้งเดียว)
 
 ```ini
-# โดเมนที่ยอมให้เรียกเข้ามา (คั่นด้วย ,) ขึ้นต้นด้วย . = ทุกโดเมนย่อย
-ALLOWED_HOSTS=.trycloudflare.com,ai.example.com
+# โดเมนที่ยอมให้เรียกเข้ามา (คั่นด้วย ,) ขึ้นต้นด้วย . = ทุกโดเมนย่อย — ใส่เฉพาะโดเมนของคุณ (quick tunnel ชั่วคราว: เพิ่ม .trycloudflare.com เอง ดู §2)
+ALLOWED_HOSTS=ai.example.com
 # รหัสผ่านเข้าแดชบอร์ด (แนะนำ): ตั้งเองให้จำง่าย — เปิดจากอินเทอร์เน็ตแนะนำ ≥ 12 ตัวอักษร → หน้า /login โทนเดียวกับแดชบอร์ด เบราว์เซอร์จำรหัสให้ได้
 DASHBOARD_PASSWORD=เปลี่ยนเป็นรหัสของคุณ
 # ทางเลือกแบบเดิม: HTTP Basic Auth (เบราว์เซอร์เด้งกล่องถามชื่อ/รหัส) — ใช้อักษรอังกฤษ/ตัวเลข 16 ตัวขึ้นไป
@@ -24,9 +24,9 @@ JOB_RATE_LIMIT=20
 |---|---|
 | `DASHBOARD_PASSWORD` (และ/หรือ `DASHBOARD_TOKEN`) | ทุก path ต้องมีคุกกี้จากหน้า `/login` (ใส่รหัสผ่านที่ตั้งเอง หรือโทเคน) — รายละเอียดใน docs/10-online.md §4 |
 | `AUTH_PASSWORD` | ทุก path (หน้าเว็บ, API, SSE, ไฟล์โมเดล 3 มิติ) ต้องผ่าน HTTP Basic Auth — เบราว์เซอร์ถามครั้งเดียวแล้วจำให้จนปิดแท็บ ไม่ตั้ง = ไม่ถาม (ใช้ในเครื่องเท่านั้น) |
-| `ALLOWED_HOSTS` | รับคำขอเฉพาะ `Host` ที่เป็น localhost หรืออยู่ในรายการ (กัน DNS rebinding) ถ้าเปิดผ่านโดเมนที่ไม่ได้ใส่ไว้จะได้ 403 พร้อมข้อความบอกวิธีแก้ |
+| `ALLOWED_HOSTS` | รับคำขอเฉพาะ `Host` ที่เป็น localhost หรืออยู่ในรายการ (กัน DNS rebinding) ตรวจ**ทุก path** รวมหน้า `/login` ถ้าเปิดผ่านโดเมนที่ไม่ได้ใส่ไว้จะได้ 403 พร้อมข้อความบอกวิธีแก้ (จะใช้ quick tunnel ต้องใส่ `.trycloudflare.com` เพิ่มเอง) |
 | คำขอจากภายนอก (มีหัว `cf-connecting-ip`/`x-forwarded-for` หรือ Host ไม่ใช่ localhost) | `POST /api/projects` และ `/api/projects/reload` ถูกปิด (403) — ลงทะเบียนโปรเจกต์ใหม่ได้เฉพาะจาก localhost · ส่งโจทย์ (`/api/jobs`, `/api/demo`) ไม่เกิน `JOB_RATE_LIMIT` ต่อ 10 นาที (429) |
-| ส่วนหัวความปลอดภัย | `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` (ฉาก 3 มิติเป็น iframe โดเมนเดียวกัน จึงใช้ได้), `Referrer-Policy: same-origin` |
+| ส่วนหัวความปลอดภัย | `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` (ฉาก 3 มิติเป็น iframe โดเมนเดียวกัน จึงใช้ได้), `Referrer-Policy: same-origin`, `X-Robots-Tag: noindex, nofollow` (ไม่ให้เครื่องมือค้นหาเก็บหน้าใด ๆ) |
 | `API_TOKENS` (ไม่บังคับ) | โทเคนสิทธิ์จำกัดสำหรับระบบภายนอก (Hermes Agent, บอท, สคริปต์) ส่งเป็น `Authorization: Bearer` แทน Basic Auth — สิทธิ์ `jobs` สั่ง/ดูโจทย์ได้เท่านั้น มีงบรายวัน `TOKEN_DAILY_USD` และนับ `JOB_RATE_LIMIT` เสมอ — ดู [docs/11-hermes.md](11-hermes.md) |
 
 หลังแก้ `.env` ต้องรีสตาร์ต `npm start` ทุกครั้ง
@@ -45,7 +45,7 @@ npm start
 npm run tunnel
 ```
 
-`npm run tunnel` = `cloudflared tunnel --url http://127.0.0.1:3789` จะพิมพ์ URL แบบ `https://<คำสุ่ม>.trycloudflare.com` ออกมา เปิดจากมือถือ/เครื่องอื่นได้ทันที (ถามรหัสผ่านตาม `.env`) ข้อจำกัด: URL เปลี่ยนทุกครั้งที่รันใหม่ และ Cloudflare ไม่รับประกันความเสถียรของ quick tunnel — เหมาะกับทดลอง/โชว์ชั่วคราว
+`npm run tunnel` = `cloudflared tunnel --url http://127.0.0.1:3789` จะพิมพ์ URL แบบ `https://<คำสุ่ม>.trycloudflare.com` ออกมา เปิดจากมือถือ/เครื่องอื่นได้ทันที (ถามรหัสผ่านตาม `.env`) ข้อจำกัด: URL เปลี่ยนทุกครั้งที่รันใหม่ และ Cloudflare ไม่รับประกันความเสถียรของ quick tunnel — เหมาะกับทดลอง/โชว์ชั่วคราว ก่อนใช้ต้องเพิ่ม `.trycloudflare.com` ใน `ALLOWED_HOSTS` เอง (ไม่งั้นได้ 403 ทุกหน้า) และเอาออกเมื่อเลิกทดลอง เพราะโดเมนนี้ไม่มี Cloudflare Access บังหน้า และหน้าใส่รหัสบน `*.trycloudflare.com` ถูก Chrome ติดป้ายเว็บหลอกลวงได้ง่าย (§4) ใช้งานจริงให้ใช้ Named Tunnel + Access (§3)
 
 ## 3. ใช้โดเมนของตัวเองถาวร (Named Tunnel)
 
@@ -119,3 +119,4 @@ Get-Content "$env:USERPROFILE\.cloudflared\cloudflared.log" -Tail 20   # ล็�
 - เปิด **Always Use HTTPS** ใน Cloudflare (SSL/TLS → Edge Certificates) เพื่อให้ `http://` เด้งเป็น `https://` อัตโนมัติ — ไม่งั้นรหัสผ่าน Basic Auth อาจถูกส่งผ่าน http ธรรมดาถ้าใครพิมพ์โดเมนโดยไม่ใส่ https
 - รีบูตเครื่อง: service cloudflared ขึ้นเองตั้งแต่บูต ส่วนเซิร์ฟเวอร์ Node ขึ้นเมื่อคุณล็อกอิน (task §3.1) ระหว่างนั้นโดเมนจะตอบ 502 จาก Cloudflare
 - ถ้าเจอ 403 "Host … ไม่ได้รับอนุญาต" = ลืมใส่โดเมนใน `ALLOWED_HOSTS`; 401 = รหัสผ่านไม่ตรงกับ `.env`; 429 = ส่งโจทย์เกินโควตา
+- **Chrome ขึ้นหน้าแดง "Dangerous site" บนโดเมนของเรา** (เจอจริง 2 ธ.ค. 2026): โดเมนใหม่ที่คนนอกเห็นแค่หน้าใส่รหัสผ่านเปล่า ๆ และทุก URL พาไปหน้านั้น มีหน้าตาแบบชุดเว็บหลอกเอารหัส ระบบตรวจของ Chrome จึงติดป้ายเองได้แม้โดเมนไม่อยู่ในบัญชีดำของ Google สิ่งที่ทำไว้แล้ว: Cloudflare Access ครอบทั้งโดเมน (คนนอกเห็นแค่หน้าของ Cloudflare), หน้า `/login` ถามแค่รหัสผ่านโดยไม่เอ่ยชื่อไฟล์/ตัวแปรลับ, มีเฉพาะหน้าเว็บของแดชบอร์ดที่พาไปหน้า login (พาธอื่นได้ 401), ตรวจ `Host` ทุก path และส่ง `X-Robots-Tag: noindex` ถ้าเจออีก: (1) เช็คโดเมนที่ https://transparencyreport.google.com/safe-browsing/search (2) ดู Search Console → Security issues ของ property แบบ Domain (ยืนยันด้วยระเบียน TXT `google-site-verification` ใน DNS ห้ามลบ) ถ้ามีรายการ → แก้แล้วกด Request Review (3) ถ้าไม่มีรายการแต่ Chrome ยังเตือน → แจ้งเตือนผิดที่ https://safebrowsing.google.com/safebrowsing/report_error/ อย่าเปิดเส้นทางที่ข้าม Access (Bypass) ให้หน้า `/` หรือ `/login` และอย่าเปิดหน้า login ผ่าน quick tunnel (`*.trycloudflare.com` เป็นโดเมนที่ถูกใช้หลอกบ่อยและไม่มี Access)

@@ -102,7 +102,7 @@ TRUST_PROXY=auto                # เชื่อหัว CF-Connecting-IP/X-Fo
 | สิ่งที่ได้ | รายละเอียด |
 |---|---|
 | หน้า `/login` | ฟอร์มใส่รหัสผ่าน (`DASHBOARD_PASSWORD`) หรือโทเคน (โทนสว่างเดียวกับแดชบอร์ด ให้เบราว์เซอร์จำรหัสได้) → คุกกี้ `grock_session` **HttpOnly, SameSite=Strict, Secure** เมื่อมาทาง https (ตรง หรือหัว `X-Forwarded-Proto`/`CF-Visitor` จาก Cloudflare) · คุกกี้ = เวลาหมดอายุ + HMAC จากรหัสผ่าน/โทเคน (ไม่มี session ในหน่วยความจำ รีสตาร์ตแล้วยังใช้ได้ เปลี่ยน `DASHBOARD_PASSWORD`/`DASHBOARD_TOKEN` = ทุกคนต้องล็อกอินใหม่) |
-| ทุก path ต้องล็อกอิน | หน้าเว็บ, `/api/*`, SSE `/api/events`, ไฟล์โมเดล 3 มิติ — เบราว์เซอร์ที่ยังไม่ล็อกอินถูกพาไป `/login?next=…`, API ได้ `401 {"error","login":"/login"}` แดชบอร์ดพาไปหน้า login เองเมื่อเซสชันหมดอายุ |
+| ทุก path ต้องล็อกอิน | หน้าเว็บ, `/api/*`, SSE `/api/events`, ไฟล์โมเดล 3 มิติ — เบราว์เซอร์ที่ยังไม่ล็อกอินและเปิดหน้าเว็บของแดชบอร์ด (หน้าใน `PAGES` หรือไฟล์ `.html` ที่มีจริง) ถูกพาไป `/login?next=…` ส่วน API และพาธอื่น (ไฟล์ .js, พาธที่บอตชอบลอง) ได้ `401 {"error","login":"/login"}` แดชบอร์ดพาไปหน้า login เองเมื่อเซสชันหมดอายุ |
 | CLI / สคริปต์ | ส่ง `Authorization: Bearer <DASHBOARD_TOKEN>` — `tools/grock.mjs` อ่านจาก `GROCK_TOKEN` หรือ `DASHBOARD_TOKEN` ใน env, `restart-task.ps1` ใช้ตรวจ `/api/health` ให้เอง (มีแค่ `DASHBOARD_PASSWORD` → นับ 401 ว่าเซิร์ฟเวอร์ขึ้นแล้ว), `API_TOKENS` (Hermes/บอท) ยังใช้ได้ตามสิทธิ์เดิม |
 | ออกจากระบบ | ปุ่ม "⎋ ออกจากระบบ" บนหัวแดชบอร์ด (`POST /logout` ลบคุกกี้) |
 | Basic Auth เดิม | ยังใช้ได้ (`AUTH_PASSWORD`) ทั้งเดี่ยว ๆ (`AUTH=basic`) หรือควบคู่กับโทเคน |

@@ -61,7 +61,7 @@ try {
   await sleep(300);
   assert.equal(exited, null, `เซิร์ฟเวอร์ต้องไม่ล่ม (exit ${exited}) ${stderr.slice(-300)}`);
   assert.match(r1, /^HTTP\/1\.1 400 /, "request-target //[x → 400: " + r1);
-  assert.match(r2, /^HTTP\/1\.1 4\d\d /, "Host: [ → ได้คำตอบ 4xx ปกติ (URL ใช้ฐานคงที่ จึงไปถึงการตรวจสิทธิ์ = 401): " + r2);
+  assert.match(r2, /^HTTP\/1\.1 403 /, "Host: [ → 403 จากการตรวจ Host ซึ่งทำก่อนล็อกอินทุก path (URL ใช้ฐานคงที่ จึงไม่ล่ม): " + r2);
   assert.equal((await req("/api/health", { headers: bearer(BOT) })).status, 200, "ยังตอบคำขอปกติได้");
   console.log("✅ request-target //[x → 400 และ Host: [ → 4xx โดยไม่ต้องล็อกอิน และเซิร์ฟเวอร์ยังทำงาน");
   });

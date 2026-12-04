@@ -136,7 +136,7 @@ npm start
 npm run tunnel   # = cloudflared tunnel --url http://127.0.0.1:3789 → พิมพ์ https://<คำสุ่ม>.trycloudflare.com ให้
 ```
 
-คำขอจากภายนอกลงทะเบียนโปรเจกต์ใหม่ไม่ได้ (ทำที่เครื่องเท่านั้น) ใช้โดเมนของตัวเอง, รันเป็น Windows service, เพิ่มชั้นล็อกอิน Cloudflare Access และข้อควรระวัง: [docs/10-deploy-tunnel.md](docs/10-deploy-tunnel.md)
+quick tunnel เหมาะกับทดลองชั่วคราวเท่านั้น เลิกใช้แล้วเอา `.trycloudflare.com` ออกจาก `ALLOWED_HOSTS` เพราะไม่มี Cloudflare Access บังหน้า และหน้าใส่รหัสบนโดเมนนี้ถูก Chrome ติดป้ายเว็บหลอกลวงได้ง่าย · คำขอจากภายนอกลงทะเบียนโปรเจกต์ใหม่ไม่ได้ (ทำที่เครื่องเท่านั้น) ใช้โดเมนของตัวเอง, รันเป็น Windows service, เพิ่มชั้นล็อกอิน Cloudflare Access และข้อควรระวัง: [docs/10-deploy-tunnel.md](docs/10-deploy-tunnel.md)
 
 ### ใช้งานออนไลน์เต็มรูปแบบ: ล็อกอินด้วยโทเคน · ผลงานขึ้นคลาวด์ · สถานะถาวร · branch ขึ้น GitHub
 

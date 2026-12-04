@@ -88,7 +88,11 @@ try {
   const pwPage = A.loginPageHtml({ password: true });
   assert.ok(pwPage.includes('name="password"') && pwPage.includes("รหัสผ่าน") && !pwPage.includes('name="token"') && pwPage.includes(`minlength="${A.MIN_PASSWORD_LENGTH}"`), "หน้า login โหมดรหัสผ่าน");
   const bothPage = A.loginPageHtml({ password: true, token: true });
-  assert.ok(bothPage.includes("รหัสผ่านหรือโทเคน") && bothPage.includes('name="password"'), "ตั้งทั้งสองอย่าง → รับทั้งคู่ในช่องเดียว");
+  assert.ok(bothPage.includes('name="password"') && !bothPage.includes("โทเคน"), "ตั้งทั้งสองอย่าง → ป้ายบอกแค่รหัสผ่าน (ช่องเดียวกันยังรับโทเคนได้ที่ฝั่งเซิร์ฟเวอร์)");
+  for (const p of [page, pwPage, bothPage]) {
+    assert.ok(p.includes('<meta name="robots" content="noindex, nofollow">'), "หน้า login ไม่ให้เข้าดัชนีค้นหา");
+    assert.ok(!/\.env|DASHBOARD_|HttpOnly|วางโทเคน/.test(p), "หน้า login ไม่เอ่ยชื่อไฟล์/ตัวแปรลับ และไม่ขอให้วางโทเคน");
+  }
   assert.equal(A.MIN_PASSWORD_LENGTH, 8);
   console.log("✅ คุกกี้: HMAC ของเวลาหมดอายุ, ตรวจ/หมดอายุ/เปลี่ยนโทเคน, parseCookies, Secure ตาม https/proxy, clientIp, safeNext กัน open redirect, หน้า login escape");
 

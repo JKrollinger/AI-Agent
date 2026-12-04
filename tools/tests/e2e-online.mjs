@@ -143,7 +143,11 @@ try {
   assert.equal((await get("/api/state", { authorization: "Basic " + Buffer.from("admin:whatever").toString("base64") })).status, 401, "ไม่ได้ตั้ง AUTH_PASSWORD → Basic ใช้ไม่ได้");
   const htmlRedirect = await req("/", { headers: { accept: "text/html,*/*" } });
   assert.equal(htmlRedirect.status, 302); assert.equal(htmlRedirect.headers.get("location"), "/login?next=%2F");
-  assert.equal((await req("/app.js", { headers: { accept: "text/html" } })).status, 302, "ไฟล์หน้าเว็บก็ต้องล็อกอิน");
+  assert.equal(htmlRedirect.headers.get("x-robots-tag"), "noindex, nofollow", "ทุกคำตอบบอกเครื่องมือค้นหาว่าไม่ต้องเก็บ");
+  assert.equal((await req("/settings", { headers: { accept: "text/html" } })).status, 302, "หน้าเว็บอื่นของแดชบอร์ด → หน้า login");
+  assert.equal((await req("/office3d/index.html", { headers: { accept: "text/html" } })).status, 302, "ไฟล์ .html ที่มีจริง → หน้า login");
+  assert.equal((await req("/app.js", { headers: { accept: "text/html" } })).status, 401, "ไฟล์ที่ไม่ใช่หน้าเว็บก็ต้องล็อกอิน แต่ไม่พาไปหน้าใส่รหัส");
+  for (const p of ["/wp-admin/install.php", "/.env", "/nope.html"]) assert.equal((await req(p, { headers: { accept: "text/html" } })).status, 401, `${p} ไม่พาไปหน้าใส่รหัส`);
   assert.equal((await req("/app.js")).status, 401, "ไม่ใช่เบราว์เซอร์ → 401 ไม่ redirect");
   const loginPage = await req("/login");
   assert.equal(loginPage.status, 200); assert.match(loginPage.headers.get("content-type"), /text\/html/);
@@ -193,6 +197,10 @@ try {
   assert.equal(await rawGet("/api/state", { ...cookie, host: "evil.example" }), 403);
   assert.equal(await rawGet("/api/state", { ...cookie, host: "ai.example.com" }), 200);
   assert.equal(await rawGet("/api/state", { ...cookie, host: "abc.trycloudflare.com" }), 200);
+  assert.equal(await rawGet("/login", { host: "evil.example" }), 403, "Host แปลก → ไม่เห็นแม้แต่หน้า login");
+  assert.equal(await rawGet("/", { host: "evil.example", accept: "text/html" }), 403, "Host แปลก → ไม่พาไปหน้า login");
+  assert.equal(await rawGet("/app.js", { ...cookie, host: "evil.example" }), 403, "Host แปลก → ไฟล์หน้าเว็บก็ไม่ได้");
+  assert.equal(await rawGet("/login", { host: "ai.example.com" }), 200);
   // logout
   const lo = await req("/logout", { method: "POST", headers: { ...cookie, accept: "application/json" } });
   assert.equal(lo.status, 200); assert.match(lo.headers.get("set-cookie"), /grock_session=; .*Max-Age=0/);

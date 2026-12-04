@@ -155,16 +155,18 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 /** พาธปลายทางหลังล็อกอิน: รับเฉพาะพาธภายใน (ขึ้นต้นด้วย / เดียว) */
 export const safeNext = (v) => { const s = String(v || ""); return /^\/(?![\/\\])[^\s]*$/.test(s) && s.length <= 500 ? s : "/"; };
 
-/** หน้า login แบบง่าย (โทนสว่างเดียวกับแดชบอร์ด) — password/token = ตั้ง DASHBOARD_PASSWORD / DASHBOARD_TOKEN ไว้ไหม (ป้าย, ชื่อช่อง, ความยาวขั้นต่ำตามนั้น) */
-export function loginPageHtml({ error = "", next = "/", title = "AI Workforce Control Center", password = false, token = !password } = {}) {
-  const what = password && token ? "รหัสผ่านหรือโทเคน" : password ? "รหัสผ่าน" : "โทเคน";
+/**
+ * หน้า login แบบง่าย (โทนสว่างเดียวกับแดชบอร์ด) — password = ตั้ง DASHBOARD_PASSWORD ไว้ไหม (ป้าย, ชื่อช่อง, ความยาวขั้นต่ำตามนั้น)
+ *   หน้านี้เป็นหน้าเดียวที่คนนอกเห็นได้ถ้าไม่มี Cloudflare Access บังหน้า จึงถามแค่อย่างเดียว ไม่เอ่ยชื่อไฟล์/ตัวแปรลับ และไม่ขอให้ "วางโทเคน"
+ *   (หน้าใส่รหัสเปล่า ๆ + คำว่าโทเคน/.env บนโดเมนใหม่ = หน้าตาแบบเว็บหลอกเอารหัส → Chrome เคยขึ้น "Dangerous site" — docs/10-deploy-tunnel.md §4)
+ *   ตั้งทั้ง DASHBOARD_PASSWORD และ DASHBOARD_TOKEN → ป้ายบอกแค่ "รหัสผ่าน" แต่ช่องเดียวกันยังรับโทเคนได้ (handleLogin ตรวจทั้งคู่) · token ไม่มีผลกับหน้าตาแล้ว รับไว้ให้ผู้เรียกเดิม
+ */
+export function loginPageHtml({ error = "", next = "/", title = "AI Workforce Control Center", password = false } = {}) {
+  const what = password ? "รหัสผ่าน" : "โทเคน";
   const field = password ? "password" : "token";
   const min = password ? MIN_PASSWORD_LENGTH : MIN_TOKEN_LENGTH;
-  const hint = password
-    ? `รหัสผ่านตั้งไว้ใน .env ของเครื่องที่รันเซิร์ฟเวอร์ (DASHBOARD_PASSWORD${token ? " หรือโทเคน DASHBOARD_TOKEN" : ""}) · ให้เบราว์เซอร์จำรหัสได้ · เซสชันเก็บเป็นคุกกี้ HttpOnly · เดาผิดหลายครั้งจะถูกพักชั่วคราว`
-    : "โทเคนอยู่ใน .env ของเครื่องที่รันเซิร์ฟเวอร์ (DASHBOARD_TOKEN) · เซสชันเก็บเป็นคุกกี้ HttpOnly · เดาผิดหลายครั้งจะถูกพักชั่วคราว";
   return `<!doctype html>
-<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>เข้าสู่ระบบ — ${esc(title)}</title>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>เข้าสู่ระบบ — ${esc(title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f6f8fb;--card:#fff;--line:#e6e7e9;--text:#182433;--muted:#5f6b7a;--accent:#0054a6;--accent-hover:#00428a;--bad:#d63939;--ring:rgba(0,84,166,.25)}
@@ -180,12 +182,12 @@ button:hover{background:var(--accent-hover)}button:focus-visible{outline:2px sol
 </style></head><body>
 <form class="card" method="post" action="/login">
   <h1>${esc(title)}</h1>
-  <p>ศูนย์ควบคุมพนักงาน AI — ใส่${what}เพื่อเข้าสู่ระบบ</p>
+  <p>แดชบอร์ดส่วนตัวของเจ้าของระบบ ใส่${what}เพื่อเข้าใช้งาน</p>
   <label for="secret">${what}</label>
-  <input id="secret" name="${field}" type="password" autofocus required minlength="${min}" autocomplete="current-password" placeholder="${password ? "ใส่รหัสผ่าน" : "วางโทเคนที่นี่"}">
+  <input id="secret" name="${field}" type="password" autofocus required minlength="${min}" autocomplete="current-password" placeholder="ใส่${what}">
   <input type="hidden" name="next" value="${esc(next)}">
   <div class="err" role="alert">${esc(error)}</div>
   <button type="submit">เข้าสู่ระบบ</button>
-  <div class="hint">${hint}</div>
+  <div class="hint">ใช้งานเฉพาะเจ้าของระบบ ไม่ใช่บริการสาธารณะ · ใส่ผิดหลายครั้งจะถูกพักชั่วคราว</div>
 </form></body></html>`;
 }

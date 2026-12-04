@@ -106,7 +106,8 @@ function authenticate(req) {
   if (sessionOk(req)) return { kind: "session", name: "dashboard", scope: "admin" };
   if (blocked) return blocked;
   if (h.startsWith("Basic ")) { if (basicOk(h)) return { kind: "basic", name: AUTH_USER, scope: "admin" }; return fail({ status: 401, bearer: AUTH.mode === "token", error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" }); }
-  if (AUTH.mode === "token") return { status: 401, bearer: true, login: true, error: "ต้องล็อกอินก่อน — เปิด /login แล้วใส่รหัสผ่าน (DASHBOARD_PASSWORD) หรือโทเคน (DASHBOARD_TOKEN) หรือส่ง Authorization: Bearer <DASHBOARD_TOKEN>" };
+  // ข้อความนี้คนนอก/บอตเห็นได้ (ทุกพาธที่ไม่ใช่หน้าเว็บ) → ไม่เอ่ยชื่อตัวแปรลับหรือ .env วิธีตั้งค่าอยู่ใน docs/10-online.md §4
+  if (AUTH.mode === "token") return { status: 401, bearer: true, login: true, error: "ต้องล็อกอินก่อน — เปิดหน้า /login หรือส่งหัว Authorization: Bearer" };
   return { status: 401, bearer: false, error: "ต้องใส่ชื่อผู้ใช้และรหัสผ่าน (ตั้งใน .env: AUTH_USER / AUTH_PASSWORD) หรือส่ง Authorization: Bearer <โทเคนใน API_TOKENS>" };
 }
 /** ชื่อแหล่งที่สั่งงานสำหรับบันทึกใน job.source */
@@ -127,7 +128,7 @@ async function handleLogin(req, res, url) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...SEC_HEADERS });
     return res.end("หน้า login ใช้เมื่อตั้ง DASHBOARD_PASSWORD หรือ DASHBOARD_TOKEN (AUTH=token) เท่านั้น");
   }
-  const html = (status, opts) => { res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SEC_HEADERS }); res.end(loginPageHtml({ password: !!AUTH.loginPassword, token: !!AUTH.token, ...opts })); };
+  const html = (status, opts) => { res.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SEC_HEADERS }); res.end(loginPageHtml({ password: !!AUTH.loginPassword, ...opts })); };
   if (req.method === "GET") {
     if (sessionOk(req)) { res.writeHead(302, { Location: safeNext(url.searchParams.get("next")), ...SEC_HEADERS }); return res.end(); }
     return html(200, { next: safeNext(url.searchParams.get("next")) });
@@ -171,17 +172,23 @@ function handleLogout(req, res) {
   return res.end();
 }
 const cleanText = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
-const SEC_HEADERS = { "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "same-origin" };
+// X-Robots-Tag: แดชบอร์ดส่วนตัว ไม่ให้เครื่องมือค้นหาเก็บหน้าใด ๆ (รวมหน้า /login) เข้าดัชนี
+const SEC_HEADERS = { "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow" };
 const jobHits = []; // timestamps ของการส่งโจทย์จากภายนอก (rate limit แบบง่าย)
 function jobRateOk() { const now = Date.now(); while (jobHits.length && now - jobHits[0] > 600_000) jobHits.shift(); if (jobHits.length >= JOB_RATE_LIMIT) return false; jobHits.push(now); return true; }
 // กัน DNS-rebinding/CSRF: รับเฉพาะ Host ที่เป็น localhost หรืออยู่ใน ALLOWED_HOSTS และ POST ต้องเป็น JSON
 //   HOST เป็น loopback → ตรวจเสมอ · HOST อื่น (0.0.0.0 ใน Docker/VPS) → ตรวจเมื่อตั้ง ALLOWED_HOSTS (ไม่ตั้ง = รับทุก Host เพราะผู้ใช้ตั้งใจเปิด interface นั้นและมีการล็อกอินแล้ว)
+/** Host ของคำขอไม่อยู่ในรายการที่ยอมรับ → { status: 403, error } — ตรวจทุก path ตั้งแต่ต้น handleRequest (รวม /login และการพาไปหน้า login)
+ *   ไม่งั้นโดเมนแปลกที่ชี้มาพอร์ตนี้ (quick tunnel ที่เผลอเปิด, ชื่อโฮสต์ใหม่ใน tunnel) จะแสดงหน้าใส่รหัสโดยไม่ผ่าน Cloudflare Access */
+function hostDenied(req) {
+  if (!(LOOPBACK.has(HOST) || ALLOWED_HOSTS.length)) return null; // ทุก method (GET ก็อ่านไฟล์โปรเจกต์ได้ จึงต้องกัน DNS rebinding ด้วย)
+  const host = hostOf(req);
+  const ok = LOOPBACK.has(host) || host === String(HOST).toLowerCase() || ALLOWED_HOSTS.some((h) => (h.startsWith(".") ? host.endsWith(h) || host === h.slice(1) : host === h));
+  return ok ? null : { status: 403, error: `Host "${host}" ไม่ได้รับอนุญาต — เพิ่มใน ALLOWED_HOSTS ใน .env แล้วรีสตาร์ต` };
+}
 function requestAllowed(req) {
-  if (LOOPBACK.has(HOST) || ALLOWED_HOSTS.length) { // ทุก method (GET ก็อ่านไฟล์โปรเจกต์ได้ จึงต้องกัน DNS rebinding ด้วย)
-    const host = hostOf(req);
-    const ok = LOOPBACK.has(host) || host === String(HOST).toLowerCase() || ALLOWED_HOSTS.some((h) => (h.startsWith(".") ? host.endsWith(h) || host === h.slice(1) : host === h));
-    if (!ok) return { status: 403, error: `Host "${host}" ไม่ได้รับอนุญาต — เพิ่มใน ALLOWED_HOSTS ใน .env แล้วรีสตาร์ต` };
-  }
+  const denied = hostDenied(req);
+  if (denied) return denied;
   if (req.method !== "POST") return null;
   const ct = String(req.headers["content-type"] || "").toLowerCase();
   if (!ct.startsWith("application/json")) return { status: 415, error: "ต้องส่ง Content-Type: application/json" };
@@ -281,8 +288,19 @@ function readBody(req, max = 1_000_000) { // max = ความยาว body �
   });
 }
 
+const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html", "/knowledge": "/knowledge.html", "/businesses": "/businesses.html", "/interview": "/interview.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ · /knowledge = ความรู้บริษัท + ความจำ
+/**
+ * พาธนี้เป็น "หน้าเว็บ" ของแดชบอร์ดไหม (PAGES หรือไฟล์ .html ที่มีจริงใน public/ เช่น /office3d/index.html)
+ *   ยังไม่ล็อกอิน: เฉพาะหน้าเว็บถูกพาไป /login — พาธอื่น (/app.js, /wp-admin/…, /.env ที่บอตชอบลอง) ได้ 401 เฉย ๆ
+ *   ไม่ให้ทุก URL ไหลไปหน้าใส่รหัส ซึ่งเป็นหน้าตาแบบชุดเว็บหลอกเอารหัส (docs/10-deploy-tunnel.md §4)
+ */
+function isPagePath(pathname) {
+  if (Object.hasOwn(PAGES, pathname)) return true;
+  if (path.extname(pathname).toLowerCase() !== ".html") return false;
+  const file = path.normalize(path.join(PUBLIC_DIR, pathname));
+  return file.startsWith(PUBLIC_DIR + path.sep) && fs.existsSync(file);
+}
 function serveStatic(req, res, pathname) {
-  const PAGES = { "/": "/index.html", "/settings": "/settings.html", "/backlog": "/backlog.html", "/routines": "/routines.html", "/knowledge": "/knowledge.html", "/businesses": "/businesses.html", "/interview": "/interview.html" }; // /settings = หน้าเชื่อมต่อ API/MCP · /backlog = งานค้าง · /routines = งานประจำ · /knowledge = ความรู้บริษัท + ความจำ
   const rel = PAGES[pathname] || pathname;
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { error: "forbidden" });
@@ -1035,14 +1053,16 @@ async function handleRequest(req, res) {
   try { url = new URL(req.url, "http://localhost"); } // ฐานคงที่ (ไม่ใช้หัว Host): Host หรือ request-target ผิดรูป เช่น //[x ต้องได้ 400 ไม่ใช่โปรเซสล่ม
   catch { return sendJson(res, 400, { error: "URL ของคำขอไม่ถูกต้อง" }); }
   try {
+    const badHost = hostDenied(req); // ก่อนทุกอย่าง รวมหน้า login: โดเมนที่ไม่ได้ตั้งไว้ไม่ได้เห็นแม้แต่หน้าใส่รหัส
+    if (badHost) return sendJson(res, badHost.status, { error: badHost.error });
     if (url.pathname === "/login") return await handleLogin(req, res, url); // หน้า login เปิดได้โดยไม่ต้องล็อกอิน (โหมด token)
     if (url.pathname === "/logout" && req.method === "POST") return handleLogout(req, res);
     if (url.pathname.startsWith("/hooks/")) return await handleHook(req, res, url); // webhook ขาเข้าของทริกเกอร์: ไม่ใช้ล็อกอิน แต่ต้องเซ็น HMAC (docs/21-triggers.md)
     const auth = authenticate(req); // ตัวตนก่อนทุกอย่าง (รวมไฟล์หน้าเว็บ): Bearer token ตาม API_TOKENS/DASHBOARD_TOKEN, คุกกี้เซสชัน หรือ Basic Auth
     if (auth.status) {
       if (auth.status === 429) { res.setHeader("Retry-After", String(auth.retryAfterSec || 60)); return sendJson(res, 429, { error: auth.error }); }
-      // โหมด token: เบราว์เซอร์ขอหน้าเว็บ (GET ไม่ใช่ /api) → พาไปหน้า login; API → 401 JSON พร้อมบอกทาง
-      if (auth.login && req.method === "GET" && !url.pathname.startsWith("/api/") && String(req.headers.accept || "").includes("text/html")) {
+      // โหมด token: เบราว์เซอร์ขอหน้าเว็บของแดชบอร์ด (isPagePath) → พาไปหน้า login; API และพาธอื่น → 401 JSON พร้อมบอกทาง
+      if (auth.login && req.method === "GET" && isPagePath(url.pathname) && String(req.headers.accept || "").includes("text/html")) {
         res.writeHead(302, { Location: `/login?next=${encodeURIComponent(url.pathname + url.search)}`, "Cache-Control": "no-store", ...SEC_HEADERS });
         return res.end();
       }
